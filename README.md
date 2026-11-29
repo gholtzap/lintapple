@@ -299,7 +299,9 @@ The check uses the loaded image dimensions, the content box, `object-fit`, and
 `object-position`. It checks for image content outside a rectangular overflow
 or paint clip on the image or an ancestor. A finding identifies the edge,
 the cut in CSS pixels, and the clipping ancestor when applicable. A cut of 1 px
-or less is within tolerance.
+or less is within tolerance. The browser applies the overflow of `html`, or of
+`body` when `html` overflow is visible, to the viewport. That overflow does not
+crop images or clip text, because the viewport can scroll.
 
 Check the preview after the image loads. Unavailable image dimensions, masks,
 clip paths, mixed overflow modes on an image, and transforms that prevent

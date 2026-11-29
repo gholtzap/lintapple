@@ -511,7 +511,15 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       add('nested-radius', inner, innerValues[0], `${Number((expected / innerScale.x).toFixed(2))}px inner radius`, 'Set the inner radius to max(0px, outer radius minus the inset). The inset includes the border.');
   }
   const styleOf = (el: Element) => styles.get(el) ?? getComputedStyle(el);
-  const scrolls = (node: Element, axis: 'X' | 'Y') => node.clientWidth > 0 && node.clientHeight > 0 && !['inline', 'contents'].includes(styleOf(node).display) && /^(auto|scroll)$/.test(styleOf(node)[`overflow${axis}`]);
+  // The viewport uses the overflow of html, or of body when html overflow is visible.
+  // That element is the viewport and does not clip or scroll as a box.
+  const viewportOverflowElement = (() => {
+    const root = document.documentElement, body = document.body, rootStyle = styleOf(root);
+    const contained = (style: CSSStyleDeclaration) => style.contain !== 'none' || style.contentVisibility !== 'visible';
+    if (!body || rootStyle.overflowX !== 'visible' || rootStyle.overflowY !== 'visible' || contained(rootStyle) || contained(styleOf(body)) || styleOf(body).display === 'none') return root;
+    return body;
+  })();
+  const scrolls = (node: Element, axis: 'X' | 'Y') => node !== viewportOverflowElement && node.clientWidth > 0 && node.clientHeight > 0 && !['inline', 'contents'].includes(styleOf(node).display) && /^(auto|scroll)$/.test(styleOf(node)[`overflow${axis}`]);
   const scrollsWithin = (ancestors: Element[], clip: Pick<Clip, 'element' | 'bounds'>, axis: 'X' | 'Y') => {
     for (const node of ancestors) {
       if (node === clip.element || !composedContains(clip.element, node)) break;
@@ -567,8 +575,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const clips = ancestors.filter(node => node instanceof SVGSVGElement || node instanceof HTMLElement && !['inline', 'contents'].includes(styleOf(node).display)).map(node => {
       const style = styleOf(node);
       const paint = containsPaint(style);
-      const overflowX = paint && style.overflowX === 'visible' ? 'clip' : style.overflowX;
-      const overflowY = paint && style.overflowY === 'visible' ? 'clip' : style.overflowY;
+      const viewportX = node === viewportOverflowElement ? 'visible' : style.overflowX;
+      const viewportY = node === viewportOverflowElement ? 'visible' : style.overflowY;
+      const overflowX = paint && viewportX === 'visible' ? 'clip' : viewportX;
+      const overflowY = paint && viewportY === 'visible' ? 'clip' : viewportY;
       return { element: node, overflowX, overflowY, x: /^(hidden|clip)$/.test(overflowX) || /^(auto|scroll)$/.test(overflowX) && !scrolls(node, 'X'), y: /^(hidden|clip)$/.test(overflowY) || /^(auto|scroll)$/.test(overflowY) && !scrolls(node, 'Y') };
     }).filter(clip => clip.x || clip.y).map(clip => {
       const base = clientBounds(clip.element);
@@ -770,7 +780,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const clippedRect = (rect: Bounds, clips: Clip[], el: Element, includeSelf: boolean) => {
     const result = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
     for (const clip of clips) {
-      if ((!includeSelf && clip.element === el) || clip.element === document.body || clip.element === document.documentElement) continue;
+      if ((!includeSelf && clip.element === el) || clip.element === viewportOverflowElement) continue;
       if (clip.x) { result.left = Math.max(result.left, clip.bounds.left); result.right = Math.min(result.right, clip.bounds.right); }
       if (clip.y) { result.top = Math.max(result.top, clip.bounds.top); result.bottom = Math.min(result.bottom, clip.bounds.bottom); }
     }
