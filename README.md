@@ -191,6 +191,8 @@ Add these attributes for checks that need layout information:
 | `data-ui-radius` | An outer surface with equal corner radii and insets. |
 | `data-ui-radius-inner` | Its direct inner surface. Its radius must equal the outer radius minus the inset. |
 
+Stack and alignment checks do not use visually hidden elements, such as a screen reader label with a 1px clipped box.
+
 A table cell that contains only a number must show its digits at the right content edge. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
 
 The `tabular-numbers` check applies to `data-ui-number` values and numeric table cells. It measures the digits 0 to 9 in the font, font features, and letter spacing that paint each number. Equal widths pass, also without `font-variant-numeric: tabular-nums`. Different widths fail, also with that declaration, for example when the font has no tabular figures. The result applies to the fonts in the checked browser. A system font can have different digit widths on a different platform.

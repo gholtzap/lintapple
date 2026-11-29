@@ -283,8 +283,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const rule = owner instanceof Element ? policy.controlGapRules.find(rule => owner.matches(rule.selector)) : undefined;
     checkGap(group, 'control-gap', rule?.minGap ?? policy.minControlGap);
   }
+  // Visually hidden children have no visual position in the stack.
   const layoutChildren = (el: Element): Element[] => [...el.children].flatMap(child =>
-    getComputedStyle(child).display === 'contents' ? layoutChildren(child) : visible(child) ? [child] : []);
+    getComputedStyle(child).display === 'contents' ? layoutChildren(child) : visible(child) && !visuallyHidden(child) ? [child] : []);
   for (const el of allElements.filter(el => el.matches('[data-ui-stack]')).filter(hasVisibleContent))
     checkGap(layoutChildren(el), 'layout-gap', policy.minLayoutGap);
   for (const rule of policy.layoutSeparationRules) {
@@ -323,7 +324,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         rule ? 'Select at least two items in the alignment rule.' : 'Set data-ui-align and mark the elements that must align with data-ui-align-item.');
       continue;
     }
-    const targets = items.filter(visible);
+    const targets = items.filter(el => visible(el) && !visuallyHidden(el));
     if (targets.length < 2) continue;
     alignmentGroups++;
     const rtl = getComputedStyle(group).direction === 'rtl';
