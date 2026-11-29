@@ -268,7 +268,7 @@ Use `contentInsetRules` in `ui-policy.json` to check the space between a compone
 
 The first rule whose `selector` matches a container applies. `contentSelector` selects descendant element boxes. A nested container that matches the same selector owns its own content. Hidden content and selectors with no visible matches are skipped. Raw text nodes and pseudo-elements are not measured; wrap text in an element if it needs this check.
 
-Choose physical edges from `left`, `top`, `right`, and `bottom`. Values must be finite, nonnegative CSS pixel minimums. Omitted edges are not checked. The rule measures rendered distances from inside the border, with a 0.1 px tolerance. Borders do not count as padding. Transforms and absolute positions affect the measurement.
+Choose physical edges from `left`, `top`, `right`, and `bottom`. Values must be finite, nonnegative CSS pixel minimums. Omitted edges are not checked. The rule measures rendered distances from inside the border, with a 0.1 px tolerance. Borders do not count as padding. Transforms and absolute positions affect the measurement. In a container that scrolls, the check measures from the edges of the full scroll area, so the scroll position does not change the result. The browser rounds the scroll size to whole pixels, so a scrolling axis has a 0.5 px larger tolerance. The `control-inset` check uses the same measurement.
 
 A `content-inset` finding names the content element, its container, the failing edge, the measured distance, and the configured minimum. This rule does not change the existing `control-inset` check.
 

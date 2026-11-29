@@ -416,23 +416,73 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (!Object.values(result).every(Number.isFinite)) throw new Error('A clipping or control container must have a measurable HTML box.');
     return result;
   };
+  const styleOf = (el: Element) => styles.get(el) ?? getComputedStyle(el);
+  // The viewport uses the overflow of html, or of body when html overflow is visible.
+  // That element is the viewport and does not clip or scroll as a box.
+  const viewportOverflowElement = (() => {
+    const root = document.documentElement, body = document.body, rootStyle = styleOf(root);
+    const contained = (style: CSSStyleDeclaration) => style.contain !== 'none' || style.contentVisibility !== 'visible';
+    if (!body || rootStyle.overflowX !== 'visible' || rootStyle.overflowY !== 'visible' || contained(rootStyle) || contained(styleOf(body)) || styleOf(body).display === 'none') return root;
+    return body;
+  })();
+  const scrolls = (node: Element, axis: 'X' | 'Y') => node !== viewportOverflowElement && node.clientWidth > 0 && node.clientHeight > 0 && !['inline', 'contents'].includes(styleOf(node).display) && /^(auto|scroll)$/.test(styleOf(node)[`overflow${axis}`]);
+  // The visual distance that content can move from its current position when a scroll container scrolls.
+  const scrollShift = (node: Element, bounds = clientBounds(node), transform = transformFor(node)) => {
+    const style = styleOf(node), scrollX = scrolls(node, 'X'), scrollY = scrolls(node, 'Y');
+    const vertical = style.writingMode !== 'horizontal-tb';
+    let reverseX = vertical ? style.writingMode.endsWith('-rl') : style.direction === 'rtl';
+    let reverseY = vertical && ((style.direction === 'rtl') !== (style.writingMode === 'sideways-lr'));
+    if (style.display.includes('flex')) {
+      const mainX = style.flexDirection.startsWith('row') !== vertical;
+      if (style.flexDirection.endsWith('reverse')) {
+        if (mainX) reverseX = !reverseX; else reverseY = !reverseY;
+      }
+      if (style.flexWrap === 'wrap-reverse') {
+        if (mainX) reverseY = !reverseY; else reverseX = !reverseX;
+      }
+    }
+    const rangeX = scrollX ? node.scrollWidth - node.clientWidth : 0, rangeY = scrollY ? node.scrollHeight - node.clientHeight : 0;
+    const startX = scrollX ? node.scrollLeft : 0, startY = scrollY ? node.scrollTop : 0;
+    const minX = startX - (reverseX ? 0 : rangeX), maxX = startX + (reverseX ? rangeX : 0);
+    const minY = startY - (reverseY ? 0 : rangeY), maxY = startY + (reverseY ? rangeY : 0);
+    const projectedWidth = Math.abs(transform.a) * node.clientWidth + Math.abs(transform.c) * node.clientHeight;
+    const projectedHeight = Math.abs(transform.b) * node.clientWidth + Math.abs(transform.d) * node.clientHeight;
+    const zoomX = projectedWidth ? (bounds.right - bounds.left) / projectedWidth : 1;
+    const zoomY = projectedHeight ? (bounds.bottom - bounds.top) / projectedHeight : 1;
+    return {
+      left: (Math.min(transform.a * minX, transform.a * maxX) + Math.min(transform.c * minY, transform.c * maxY)) * zoomX,
+      right: (Math.max(transform.a * minX, transform.a * maxX) + Math.max(transform.c * minY, transform.c * maxY)) * zoomX,
+      top: (Math.min(transform.b * minX, transform.b * maxX) + Math.min(transform.d * minY, transform.d * maxY)) * zoomY,
+      bottom: (Math.max(transform.b * minX, transform.b * maxX) + Math.max(transform.d * minY, transform.d * maxY)) * zoomY,
+    };
+  };
+  // Inside a scroll container, measure insets against the full scrollable area.
+  // Then the result does not depend on the current scroll position.
+  // The browser rounds the scroll size to whole pixels, so a scrolling axis allows 0.5px more.
+  const insetBounds = (container: Element) => {
+    const bounds = clientBounds(container), x = scrolls(container, 'X'), y = scrolls(container, 'Y');
+    const tolerance = { left: x ? 0.5 : 0, right: x ? 0.5 : 0, top: y ? 0.5 : 0, bottom: y ? 0.5 : 0 };
+    if (!x && !y) return { bounds, tolerance };
+    const shift = scrollShift(container, bounds);
+    return { bounds: { left: bounds.left - shift.right, right: bounds.right - shift.left, top: bounds.top - shift.bottom, bottom: bounds.bottom - shift.top }, tolerance };
+  };
   let insetControls = 0;
   for (const el of controls) {
     const container = closest(parent(el), policy.controlContainers.join(', '));
     if (!container || !visible(container)) continue;
     insetControls++;
-    const innerBounds = clientBounds(container);
-    for (const [edge, distance] of Object.entries(edgeInsets(innerBounds, el.getBoundingClientRect()))) {
-      if (distance + 0.1 < policy.minControlInset)
+    const { bounds: innerBounds, tolerance } = insetBounds(container);
+    for (const [edge, distance] of Object.entries(edgeInsets(innerBounds, el.getBoundingClientRect())) as [keyof Bounds, number][]) {
+      if (distance + 0.1 + tolerance[edge] < policy.minControlInset)
         add('control-inset', el, `${edge} inset ${Number(distance.toFixed(2))}px`, `at least ${policy.minControlInset}px from the container's inner ${edge} edge`, 'Add container padding or correct the button position. Check absolute offsets, transforms, and negative margins.', container);
     }
   }
   const checkContentInsets = (container: Element, content: Element, rects: Bounds[], insets: Partial<Record<'left' | 'top' | 'right' | 'bottom', number>>) => {
-    const bounds = clientBounds(container);
+    const { bounds, tolerance } = insetBounds(container);
     for (const edge of ['left', 'top', 'right', 'bottom'] as const) {
       const minimum = insets[edge];
       const distance = Math.min(...rects.map(rect => edgeInsets(bounds, rect)[edge]));
-      if (minimum !== undefined && distance + 0.1 < minimum)
+      if (minimum !== undefined && distance + 0.1 + tolerance[edge] < minimum)
         add('content-inset', content, `${edge} inset ${Number(distance.toFixed(2))}px`, `at least ${minimum}px from the container's inner ${edge} edge`, 'Add content padding or correct the content position. Borders do not count as padding.', container);
     }
   };
@@ -510,16 +560,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (Math.abs(innerRadius - expected) > 1)
       add('nested-radius', inner, innerValues[0], `${Number((expected / innerScale.x).toFixed(2))}px inner radius`, 'Set the inner radius to max(0px, outer radius minus the inset). The inset includes the border.');
   }
-  const styleOf = (el: Element) => styles.get(el) ?? getComputedStyle(el);
-  // The viewport uses the overflow of html, or of body when html overflow is visible.
-  // That element is the viewport and does not clip or scroll as a box.
-  const viewportOverflowElement = (() => {
-    const root = document.documentElement, body = document.body, rootStyle = styleOf(root);
-    const contained = (style: CSSStyleDeclaration) => style.contain !== 'none' || style.contentVisibility !== 'visible';
-    if (!body || rootStyle.overflowX !== 'visible' || rootStyle.overflowY !== 'visible' || contained(rootStyle) || contained(styleOf(body)) || styleOf(body).display === 'none') return root;
-    return body;
-  })();
-  const scrolls = (node: Element, axis: 'X' | 'Y') => node !== viewportOverflowElement && node.clientWidth > 0 && node.clientHeight > 0 && !['inline', 'contents'].includes(styleOf(node).display) && /^(auto|scroll)$/.test(styleOf(node)[`overflow${axis}`]);
   const scrollsWithin = (ancestors: Element[], clip: Pick<Clip, 'element' | 'bounds'>, axis: 'X' | 'Y') => {
     for (const node of ancestors) {
       if (node === clip.element || !composedContains(clip.element, node)) break;
@@ -625,31 +665,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const scrollX = scrolls(node, 'X'), scrollY = scrolls(node, 'Y');
       const clip = clips.find(clip => clip.element === node), shape = shapeBounds(node);
       if (!scrollX && !scrollY && !clip && !shape) continue;
-      const style = styleOf(node), bounds = clientBounds(node), transform = transformFor(node);
-      const vertical = style.writingMode !== 'horizontal-tb';
-      let reverseX = vertical ? style.writingMode.endsWith('-rl') : style.direction === 'rtl';
-      let reverseY = vertical && ((style.direction === 'rtl') !== (style.writingMode === 'sideways-lr'));
-      if (style.display.includes('flex')) {
-        const mainX = style.flexDirection.startsWith('row') !== vertical;
-        if (style.flexDirection.endsWith('reverse')) {
-          if (mainX) reverseX = !reverseX; else reverseY = !reverseY;
-        }
-        if (style.flexWrap === 'wrap-reverse') {
-          if (mainX) reverseY = !reverseY; else reverseX = !reverseX;
-        }
-      }
-      const rangeX = scrollX ? node.scrollWidth - node.clientWidth : 0, rangeY = scrollY ? node.scrollHeight - node.clientHeight : 0;
-      const startX = scrollX ? node.scrollLeft : 0, startY = scrollY ? node.scrollTop : 0;
-      const minX = startX - (reverseX ? 0 : rangeX), maxX = startX + (reverseX ? rangeX : 0);
-      const minY = startY - (reverseY ? 0 : rangeY), maxY = startY + (reverseY ? rangeY : 0);
-      const projectedWidth = Math.abs(transform.a) * node.clientWidth + Math.abs(transform.c) * node.clientHeight;
-      const projectedHeight = Math.abs(transform.b) * node.clientWidth + Math.abs(transform.d) * node.clientHeight;
-      const zoomX = projectedWidth ? (bounds.right - bounds.left) / projectedWidth : 1;
-      const zoomY = projectedHeight ? (bounds.bottom - bounds.top) / projectedHeight : 1;
-      left += (Math.min(transform.a * minX, transform.a * maxX) + Math.min(transform.c * minY, transform.c * maxY)) * zoomX;
-      right += (Math.max(transform.a * minX, transform.a * maxX) + Math.max(transform.c * minY, transform.c * maxY)) * zoomX;
-      top += (Math.min(transform.b * minX, transform.b * maxX) + Math.min(transform.d * minY, transform.d * maxY)) * zoomY;
-      bottom += (Math.max(transform.b * minX, transform.b * maxX) + Math.max(transform.d * minY, transform.d * maxY)) * zoomY;
+      const bounds = clientBounds(node), transform = transformFor(node), shift = scrollShift(node, bounds, transform);
+      left += shift.left; right += shift.right; top += shift.top; bottom += shift.bottom;
       const swapped = Math.abs(transform.a) < 1e-8 && Math.abs(transform.d) < 1e-8;
       if (scrollX || scrollY) {
         left = Math.max(left, bounds.left); right = Math.min(right, bounds.right);
