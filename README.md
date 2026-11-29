@@ -193,6 +193,8 @@ Add these attributes for checks that need layout information:
 
 A table cell that contains only a number must show its digits at the right content edge. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
 
+The `tabular-numbers` check applies to `data-ui-number` values and numeric table cells. It measures the digits 0 to 9 in the font, font features, and letter spacing that paint each number. Equal widths pass, also without `font-variant-numeric: tabular-nums`. Different widths fail, also with that declaration, for example when the font has no tabular figures. The result applies to the fonts in the checked browser. A system font can have different digit widths on a different platform.
+
 You can also use `controlContainers` in the policy to select existing button containers.
 See [example styles](examples/ui.css).
 
