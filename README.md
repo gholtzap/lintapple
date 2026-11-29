@@ -114,7 +114,7 @@ Text and JSON reports list checked files, enabled rules, the ESLint config, sele
 
 Suggestions are unverified and are never applied. Check the result in the browser before accepting a replacement. For example, replacing `text-[14px]` with `text-product-body` can change line height. A `rem` value also depends on the app's root font size. ESLint ignores and inline suppressions apply.
 
-Exit codes: `0` means the enabled rules passed on the listed files; `1` means findings, including warnings; `2` means the check could not finish. Parser errors, missing setup, and a scan with no files that have design rules are not passes. Files listed as skipped have no design-check coverage. Configuration and startup errors go to stderr, including with `--json`.
+Exit codes: `0` means the enabled rules passed on the listed files; `1` means findings, including warnings; `2` means the check could not finish. Parser errors, missing setup, inline comments that name an unknown rule, and a scan with no files that have design rules are not passes. Files listed as skipped have no design-check coverage. This includes files that ESLint ignores. ESLint's notice for an ignored file is not a finding. Configuration and startup errors go to stderr, including with `--json`.
 
 For Vue, use the existing `vue-eslint-parser` setup and enable the component rule in ESLint:
 

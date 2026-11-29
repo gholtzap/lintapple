@@ -51,6 +51,27 @@ test('installed source command checks real design rules and reports incomplete c
     const good: SourceReport = JSON.parse((await run(['source', 'src/good.tsx', '--json'], 0)).stdout);
     assert.equal(good.status, 'passed');
     assert.deepEqual(good.findings, []);
+    // ESLint's notice for an ignored file is a coverage gap, not a design finding.
+    const mixed: SourceReport = JSON.parse((await run(['source', 'src/good.tsx', 'src/theme.css', '--json'], 0)).stdout);
+    assert.deepEqual(mixed.findings, []);
+    assert.ok(mixed.skipped.some(file => file.path === 'src/theme.css'));
+    assert.match((await run(['source', 'src/good.tsx', 'src/theme.css'], 0)).stdout, /Skipped src\/theme.css/);
+    const mixedBad: SourceReport = JSON.parse((await run(['source', 'src/bad.tsx', 'src/theme.css', '--json'], 1)).stdout);
+    assert.ok(mixedBad.findings.length && mixedBad.findings.every(f => f.filePath === 'src/bad.tsx'));
+    await run(['source', 'src/theme.css'], 2);
+    await writeFile(join(cwd, 'ignoring.mjs'), `import base from './eslint.config.mjs';\nexport default [...base, { ignores: ['src/good.tsx'] }];`);
+    const ignored: SourceReport = JSON.parse((await run(['source', 'src/bad.tsx', 'src/good.tsx', '--config', 'ignoring.mjs', '--json'], 1)).stdout);
+    assert.ok(ignored.skipped.some(file => file.path === 'src/good.tsx'));
+    assert.ok(ignored.findings.every(f => f.filePath === 'src/bad.tsx'));
+    await run(['source', 'src/good.tsx', '--config', 'ignoring.mjs'], 2);
+    // An inline comment that names an unknown rule is a setup error, not a finding.
+    await writeFile(join(cwd, 'src/unknown-rule.tsx'), "// eslint-disable-next-line shadcn/no-raw-color\nexport const A = () => <div className=\"bg-primary p-4\" />;\n");
+    const unknownRule: SourceReport = JSON.parse((await run(['source', 'src/unknown-rule.tsx', '--json'], 2)).stdout);
+    assert.equal(unknownRule.status, 'incomplete');
+    assert.deepEqual(unknownRule.findings, []);
+    assert.ok(unknownRule.errors.some(message => message.includes("src/unknown-rule.tsx:1:1 Definition for rule 'shadcn/no-raw-color' was not found.")));
+    await rm(join(cwd, 'src/unknown-rule.tsx'));
+    await rm(join(cwd, 'ignoring.mjs'));
     assert.equal(await readFile(join(cwd, 'src/bad.tsx'), 'utf8'), before);
     assert.equal(await readFile(join(cwd, 'eslint.config.mjs'), 'utf8'), config);
     // Both parsers enforce the same component contract through the installed CLI.
