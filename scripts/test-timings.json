@@ -101,6 +101,7 @@
     "product-rules.test.js": 6916.706,
     "regression-transparent-focus.test.js": 3172.503,
     "svg-contrast.test.js": 5074.021,
-    "regression-contrast-effects.test.js": 8204.194
+    "regression-contrast-effects.test.js": 8204.194,
+    "regression-hidden-layout-children.test.js": 6000
   }
 }
