@@ -19,6 +19,8 @@ const cases: [string, string, 'passed' | 'unresolved'][] = [
   ['background color between transparent values', html(`${base}#subject{background:transparent;border:1px solid #111}#subject:focus-visible{background:rgba(0,0,255,0)}`, button), 'unresolved'],
   ['outline fully clipped by an ancestor', clipped(ring), 'unresolved'],
   ['shadow fully clipped by an ancestor', clipped(shadow), 'unresolved'],
+  ['shadow fully clipped at fractional sizes', clipped(`#subject{width:85.6px;height:36.6px}${shadow}`), 'unresolved'],
+  ['shadow clipped by a scroll container with borders', html(`.clip{overflow:auto;display:inline-block;border:3px solid #111}#subject{display:block;width:85.6px}${base}${shadow}`, `<div class="clip">${button}</div>`), 'unresolved'],
   ['outline partly clipped by an ancestor', html(`.clip{overflow:hidden;display:inline-block;padding:0 0 0 8px}#subject{display:block}${base}${ring}`, `<div class="clip">${button}</div>`), 'passed'],
   ['outline without a clipping ancestor', html(`${base}${ring}`, button), 'passed'],
 ];

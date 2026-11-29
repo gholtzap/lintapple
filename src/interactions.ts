@@ -136,13 +136,18 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
       if (!['inline', 'contents'].includes(style.display)) {
         const paint = /paint|strict|content/.test(style.contain);
         const bounds = node.getBoundingClientRect();
-        const left = bounds.left + node.clientLeft, top = bounds.top + node.clientTop;
+        // Client sizes are rounded to whole pixels, so use the fractional box minus borders and scrollbars.
+        const [borderTop, borderRight, borderBottom, borderLeft] = ['top', 'right', 'bottom', 'left'].map(side => parseFloat(style.getPropertyValue(`border-${side}-width`)) || 0);
+        const html = node as HTMLElement;
+        const scrollbar = (value: number) => value >= 2 ? value : 0;
+        const scrollX = scrollbar(html.offsetWidth - node.clientWidth - borderLeft - borderRight), scrollY = scrollbar(html.offsetHeight - node.clientHeight - borderTop - borderBottom);
+        const left = bounds.left + borderLeft, top = bounds.top + borderTop, width = bounds.width - borderLeft - borderRight - scrollX, height = bounds.height - borderTop - borderBottom - scrollY;
         const margin = parseFloat(style.overflowClipMargin) || 0;
         for (const [axis, overflow] of [['x', style.overflowX], ['y', style.overflowY]] as const) {
           if (overflow === 'visible' && !paint) continue;
           const extra = overflow === 'clip' || overflow === 'visible' ? margin : 0;
-          if (axis === 'x') { clip.left = Math.max(clip.left, left - extra); clip.right = Math.min(clip.right, left + node.clientWidth + extra); }
-          else { clip.top = Math.max(clip.top, top - extra); clip.bottom = Math.min(clip.bottom, top + node.clientHeight + extra); }
+          if (axis === 'x') { clip.left = Math.max(clip.left, left - extra); clip.right = Math.min(clip.right, left + width + extra); }
+          else { clip.top = Math.max(clip.top, top - extra); clip.bottom = Math.min(clip.bottom, top + height + extra); }
         }
       }
       position = style.position;
@@ -154,8 +159,9 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
     const unclipped = (outer: Box, inner: Box | null) => {
       const left = Math.max(outer.left, clip.left), right = Math.min(outer.right, clip.right);
       const top = Math.max(outer.top, clip.top), bottom = Math.min(outer.bottom, clip.bottom);
-      if (right <= left || bottom <= top) return false;
-      return !inner || left < inner.left || right > inner.right || top < inner.top || bottom > inner.bottom;
+      // Ignore subpixel slivers that rounding can leave at a clip edge.
+      if (right - left < 0.5 || bottom - top < 0.5) return false;
+      return !inner || left < inner.left - 0.5 || right > inner.right + 0.5 || top < inner.top - 0.5 || bottom > inner.bottom + 0.5;
     };
     const box = el.getBoundingClientRect();
     return [null, '::before', '::after'].map(pseudo => {
