@@ -155,6 +155,29 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const feature = style.fontFeatureSettings.match(/['"]tnum['"](?:\s+(\d+|on|off))?(?=\s*,|$)/)?.[1];
     return /['"]tnum['"]/.test(style.fontFeatureSettings) ? feature !== 'off' && feature !== '0' : style.fontVariantNumeric.split(/\s+/).includes('tabular-nums');
   };
+  const rightAligned = (style: CSSStyleDeclaration) => ['right', '-webkit-right', style.direction === 'rtl' ? 'start' : 'end'].includes(style.textAlign);
+  // Measure where the digits paint. Without free space in the cell, use the declared alignment of the blocks that hold the digits.
+  const numericAlignment = (cell: Element, style: CSSStyleDeclaration): { gap: number } | { declared: string } => {
+    const box = cell.getBoundingClientRect();
+    const left = box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+    const right = box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+    const owners = [cell, ...cell.querySelectorAll('*')].filter(node => visible(node) && textRects(node).length);
+    const lines: { top: number; bottom: number; start: number; end: number }[] = [];
+    for (const rect of owners.flatMap(textRects).sort((a, b) => a.top - b.top)) {
+      const line = lines.find(line => Math.min(line.bottom, rect.bottom) - Math.max(line.top, rect.top) > Math.min(line.bottom - line.top, rect.height) / 2);
+      if (line) Object.assign(line, { start: Math.min(line.start, rect.left), end: Math.max(line.end, rect.right) });
+      else lines.push({ top: rect.top, bottom: rect.bottom, start: rect.left, end: rect.right });
+    }
+    const measured = lines.filter(line => right - left - (line.end - line.start) > 1);
+    if (measured.length) return { gap: Math.max(...measured.map(line => right - line.end)) };
+    const blocks = owners.map(node => {
+      let block = node;
+      while (block !== cell && /^inline|^contents$/.test(getComputedStyle(block).display)) block = block.parentElement!;
+      return getComputedStyle(block);
+    });
+    const declared = (blocks.length ? blocks : [style]).find(block => !rightAligned(block));
+    return declared ? { declared: declared.textAlign } : { gap: 0 };
+  };
   let numericElements = 0;
   for (const el of elements) {
     const style = styles.get(el)!;
@@ -175,8 +198,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const proportional = numberStyles.find(textStyle => !hasTabularNumbers(textStyle));
       if (proportional)
         add('tabular-numbers', el, proportional.fontVariantNumeric, 'tabular digits', 'Set font-variant-numeric: tabular-nums. Use a font that supports tabular figures.');
-      if (numericCell && style.textAlign !== 'right' && style.textAlign !== (style.direction === 'rtl' ? 'start' : 'end'))
-        add('numeric-alignment', el, style.textAlign, 'right-aligned numeric table cells', 'Set text-align: right on the numeric column.');
+      if (numericCell) {
+        const alignment = numericAlignment(el, style);
+        if ('declared' in alignment || alignment.gap > 1)
+          add('numeric-alignment', el, 'declared' in alignment ? alignment.declared : `digits end ${Number(alignment.gap.toFixed(2))}px before the right content edge`, 'right-aligned numeric table cells', 'Set text-align: right on the numeric column.');
+      }
     }
   }
   const copyText = new Map<Element, string>();

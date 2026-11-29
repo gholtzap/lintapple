@@ -191,6 +191,8 @@ Add these attributes for checks that need layout information:
 | `data-ui-radius` | An outer surface with equal corner radii and insets. |
 | `data-ui-radius-inner` | Its direct inner surface. Its radius must equal the outer radius minus the inset. |
 
+A table cell that contains only a number must show its digits at the right content edge. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
+
 You can also use `controlContainers` in the policy to select existing button containers.
 See [example styles](examples/ui.css).
 
