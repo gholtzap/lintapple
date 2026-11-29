@@ -1,6 +1,15 @@
 // Runs in the browser. A semantic group can be visible without its own box.
 export function createVisibility() {
   const parent = (el: Element): Element | null => el.assignedSlot ?? el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? (el.getRootNode() as ShadowRoot).host : null);
+  // Match the flat tree that rendering uses: slots and hosts are ancestors.
+  const closest = (el: Element | null, query: string): Element | null => {
+    for (let node = el; node; node = parent(node)) if (node.matches(query)) return node;
+    return null;
+  };
+  const composedContains = (ancestor: Element, el: Element): boolean => {
+    for (let node: Element | null = el; node; node = parent(node)) if (node === ancestor) return true;
+    return false;
+  };
   const descendants = (root: Element | Document | ShadowRoot): Element[] => [...root.querySelectorAll('*')].flatMap(el => [el, ...(el.shadowRoot ? descendants(el.shadowRoot) : [])]);
   const selector = (el: Element): string => {
     const parts: string[] = [];
@@ -103,5 +112,5 @@ export function createVisibility() {
     return true;
   };
   const hasVisibleContent = (el: Element | null | undefined): boolean => !!el?.isConnected && (visible(el) || descendants(el).some(visible));
-  return { visuallyHidden, parent, descendants, selector, resolveSelector, textRects, generatedTextRects, visible, hasVisibleContent, generatedTextStyles };
+  return { visuallyHidden, parent, closest, composedContains, descendants, selector, resolveSelector, textRects, generatedTextRects, visible, hasVisibleContent, generatedTextStyles };
 }

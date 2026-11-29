@@ -14,7 +14,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.before);
     document.querySelector(rule.after);
   }
-  const { visuallyHidden, parent, descendants, selector, resolveSelector, textRects, generatedTextRects, visible, hasVisibleContent, generatedTextStyles } = visibility;
+  const { visuallyHidden, parent, closest, composedContains, descendants, selector, resolveSelector, textRects, generatedTextRects, visible, hasVisibleContent, generatedTextStyles } = visibility;
   const roots = options?.scope?.map(value => {
     const matches = document.querySelectorAll(value);
     if (matches.length !== 1 || !hasVisibleContent(matches[0]))
@@ -113,10 +113,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   };
   const checkFontSize = (el: Element, style: CSSStyleDeclaration, pseudo = '') => {
     const size = parseFloat(style.fontSize);
-    const tooltip = el.closest('[role="tooltip"]');
+    const tooltip = closest(el, '[role="tooltip"]');
     const sizes = policy.typeRules.find(rule => {
-      const role = el.closest(rule.selector);
-      return role && (!tooltip || tooltip.contains(role));
+      const role = closest(el, rule.selector);
+      return role && (!tooltip || composedContains(tooltip, role));
     })?.sizes ?? policy.fontSizes;
     if (!sizes.some(allowed => Math.abs(size - allowed) < 0.1))
       add('font-size', el, `${size}px`, `one of ${sizes.join(', ')}px`, 'Use a configured size for this text role.', undefined, { selector: `${selector(el)}${pseudo}` });
@@ -200,11 +200,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   let numericElements = 0;
   for (const el of elements) {
     const style = styles.get(el)!;
-    if (!visuallyHidden(el) && isText(el) && !el.closest('pre, code, kbd, samp')) checkFont(el, style);
-    if (!visuallyHidden(el) && !el.closest('pre, code, kbd, samp'))
+    if (!visuallyHidden(el) && isText(el) && !closest(el, 'pre, code, kbd, samp')) checkFont(el, style);
+    if (!visuallyHidden(el) && !closest(el, 'pre, code, kbd, samp'))
       for (const { pseudo, style: textStyle } of [...generatedTextStyles(el), ...textPseudos(el)]) checkFont(el, textStyle, pseudo);
     const placeholder = placeholderStyle(el);
-    if (placeholder && !visuallyHidden(el) && !el.closest('pre, code, kbd, samp')) checkFont(el, placeholder, '::placeholder');
+    if (placeholder && !visuallyHidden(el) && !closest(el, 'pre, code, kbd, samp')) checkFont(el, placeholder, '::placeholder');
     // Numeric meaning is explicit for live values. Numeric table cells are inferred.
     const numericCell = el.matches('td') && /^[+−-]?[\d\s,.:%$€£]+$/.test((el.textContent ?? '').trim()) && /\d/.test(el.textContent ?? '');
     if (el.matches('[data-ui-number]') || numericCell) {
@@ -256,7 +256,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     copyText.set(el, text);
     return text;
   };
-  for (const el of elements.filter(el => !el.closest('pre, code, kbd, samp'))) {
+  for (const el of elements.filter(el => !closest(el, 'pre, code, kbd, samp'))) {
     for (const phrase of policy.bannedCopy) {
       const normalized = phrase.replace(/\s+/g, ' ').toLowerCase();
       if (textOf(el).includes(normalized) && ![...el.children].some(child => textOf(child).includes(normalized)))
@@ -266,7 +266,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const groups = new Map<Node, Element[]>();
   const actionGroups = ['[data-ui-actions]', ...policy.controlGapRules.map(rule => rule.selector)].join(', ');
   for (const el of controls) {
-    const group = el.closest(actionGroups) ?? el.parentElement ?? el.getRootNode();
+    const group = closest(el, actionGroups) ?? el.parentElement ?? el.getRootNode();
     const list = groups.get(group) ?? [];
     list.push(el); groups.set(group, list);
   }
@@ -418,7 +418,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   };
   let insetControls = 0;
   for (const el of controls) {
-    const container = parent(el)?.closest(policy.controlContainers.join(', '));
+    const container = closest(parent(el), policy.controlContainers.join(', '));
     if (!container || !visible(container)) continue;
     insetControls++;
     const innerBounds = clientBounds(container);
@@ -514,7 +514,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const scrolls = (node: Element, axis: 'X' | 'Y') => node.clientWidth > 0 && node.clientHeight > 0 && !['inline', 'contents'].includes(styleOf(node).display) && /^(auto|scroll)$/.test(styleOf(node)[`overflow${axis}`]);
   const scrollsWithin = (ancestors: Element[], clip: Pick<Clip, 'element' | 'bounds'>, axis: 'X' | 'Y') => {
     for (const node of ancestors) {
-      if (node === clip.element || !clip.element.contains(node)) break;
+      if (node === clip.element || !composedContains(clip.element, node)) break;
       if (!scrolls(node, axis)) continue;
       const bounds = node.getBoundingClientRect();
       const edges: (keyof Bounds)[] = axis === 'X' ? ['left', 'right'] : ['top', 'bottom'];
@@ -536,6 +536,19 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       bottom: bounds.bottom + margin * scale.y,
     };
   };
+  // offsetParent is retargeted across shadow roots and ignores transforms, so walk the flat tree.
+  const containingBlockOf = (el: Element, position: string): Element | null => {
+    for (let node = parent(el); node; node = parent(node)) {
+      const style = styleOf(node);
+      if (style.display === 'contents') continue;
+      if (position === 'absolute' && style.position !== 'static') return node;
+      if (style.transform !== 'none' || style.translate !== 'none' || style.rotate !== 'none' || style.scale !== 'none' ||
+          style.perspective !== 'none' || style.filter !== 'none' || style.backdropFilter !== 'none' ||
+          /(?:^|\s)(layout|paint|strict|content)(?:\s|$)/.test(style.contain) || /(?:^|,\s*)(transform|translate|rotate|scale|perspective|filter|backdrop-filter|contain)(?:,|$)/.test(style.willChange) ||
+          ['size', 'inline-size'].includes(style.containerType)) return node;
+    }
+    return null;
+  };
   const contextFor = (el: Element) => {
     const ancestors: Element[] = [];
     let containingBlock: Element | null = null;
@@ -546,10 +559,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (containingBlock && node !== containingBlock) continue;
       ancestors.push(node);
       const position: string = styleOf(node).position;
-      const offsetParent: Element | null = (node as HTMLElement).offsetParent;
+      const block: Element | null = ['absolute', 'fixed'].includes(position) ? containingBlockOf(node, position) : null;
       // Only a viewport-fixed box escapes all ancestor clips.
-      if (position === 'fixed' && !offsetParent) break;
-      containingBlock = ['absolute', 'fixed'].includes(position) ? offsetParent ?? document.documentElement : null;
+      if (position === 'fixed' && !block) break;
+      containingBlock = ['absolute', 'fixed'].includes(position) ? block ?? document.documentElement : null;
     }
     const clips = ancestors.filter(node => node instanceof SVGSVGElement || node instanceof HTMLElement && !['inline', 'contents'].includes(styleOf(node).display)).map(node => {
       const style = styleOf(node);
@@ -782,7 +795,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     if (escaped.size)
       add('viewport-bounds', el, [...escaped].map(([edge, amount]) => `${edge} overflow ${Number(amount.toFixed(2))}px`).join(', '), 'content inside the horizontal viewport; fixed elements and open overlays also fit vertically', 'Use responsive widths and wrapping. Constrain the overlay size and use a local scroll region for long content.');
-    const container = el.closest('[data-ui-content]');
+    const container = closest(el, '[data-ui-content]');
     if (container && rects.length) {
       const contract = { element: container, bounds: clientBounds(container) };
       const overflow = new Map<string, number>();
