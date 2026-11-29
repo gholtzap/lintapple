@@ -222,6 +222,8 @@ The first rule that matches a group supplies its alignment and item selectors. N
 
 ## Automatic tooltip checks
 
+A button without a visible text label must have a linked text tooltip. Otherwise the check reports `icon-button-tooltip`. Visible text includes generated `::before` and `::after` text on the button and its descendants. A label must contain a letter or a digit. Icon-font glyphs in the Unicode Private Use Area and symbols, such as `✕`, are not labels.
+
 CLI and `checkUrl` scans open declared tooltips on hover and keyboard focus. They check the rendered page in each open state and check Escape dismissal and focus retention. While the hover tooltip is open, they resize to the other configured viewports. A tooltip can close on resize; if it stays open, it must fit. Resize findings retain the actual screen size.
 
 Triggers are discovered through `aria-describedby` references to existing `role="tooltip"` elements, or through `data-ui-tooltip` IDs. A `data-ui-tooltip` target can be created when the tooltip opens. Scans use hover, Tab, and Escape; they do not click triggers or submit forms. Explicit tooltip plans take priority for their triggers. Automatic discovery runs after the supplied interaction plan, on the resulting page state.

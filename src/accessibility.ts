@@ -1,6 +1,6 @@
 import type { AccessibilityInput, AccessibilityCoverage, RuleId } from './types.js';
 // Runs in the browser with the same scope and report helpers as the layout audit.
-export async function auditAccessibility({ elements, controls, visible, hasVisibleContent, parent, add, engine }: AccessibilityInput): Promise<AccessibilityCoverage> {
+export async function auditAccessibility({ elements, controls, visible, hasVisibleContent, parent, descendants, generatedTextStyles, add, engine }: AccessibilityInput): Promise<AccessibilityCoverage> {
   const byId = (el: Element, id: string) => (el.getRootNode() as Document | ShadowRoot).getElementById(id);
   const ariaHidden = (el: Element) => {
     for (let node: Element | null = el; node; node = parent(node))
@@ -99,8 +99,12 @@ export async function auditAccessibility({ elements, controls, visible, hasVisib
         }
       }
     }
+    // A visible label has a letter or digit. Icon-font glyphs in the Private Use Area and symbols are not labels.
+    const label = (text: string) => /[\p{L}\p{N}]/u.test(text);
+    // Generated ::before and ::after text is a visible label too.
+    const generatedLabel = (el: Element) => [el, ...descendants(el)].some(node => visible(node) && generatedTextStyles(node).some(({ text }) => label(text)));
     for (const el of controls.filter(el => !el.matches(':disabled') && !el.closest('[aria-disabled="true"]'))) {
-      if (!engine.commons.dom.isVisibleOnScreen(el) || /[\p{L}\p{N}]/u.test(engine.commons.text.visible(el)) || el.matches('input')) continue;
+      if (!engine.commons.dom.isVisibleOnScreen(el) || label(engine.commons.text.visible(el)) || el.matches('input') || generatedLabel(el)) continue;
       const ids = `${el.getAttribute('aria-describedby') || ''} ${el.getAttribute('data-ui-tooltip') || ''}`.trim().split(/\s+/).filter(Boolean);
       const tooltip = ids.map(id => byId(el, id)).find(node => node?.getAttribute('role') === 'tooltip' && node.textContent?.trim());
       const pending = (el.getAttribute('data-ui-tooltip') ?? '').split(/\s+/).filter(Boolean).some(id => !byId(el, id));
