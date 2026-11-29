@@ -12,6 +12,8 @@ test('Text contrast checks the colors of generated text, markers, and first-line
   { name: 'small pale after text', html: html('.b::after{content:"Normal";font-size:23px;color:#949494}', '<p class="b"></p>'), expected: ['failed'] },
   { name: 'large after text', html: html('.b::after{content:"Large";font-size:24px;color:#949494}', '<p class="b"></p>'), expected: [] },
   { name: 'after text over an image', html: html(`.b{background-image:${image}}.b::after{content:"Over image";color:#111}`, '<p class="b"></p>'), expected: ['unresolved'] },
+  { name: 'after text in a filtered group', html: html('.b::after{content:"Filtered";color:#111}', '<div style="filter:opacity(.2)"><p class="b"></p></div>'), expected: ['unresolved'] },
+  { name: 'after text in an identity filter group', html: html('.b::after{content:"Readable";color:#111}', '<div style="filter:blur(0)"><p class="b"></p></div>'), expected: [] },
   { name: 'badge with its own background', html: html('.b::after{content:"New";background:#111;color:#fff;padding:0 4px}', '<p class="b">Label </p>'), expected: [] },
   { name: 'readable after text', html: html('.b::after{content:" ready";color:#111}', '<p class="b">Label</p>'), expected: [] },
   { name: 'readable first line', html: html('p.f::first-line{color:#222}', '<p class="f">First line text</p>'), expected: [] },
