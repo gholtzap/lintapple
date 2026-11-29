@@ -853,6 +853,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     resultTypes: ['violations', 'incomplete'],
   });
   const inScope = new Set(elements);
+  // WCAG large text uses the rendered size. axe uses the computed size before CSS zoom.
+  const requiredContrast = (el: Element, style: CSSStyleDeclaration) => {
+    const size = parseFloat(style.fontSize) * ((el as Element & { currentCSSZoom?: number }).currentCSSZoom ?? 1);
+    return size >= 24 || (parseFloat(style.fontWeight) >= 700 && size >= 56 / 3) ? 3 : 4.5;
+  };
   const reportContrast = (el: Element, status: 'failed' | 'unresolved', data: ContrastData, reason?: string, pseudo?: string) => {
     const required = parseFloat(data.expectedContrastRatio ?? '');
     const actual = status === 'failed' ? `${data.contrastRatio}:1 text contrast (foreground ${data.fgColor}, background ${data.bgColor})` : `contrast could not be measured: ${reason ?? 'background or text needs review'}`;
@@ -869,7 +874,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (el.matches('input:placeholder-shown, textarea:placeholder-shown') && el.getAttribute('placeholder')?.trim()) continue;
       if (svgContrast.some(result => resolveSelector(result.selector) === el)) continue;
       const check = [...node.any, ...node.all, ...node.none].find(check => check.id === 'color-contrast');
-      const data = check?.data ?? {};
+      const data = { ...check?.data };
+      const required = requiredContrast(el, styleOf(el));
+      if (data.expectedContrastRatio && parseFloat(data.expectedContrastRatio) !== required) {
+        if (status === 'failed' && Number(data.contrastRatio) >= required) continue;
+        data.expectedContrastRatio = `${required}:1`;
+      }
       reportContrast(el, status, data, check?.message ?? node.failureSummary);
     }
   }
@@ -898,8 +908,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (nodeStyle.backdropFilter !== 'none' && !covered) repainted = true;
     }
     if (!repainted) continue;
-    const style = styleOf(el);
-    const required = parseFloat(style.fontSize) >= 24 || (parseFloat(style.fontWeight) >= 700 && parseFloat(style.fontSize) >= 56 / 3) ? 3 : 4.5;
+    axeReported.add(el);
+    const required = requiredContrast(el, styleOf(el));
     reportContrast(el, 'unresolved', { expectedContrastRatio: `${required}:1` }, 'filters or blend modes change the painted text and background colors');
   }
   for (const result of svgContrast) {
@@ -912,9 +922,27 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // Use its color and background primitives without changing form values.
   contrast.setup(document);
   try {
+    // axe passed this text against 3:1 at its size before CSS zoom.
+    for (const el of elements) {
+      if (axeReported.has(el) || el instanceof SVGElement || visuallyHidden(el) || el.closest(':disabled, [aria-disabled="true"]')) continue;
+      const style = styleOf(el), bounds = el.getBoundingClientRect();
+      if (!textRects(el).length || !bounds.width || !bounds.height) continue;
+      const unzoomed = parseFloat(style.fontSize) >= 24 || (parseFloat(style.fontWeight) >= 700 && parseFloat(style.fontSize) >= 56 / 3);
+      if (!unzoomed || requiredContrast(el, style) !== 4.5) continue;
+      const data = { expectedContrastRatio: '4.5:1' };
+      try {
+        const background = contrast.commons.color.getBackgroundColor(el);
+        const foreground = background && contrast.commons.color.getForegroundColor(el, false, background);
+        if (!background || !foreground) { reportContrast(el, 'unresolved', data, 'zoomed text background needs review'); continue; }
+        const blended = contrast.commons.color.flattenColors(foreground, background);
+        const ratio = contrast.commons.color.getContrast(background, blended);
+        if (!Number.isFinite(ratio)) { reportContrast(el, 'unresolved', data, 'zoomed text color could not be parsed'); continue; }
+        if (ratio < 4.5) reportContrast(el, 'failed', { ...data, contrastRatio: Math.floor(ratio * 100) / 100, fgColor: blended.toHexString(), bgColor: background.toHexString() });
+      } catch (error) { reportContrast(el, 'unresolved', data, `zoomed text calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
+    }
     for (const el of elements.filter(el => textRects(el).length && (!el.getBoundingClientRect().width || !el.getBoundingClientRect().height) && !el.closest(':disabled, [aria-disabled="true"]'))) {
       const style = styles.get(el)!;
-      const required = parseFloat(style.fontSize) >= 24 || (parseFloat(style.fontWeight) >= 700 && parseFloat(style.fontSize) >= 56 / 3) ? 3 : 4.5;
+      const required = requiredContrast(el, style);
       const data = { expectedContrastRatio: `${required}:1` };
       const rects = textRects(el);
       let box = parent(el), unsupported = false;
@@ -972,8 +1000,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         if ((nodeStyle.display !== 'contents' && parseFloat(nodeStyle.opacity) !== 1) || !identityFilter(nodeStyle.filter) || nodeStyle.backdropFilter !== 'none' || nodeStyle.mixBlendMode !== 'normal') effects = true;
       }
       for (const { pseudo, style: textStyle } of pseudos) {
-        const size = parseFloat(textStyle.fontSize), bold = parseFloat(textStyle.fontWeight) >= 700;
-        const required = size >= 24 || (bold && size >= 56 / 3) ? 3 : 4.5;
+        const required = requiredContrast(el, textStyle);
         const data = { expectedContrastRatio: `${required}:1` };
         if (effects || textStyle.textShadow !== 'none' || parseFloat(textStyle.webkitTextStrokeWidth) > 0 || textStyle.filter !== 'none' || textStyle.mixBlendMode !== 'normal' || textStyle.backgroundClip === 'text') {
           reportContrast(el, 'unresolved', data, 'pseudo-element text effects or opacity need review', pseudo);
@@ -1027,8 +1054,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     for (const el of elements.filter(el => el.matches('input:placeholder-shown, textarea:placeholder-shown') && !el.matches(':disabled') && !el.closest('[aria-disabled="true"]'))) {
       const style = placeholderStyle(el);
       if (!style) continue;
-      const size = parseFloat(style.fontSize), bold = parseFloat(style.fontWeight) >= 700;
-      const required = size >= 24 || (bold && size >= 56 / 3) ? 3 : 4.5;
+      const required = requiredContrast(el, style);
       const data = { expectedContrastRatio: `${required}:1` };
       let unsupported = false, opaqueBackdrop = false;
       const content = clientBounds(el, 'content-box');
