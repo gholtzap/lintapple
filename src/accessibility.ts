@@ -59,6 +59,12 @@ export async function auditAccessibility({ elements, controls, visible, hasVisib
   engine.setup(document);
   try {
     const refs = (el: Element) => (el as Element & { ariaLabelledByElements?: readonly Element[] | null }).ariaLabelledByElements ?? (el.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean).map(id => byId(el, id));
+    const reflectedProperties = {
+      'aria-labelledby': 'ariaLabelledByElements', 'aria-describedby': 'ariaDescribedByElements',
+      'aria-controls': 'ariaControlsElements', 'aria-owns': 'ariaOwnsElements',
+      'aria-activedescendant': 'ariaActiveDescendantElement', 'aria-details': 'ariaDetailsElements',
+      'aria-errormessage': 'ariaErrorMessageElements', 'aria-flowto': 'ariaFlowToElements',
+    };
     const labelText = (el: Element) => engine.commons.text.accessibleText(el, { inLabelledByContext: true }).trim();
     const hasLabelText = (label: Element, control: Element): boolean => {
       if (label === control) return false;
@@ -67,9 +73,11 @@ export async function auditAccessibility({ elements, controls, visible, hasVisib
       return [...label.childNodes].some(node => node.nodeType === Node.TEXT_NODE ? Boolean(node.textContent?.trim()) : node instanceof Element && hasLabelText(node, control));
     };
     for (const el of elements) {
-      for (const attr of ['aria-labelledby', 'aria-describedby', 'aria-controls', 'aria-owns', 'aria-activedescendant', 'aria-details', 'aria-errormessage', 'aria-flowto']) {
+      for (const [attr, property] of Object.entries(reflectedProperties)) {
         if (!el.hasAttribute(attr)) continue;
-        if (attr === 'aria-labelledby' && refs(el).length && !el.getAttribute(attr)?.trim()) continue;
+        // Element reflection sets the attribute to "" and keeps the references in the property.
+        const value = (el as unknown as Record<string, Element | readonly Element[] | null | undefined>)[property];
+        if ((value instanceof Element || value?.length) && !el.getAttribute(attr)?.trim()) continue;
         if (attr === 'aria-errormessage' && (el.getAttribute('aria-invalid') ?? 'false').toLowerCase() === 'false') continue;
         // A collapsed popup can create its controlled element only when opened.
         if (attr === 'aria-controls' && el.getAttribute('aria-expanded') === 'false') continue;
