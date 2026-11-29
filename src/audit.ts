@@ -753,7 +753,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   }
   const root = document.documentElement;
   const background = getComputedStyle(root).backgroundColor;
-  if (background === 'transparent' || /(?:,\s*0\s*\)|\/\s*0(?:%|\s*\)))/.test(background))
+  // The alpha is the fourth comma-separated value or the value after the slash.
+  const args = /\(([^()]*)\)$/.exec(background.trim())?.[1];
+  const alpha = args?.includes('/') ? args.split('/')[1].trim() : args?.split(',')[3]?.trim();
+  if (background === 'transparent' || alpha !== undefined && (alpha === 'none' || parseFloat(alpha) <= 0))
     add('root-background', root, background, 'an explicit root background color', 'Set the page background on html. Use the active theme color.');
   const overflow = Math.max(root.scrollWidth, document.body?.scrollWidth ?? 0) - root.clientWidth;
   if (overflow > 1) add('horizontal-overflow', root, `${overflow}px of overflow`, 'no page-level horizontal overflow', 'Fix the element that is wider than the page. Use a local scroll region for wide content.');
