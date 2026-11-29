@@ -177,6 +177,8 @@ In this mode, findings include an `elementKey` when the element has a unique ID 
 ## Mark layout elements
 
 Font, contrast, control size, and screen bounds checks work without extra markup.
+
+The control size check measures the reachable hit area of each button. A button with `display: contents` has no box. The check then measures its one rendered child box or text line. If the button renders more than one box, wrapped text, or generated content, the finding is unresolved and needs visual review.
 Add these attributes for checks that need layout information:
 
 | Attribute | Use on |

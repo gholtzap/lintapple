@@ -533,8 +533,26 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const inset = [top, right, bottom, left].map((value, index) => parseFloat(value) * (value.endsWith('%') ? (index % 2 ? el.offsetWidth : el.offsetHeight) / 100 : 1));
     return clientBounds(el, 'border-box', inset);
   };
+  // A display: contents element has no box. Its rendered children and text are its boxes.
+  const contentsBoxes = (el: Element): Bounds[] => [...el.childNodes].flatMap(node => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (!node.textContent?.trim()) return [];
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+    }
+    if (!(node instanceof Element) || !visible(node)) return [];
+    return styleOf(node).display === 'contents' ? contentsBoxes(node) : [node.getBoundingClientRect()];
+  });
   const reachableSize = (el: Element) => {
-    let { left, right, top, bottom } = el.getBoundingClientRect();
+    let { left, right, top, bottom }: Bounds = el.getBoundingClientRect();
+    let split = false;
+    if (styleOf(el).display === 'contents') {
+      const boxes = contentsBoxes(el);
+      // Several boxes or generated content do not make one measurable hit area.
+      split = boxes.length > 1 || generatedTextStyles(el).length > 0;
+      if (boxes.length === 1) ({ left, right, top, bottom } = boxes[0]);
+    }
     const { ancestors, clips } = contextFor(el);
     const ownShape = shapeBounds(el);
     if (ownShape) {
@@ -588,10 +606,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       maxHeight = Math.min(maxHeight, Math.max(0, bottom - top));
     }
     const unresolved = ancestors.some(node => styleOf(node).clipPath !== 'none' && !shapeBounds(node));
-    return { width: maxWidth, height: maxHeight, unresolved };
+    return { width: maxWidth, height: maxHeight, unresolved, split };
   };
   for (const el of controls) {
     const rect = reachableSize(el);
+    if (rect.split) {
+      add('control-size', el, 'display: contents hit area has several boxes', 'a measurable control hit area', 'Review the control hit area. Give the control its own box to make it measurable.', undefined, { status: 'unresolved' });
+      continue;
+    }
     if (rect.unresolved) add('control-size', el, 'clip-path hit area could not be measured', 'a measurable control hit area', 'Review the clipped control hit area.', undefined, { status: 'unresolved' });
     const minimum = policy.controlSizeRules.find(rule => el.matches(rule.selector) && innerWidth >= (rule.minViewportWidth ?? 1) && innerWidth <= (rule.maxViewportWidth ?? 10000))?.minSize ?? policy.minControlSize;
     if (rect.width + 0.1 < minimum || rect.height + 0.1 < minimum)
