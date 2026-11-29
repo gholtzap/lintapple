@@ -83,8 +83,16 @@ async function runSource(args: string[], diagnostics: string[]): Promise<number>
       report.files.push({ path, rules, config: configFile ? relative(cwd, configFile) : null, theme: theme ? relative(cwd, theme) : null });
     }
     else report.skipped.push({ path, reason: configured ? 'No shadcn/* design rules enabled.' : 'Ignored or no matching ESLint configuration.' });
+    // A file without a configuration was not linted. Its only message is ESLint's
+    // notice that the file is ignored; the skipped entry reports that coverage gap.
+    if (!configured) continue;
     // Keep parser and configuration diagnostics, even though only design rules run.
-    for (const message of result.messages) report.findings.push({ filePath: path, ...message });
+    // An inline comment that names an unknown rule is a setup error, not a finding.
+    for (const message of result.messages) {
+      if (message.ruleId !== null && /^Definition for rule '.+' was not found\.?$/.test(message.message))
+        report.errors.push(`${path}:${message.line}:${message.column} ${message.message} Fix the ESLint configuration or the inline comment.`);
+      else report.findings.push({ filePath: path, ...message });
+    }
     if (result.fatalErrorCount) report.errors.push(`Could not parse ${path}.`);
     if (result.messages.some(message => message.severity === 2 && message.ruleId === null && !message.fatal))
       report.errors.push(`ESLint could not check ${path}.`);
