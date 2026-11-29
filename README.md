@@ -220,6 +220,10 @@ Use `alignmentRules` to check alignment in existing groups. Each rule selects a 
 
 The first rule that matches a group supplies its alignment and item selectors. Nested groups own their items. Groups can still use `data-ui-align` and `data-ui-align-item` without a policy rule.
 
+## Focus indicator checks
+
+A `focus` entry in an interaction plan checks that keyboard focus changes a painted style on the control or on its `::before` and `::after` content. A style change that paints nothing is not an indicator. Examples are a border color on a side with zero width or style `none`, a text color or decoration on a control without text or an inline SVG, and a change between two transparent colors. An outline or an outer box shadow on the control must have part of its ring inside the overflow and paint clips of its ancestors. A partly clipped ring counts as an indicator. Rings on pseudo-elements are not checked against clips. When no indicator is found, the `focus-visible` check is unresolved and needs visual review.
+
 ## Automatic tooltip checks
 
 A button without a visible text label must have a linked text tooltip. Otherwise the check reports `icon-button-tooltip`. Visible text includes generated `::before` and `::after` text on the button and its descendants. A label must contain a letter or a digit. Icon-font glyphs in the Unicode Private Use Area and symbols, such as `✕`, are not labels.
