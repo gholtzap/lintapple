@@ -808,9 +808,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       status === 'failed' ? 'Increase the contrast between the text and its background. Check text color, opacity, and background layers.' : 'Use a measurable background or review the text and background. Record a scoped exception with a reason after review.',
       null, { status, ...(Number.isFinite(required) ? { requiredContrastRatio: required } : {}), ...(status === 'failed' ? { contrastRatio: data.contrastRatio, foreground: data.fgColor, background: data.bgColor } : {}) });
   };
+  const axeReported = new Set<Element>();
   for (const [status, results] of [['failed', contrastResult.violations], ['unresolved', contrastResult.incomplete]] as const) {
     for (const result of results) for (const node of result.nodes) {
       const el = node.element;
+      axeReported.add(el);
       if (!inScope.has(el) || !visible(el) || el.closest('button:disabled, [aria-disabled="true"]')) continue;
       if (el.matches('input:placeholder-shown, textarea:placeholder-shown') && el.getAttribute('placeholder')?.trim()) continue;
       if (svgContrast.some(result => resolveSelector(result.selector) === el)) continue;
@@ -818,6 +820,35 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const data = check?.data ?? {};
       reportContrast(el, status, data, check?.message ?? node.failureSummary);
     }
+  }
+  // axe measures text colors before filters and blend modes repaint them.
+  // Filters such as blur(0) only create a containing block and keep every pixel.
+  const identityFilter = (filter: string) => filter === 'none' || (filter.match(/[a-z-]+\([^()]*\)|\S+/g) ?? []).every(part =>
+    /^(?:blur\(0(?:px)?\)|hue-rotate\(0(?:deg)?\)|(?:grayscale|invert|sepia)\(0%?\)|(?:brightness|contrast|opacity|saturate)\((?:1|100%)\))$/.test(part));
+  for (const el of elements) {
+    if (axeReported.has(el) || el instanceof SVGElement || visuallyHidden(el) || el.closest(':disabled, [aria-disabled="true"]')) continue;
+    const rects = textRects(el);
+    const bounds = el.getBoundingClientRect();
+    if (!rects.length || !bounds.width || !bounds.height) continue;
+    // An opaque background at or below an effect hides what the effect paints behind it.
+    let covered = false, repainted = false;
+    for (let node: Element | null = el; node && !repainted; node = parent(node)) {
+      const nodeStyle = styleOf(node);
+      if (nodeStyle.mixBlendMode !== 'normal') repainted = true;
+      if (nodeStyle.display !== 'contents' && !covered && nodeStyle.backgroundImage === 'none') {
+        const box = node.getBoundingClientRect();
+        try {
+          covered = new contrast.commons.color.Color().parseString(nodeStyle.backgroundColor).alpha === 1 &&
+            rects.every(rect => !outside(box, rect, true, true).length);
+        } catch { /* An unparsed color does not cover the text. */ }
+      }
+      if (!identityFilter(nodeStyle.filter) && !(covered && /^(?:drop-shadow\([^()]*(?:\([^()]*\)[^()]*)*\)\s*)+$/.test(nodeStyle.filter))) repainted = true;
+      if (nodeStyle.backdropFilter !== 'none' && !covered) repainted = true;
+    }
+    if (!repainted) continue;
+    const style = styleOf(el);
+    const required = parseFloat(style.fontSize) >= 24 || (parseFloat(style.fontWeight) >= 700 && parseFloat(style.fontSize) >= 56 / 3) ? 3 : 4.5;
+    reportContrast(el, 'unresolved', { expectedContrastRatio: `${required}:1` }, 'filters or blend modes change the painted text and background colors');
   }
   for (const result of svgContrast) {
     if (result.status === 'passed') continue;
