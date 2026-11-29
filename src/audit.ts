@@ -151,9 +151,26 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       return style.display !== 'none' && style.visibility === 'visible' && parseFloat(style.opacity) > 0 && parseFloat(style.fontSize) > 0 ? [{ pseudo, style }] : [];
     });
   };
-  const hasTabularNumbers = (style: CSSStyleDeclaration) => {
-    const feature = style.fontFeatureSettings.match(/['"]tnum['"](?:\s+(\d+|on|off))?(?=\s*,|$)/)?.[1];
-    return /['"]tnum['"]/.test(style.fontFeatureSettings) ? feature !== 'off' && feature !== '0' : style.fontVariantNumeric.split(/\s+/).includes('tabular-nums');
+  // Measure digits 0 to 9 with the font, features, and spacing that paint the number.
+  const digitWidths = (host: Element, style: CSSStyleDeclaration) => {
+    const attribute = 'data-lintapple-digits';
+    const span = document.createElement('span');
+    span.setAttribute(attribute, '');
+    for (const property of style) if (property.startsWith('font') || property === 'letter-spacing') span.style.setProperty(property, style.getPropertyValue(property), 'important');
+    for (const [property, value] of [['position', 'absolute'], ['display', 'inline'], ['white-space', 'pre'], ['text-transform', 'none'], ['visibility', 'hidden']])
+      span.style.setProperty(property, value, 'important');
+    const root = host.getRootNode() as Document | ShadowRoot;
+    const sheets = [...root.adoptedStyleSheets];
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`[${attribute}]::before,[${attribute}]::after{content:none!important}`);
+    try {
+      root.adoptedStyleSheets = [...sheets, sheet];
+      (host.shadowRoot ?? host).append(span);
+      return [...'0123456789'].map(digit => { span.textContent = digit; return span.getBoundingClientRect().width; });
+    } finally {
+      span.remove();
+      root.adoptedStyleSheets = sheets;
+    }
   };
   const rightAligned = (style: CSSStyleDeclaration) => ['right', '-webkit-right', style.direction === 'rtl' ? 'start' : 'end'].includes(style.textAlign);
   // Measure where the digits paint. Without free space in the cell, use the declared alignment of the blocks that hold the digits.
@@ -191,13 +208,22 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (el.matches('[data-ui-number]') || numericCell) {
       numericElements++;
       const numberStyles = [el, ...el.querySelectorAll('*')].filter(visible).flatMap(node => {
-        const own = textRects(node).length && [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && /\d/.test(child.textContent ?? '')) ? [styles.get(node)!] : [];
-        return [...own, ...generatedTextStyles(node).filter(item => /\d/.test(item.text)).map(item => item.style)];
+        const own = textRects(node).length && [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && /\d/.test(child.textContent ?? '')) ? [{ host: node, style: styles.get(node)! }] : [];
+        return [...own, ...generatedTextStyles(node).filter(item => /\d/.test(item.text)).map(item => ({ host: node, style: item.style }))];
       });
-      if (!numberStyles.length) numberStyles.push(style);
-      const proportional = numberStyles.find(textStyle => !hasTabularNumbers(textStyle));
-      if (proportional)
-        add('tabular-numbers', el, proportional.fontVariantNumeric, 'tabular digits', 'Set font-variant-numeric: tabular-nums. Use a font that supports tabular figures.');
+      if (!numberStyles.length) numberStyles.push({ host: el, style });
+      for (const { host, style: textStyle } of numberStyles) {
+        const widths = digitWidths(host, textStyle);
+        const [min, max] = [Math.min(...widths), Math.max(...widths)];
+        if (!(max > 0)) {
+          add('tabular-numbers', el, 'digit widths could not be measured', 'tabular digits', 'Review the digit widths of this number.', undefined, { status: 'unresolved' });
+          break;
+        }
+        if (max - min > Math.max(0.05, max * 0.01)) {
+          add('tabular-numbers', el, `${textStyle.fontVariantNumeric} digits ${Number(min.toFixed(2))} to ${Number(max.toFixed(2))}px wide in ${textStyle.fontFamily}`, 'tabular digits', 'Set font-variant-numeric: tabular-nums. Use a font that supports tabular figures.');
+          break;
+        }
+      }
       if (numericCell) {
         const alignment = numericAlignment(el, style);
         if ('declared' in alignment || alignment.gap > 1)

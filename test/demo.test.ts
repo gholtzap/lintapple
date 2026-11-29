@@ -38,6 +38,11 @@ test('demo examples report expected errors, fixes pass, and all routes and contr
         const report = await checkPage(page);
         const name = `${rule.id}, ${state}, ${theme}, ${viewport.width}px`;
         if (state === 'before' && rule.id === 'content-overflow' && !await page.locator('.project-name').evaluate(el => el.scrollWidth > el.clientWidth)) assert.deepEqual(report.findings, [], `${name} must pass when the text fits.`);
+        else if (state === 'before' && rule.id === 'tabular-numbers' && await page.locator('[data-ui-number]').first().evaluate(el => {
+          // Some platform fonts have equal digit widths without the tnum feature.
+          const widths = [...'0123456789'].map(digit => { const span = el.appendChild(document.createElement('span')); span.style.cssText = 'position:absolute;white-space:pre'; span.textContent = digit; const width = span.getBoundingClientRect().width; span.remove(); return width; });
+          return Math.max(...widths) - Math.min(...widths) <= 0.05;
+        })) assert.deepEqual(report.findings, [], `${name} must pass when the digits have equal widths.`);
         else if (state === 'before') assert.ok(report.findings.some(finding => finding.rule === rule.id), `${name} must fail its named rule: ${JSON.stringify(report.findings)}`);
         else assert.deepEqual(report.findings, [], `${name}: ${JSON.stringify(report.findings)}`);
         examples.push({ rule: rule.id, state, theme, viewport, ...report });
