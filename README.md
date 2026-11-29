@@ -37,6 +37,8 @@ The CLI writes the active font policy to stderr before the check. A font mismatc
 Each finding includes the rule, element, measured value, and suggested fix.
 Exit codes: `0` passed, `1` findings, `2` check did not finish.
 
+The `font-family` check reads the font stack of each text element. The first family must be approved. The check then finds the first family in the stack that can render: a generic family such as `sans-serif` or `system-ui`, `-apple-system`, `BlinkMacSystemFont`, a loaded `@font-face` font, or an installed font. That family must also be approved. For example, with `"fonts": ["Inter"]`, `font-family: Inter, Arial` fails when Inter is not loaded or installed, because the text renders in Arial. A stack such as `"SF Pro Text", system-ui` passes on a platform without SF Pro when `system-ui` is approved. A font that is still loading gives an unresolved finding. The check uses the fonts of the checked browser, so install or load the approved fonts on CI machines.
+
 To check another URL or save a JSON report:
 
 ```sh
