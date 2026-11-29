@@ -232,6 +232,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
   }
   const copyText = new Map<Element, string>();
+  // Soft hyphens and zero-width characters do not change the words that people read.
+  const invisibleFormat = (text: string) => text.replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, '');
   const textOf = (el: Element): string => {
     if (copyText.has(el)) return copyText.get(el)!;
     if (el.matches('pre, code, kbd, samp')) return '\0';
@@ -242,7 +244,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (!item) return '';
       return item.style.display.startsWith('inline') || item.style.display === 'contents' ? item.text : `\n${item.text}\n`;
     };
-    const content = (placeholderStyle(el) ? el.getAttribute('placeholder')! : el instanceof HTMLTextAreaElement ? el.value : el.matches('input[type="button"], input[type="submit"], input[type="reset"]') ? (el as HTMLInputElement).value : [...el.childNodes].map(node => {
+    // A closed select shows only its chosen option. The option boxes have no size.
+    const closedSelect = el instanceof HTMLSelectElement && !el.matches('select[multiple], select[size]:not([size="0"]):not([size="1"])');
+    const content = (placeholderStyle(el) ? el.getAttribute('placeholder')! : closedSelect ? el.selectedOptions[0]?.text ?? '' : el instanceof HTMLTextAreaElement ? el.value : el.matches('input[type="button"], input[type="submit"], input[type="reset"]') ? (el as HTMLInputElement).value : [...el.childNodes].map(node => {
       if (node.nodeType === Node.TEXT_NODE) return visible(el) ? node.textContent : '';
       if (node.nodeType !== Node.ELEMENT_NODE) return '';
       if ((node as Element).tagName === 'BR') return '\n';
@@ -250,13 +254,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const display = getComputedStyle(node as Element).display;
       return display.startsWith('inline') || display === 'contents' ? content : `\n${content}\n`;
     }).join(''));
-    const text = (generatedText('::before') + content + generatedText('::after')).replace(/\s+/g, ' ').toLowerCase();
+    const text = invisibleFormat(generatedText('::before') + content + generatedText('::after')).replace(/\s+/g, ' ').toLowerCase();
     copyText.set(el, text);
     return text;
   };
   for (const el of elements.filter(el => !el.closest('pre, code, kbd, samp'))) {
     for (const phrase of policy.bannedCopy) {
-      const normalized = phrase.replace(/\s+/g, ' ').toLowerCase();
+      const normalized = invisibleFormat(phrase).replace(/\s+/g, ' ').toLowerCase();
       if (textOf(el).includes(normalized) && ![...el.children].some(child => textOf(child).includes(normalized)))
         add('copy', el, phrase, 'text without prohibited phrases', 'Remove the phrase or use specific text that helps the user.');
     }
