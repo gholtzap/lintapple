@@ -133,14 +133,16 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const style = getComputedStyle(el, '::placeholder');
     return style.display !== 'none' && style.visibility === 'visible' && parseFloat(style.opacity) > 0 && parseFloat(style.fontSize) > 0 ? style : null;
   };
+  const hasTextMarker = (el: Element, style: CSSStyleDeclaration) => {
+    if (style.display !== 'list-item') return false;
+    const marker = getComputedStyle(el, '::marker');
+    return !['none', 'normal', '""'].includes(marker.content) || marker.content === 'normal' && style.listStyleImage === 'none' && /^(decimal|lower-|upper-)/.test(style.listStyleType);
+  };
   const textPseudos = (el: Element) => {
     const pseudos: string[] = [];
     if (el.matches('input[type="file"]')) pseudos.push('::file-selector-button');
     const style = styles.get(el)!;
-    if (style.display === 'list-item') {
-      const marker = getComputedStyle(el, '::marker');
-      if (!['none', 'normal', '""'].includes(marker.content) || marker.content === 'normal' && style.listStyleImage === 'none' && /^(decimal|lower-|upper-)/.test(style.listStyleType)) pseudos.push('::marker');
-    }
+    if (hasTextMarker(el, style)) pseudos.push('::marker');
     if (['block', 'list-item', 'inline-block', 'flow-root', 'table-cell', 'table-caption'].includes(style.display)) pseudos.push('::first-letter', '::first-line');
     return pseudos.flatMap(pseudo => {
       const style = getComputedStyle(el, pseudo);
@@ -828,12 +830,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     resultTypes: ['violations', 'incomplete'],
   });
   const inScope = new Set(elements);
-  const reportContrast = (el: Element, status: 'failed' | 'unresolved', data: ContrastData, reason?: string) => {
+  const reportContrast = (el: Element, status: 'failed' | 'unresolved', data: ContrastData, reason?: string, pseudo?: string) => {
     const required = parseFloat(data.expectedContrastRatio ?? '');
     const actual = status === 'failed' ? `${data.contrastRatio}:1 text contrast (foreground ${data.fgColor}, background ${data.bgColor})` : `contrast could not be measured: ${reason ?? 'background or text needs review'}`;
     add('text-contrast', el, actual, Number.isFinite(required) ? `text contrast of at least ${required}:1` : 'a measurable WCAG AA text contrast ratio',
       status === 'failed' ? 'Increase the contrast between the text and its background. Check text color, opacity, and background layers.' : 'Use a measurable background or review the text and background. Record a scoped exception with a reason after review.',
-      null, { status, ...(Number.isFinite(required) ? { requiredContrastRatio: required } : {}), ...(status === 'failed' ? { contrastRatio: data.contrastRatio, foreground: data.fgColor, background: data.bgColor } : {}) });
+      null, { status, ...(pseudo ? { selector: `${selector(el)}${pseudo}` } : {}), ...(Number.isFinite(required) ? { requiredContrastRatio: required } : {}), ...(status === 'failed' ? { contrastRatio: data.contrastRatio, foreground: data.fgColor, background: data.bgColor } : {}) });
   };
   const axeReported = new Set<Element>();
   for (const [status, results] of [['failed', contrastResult.violations], ['unresolved', contrastResult.incomplete]] as const) {
@@ -927,6 +929,60 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         if (!Number.isFinite(ratio)) { reportContrast(el, 'unresolved', data, 'boxless text color could not be parsed'); continue; }
         if (ratio < required) reportContrast(el, 'failed', { ...data, contrastRatio: Math.floor(ratio * 100) / 100, fgColor: blended.toHexString(), bgColor: background.toHexString() });
       } catch (error) { reportContrast(el, 'unresolved', data, `boxless text calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
+    }
+    // axe does not check text that pseudo-elements paint.
+    for (const el of elements.filter(el => !visuallyHidden(el) && !(el instanceof SVGElement) && !el.closest(':disabled, [aria-disabled="true"]'))) {
+      const style = styleOf(el);
+      const ownColor = style.webkitTextFillColor || style.color;
+      const pseudos = [
+        // Private-use characters are icon font glyphs, not text.
+        ...generatedTextStyles(el).filter(({ text }) => !/^[\s\uE000-\uF8FF\u{F0000}-\u{10FFFD}]*$/u.test(text)).map(({ pseudo, style }) => ({ pseudo, style })),
+        ...(hasTextMarker(el, style) ? [{ pseudo: '::marker', style: getComputedStyle(el, '::marker') }] : []),
+        ...(['block', 'list-item', 'inline-block', 'flow-root', 'table-cell', 'table-caption'].includes(style.display) && textRects(el).length ? ['::first-letter', '::first-line'] : [])
+          .map(pseudo => ({ pseudo, style: getComputedStyle(el, pseudo) }))
+          .filter(({ style }) => (style.webkitTextFillColor || style.color) !== ownColor),
+      ].filter(({ style }) => style.display !== 'none' && style.visibility === 'visible' && parseFloat(style.opacity) > 0 && parseFloat(style.fontSize) > 0);
+      if (!pseudos.length) continue;
+      let effects = false;
+      for (let node: Element | null = el; node; node = parent(node)) {
+        const nodeStyle = styleOf(node);
+        if ((nodeStyle.display !== 'contents' && parseFloat(nodeStyle.opacity) !== 1) || !identityFilter(nodeStyle.filter) || nodeStyle.backdropFilter !== 'none' || nodeStyle.mixBlendMode !== 'normal') effects = true;
+      }
+      for (const { pseudo, style: textStyle } of pseudos) {
+        const size = parseFloat(textStyle.fontSize), bold = parseFloat(textStyle.fontWeight) >= 700;
+        const required = size >= 24 || (bold && size >= 56 / 3) ? 3 : 4.5;
+        const data = { expectedContrastRatio: `${required}:1` };
+        if (effects || textStyle.textShadow !== 'none' || parseFloat(textStyle.webkitTextStrokeWidth) > 0 || textStyle.filter !== 'none' || textStyle.mixBlendMode !== 'normal' || textStyle.backgroundClip === 'text') {
+          reportContrast(el, 'unresolved', data, 'pseudo-element text effects or opacity need review', pseudo);
+          continue;
+        }
+        try {
+          const color = contrast.commons.color;
+          if (textStyle.backgroundImage !== 'none') { reportContrast(el, 'unresolved', data, 'pseudo-element background image needs review', pseudo); continue; }
+          // Generated text paints on its own background, then on the element background.
+          const own = new color.Color().parseString(textStyle.backgroundColor);
+          let background = own.alpha === 1 && pseudo !== '::first-line' && pseudo !== '::first-letter' ? own : null;
+          if (!background) {
+            if (['absolute', 'fixed'].includes(textStyle.position)) { reportContrast(el, 'unresolved', data, 'positioned pseudo-element background needs review', pseudo); continue; }
+            // A boxless element paints its generated text on its parent box.
+            let box: Element | null = el;
+            while (box && styleOf(box).display === 'contents') box = parent(box);
+            let base = box && color.getBackgroundColor(box);
+            if (!base && box === document.body && styleOf(document.documentElement).backgroundImage === 'none') {
+              base = new color.Color().parseString(styleOf(document.documentElement).backgroundColor);
+              if (base.alpha !== 1) base = null;
+            }
+            if (!base) { reportContrast(el, 'unresolved', data, 'pseudo-element background needs review', pseudo); continue; }
+            background = own.alpha > 0 ? color.flattenColors(own, base) : base;
+          }
+          const foreground = new color.Color().parseString(textStyle.webkitTextFillColor || textStyle.color);
+          if (pseudo === '::before' || pseudo === '::after') foreground.alpha *= parseFloat(textStyle.opacity);
+          const blended = color.flattenColors(foreground, background);
+          const ratio = color.getContrast(background, blended);
+          if (!Number.isFinite(ratio)) { reportContrast(el, 'unresolved', data, 'pseudo-element text color could not be parsed', pseudo); continue; }
+          if (ratio < required) reportContrast(el, 'failed', { ...data, contrastRatio: Math.floor(ratio * 100) / 100, fgColor: blended.toHexString(), bgColor: background.toHexString() }, undefined, pseudo);
+        } catch (error) { reportContrast(el, 'unresolved', data, `pseudo-element contrast calculation failed: ${error instanceof Error ? error.message : String(error)}`, pseudo); }
+      }
     }
     const coversPlaceholder = (node: Element, style: CSSStyleDeclaration, content: Bounds) => {
       if (!(node instanceof HTMLElement) || node.getClientRects().length !== 1 ||
