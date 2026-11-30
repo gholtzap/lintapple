@@ -1056,6 +1056,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       } catch (error) { reportContrast(el, 'unresolved', data, `placeholder calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
   } finally { contrast.teardown(); }
-  const accessibilityCoverage = await accessibility({ elements, controls: semanticControls, visible, hasVisibleContent, parent, add, engine: contrast });
+  const accessibilityCoverage = await accessibility({ elements, controls: semanticControls, visible, hasVisibleContent, parent, descendants, generatedTextStyles, add, engine: contrast });
   return { findings, suppressed, accessibilityCoverage, elements: elements.length, controls: semanticControls.length, insetControls, controlContentCoverage, numericElements, alignmentGroups, radiusContracts: elements.filter(el => el.matches('[data-ui-radius]')).length };
 }
