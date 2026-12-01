@@ -1,12 +1,16 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 
 const argument = process.argv[2];
 const match = argument?.match(/^--shard=(\d+)\/(\d+)$/);
 if (process.argv.length > 3 || (argument && !match)) throw new Error('Use --shard=index/count.');
 const index = match ? Number(match[1]) : 1;
 const count = match ? Number(match[2]) : 1;
-const files = readdirSync('dist/test').filter(name => name.endsWith('.test.js')).sort();
+// A previous build can leave tests that have no source on the current branch.
+const files = readdirSync('test').filter(name => name.endsWith('.test.ts'))
+  .map(name => name.replace(/\.ts$/, '.js')).sort();
+const missing = files.filter(file => !existsSync(`dist/test/${file}`));
+if (missing.length) throw new Error(`Missing compiled tests. Run npm run build. Missing files are ${missing.join(', ')}.`);
 if (!Number.isInteger(index) || index < 1 || count < 1 || index > count || count > files.length) throw new Error('Shard index and count must select a nonempty test group.');
 const timing: { durationsMs: Record<string, number> } = JSON.parse(readFileSync('scripts/test-timings.json', 'utf8'));
 const fallback = Math.max(1, ...Object.values(timing.durationsMs));
