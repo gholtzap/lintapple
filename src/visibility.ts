@@ -10,7 +10,10 @@ export function createVisibility() {
     for (let node: Element | null = el; node; node = parent(node)) if (node === ancestor) return true;
     return false;
   };
-  const descendants = (root: Element | Document | ShadowRoot): Element[] => [...root.querySelectorAll('*')].flatMap(el => [el, ...(el.shadowRoot ? descendants(el.shadowRoot) : [])]);
+  const descendants = (root: Element | Document | ShadowRoot): Element[] => [
+    ...(root instanceof Element && root.shadowRoot ? descendants(root.shadowRoot) : []),
+    ...[...root.querySelectorAll('*')].flatMap(el => [el, ...(el.shadowRoot ? descendants(el.shadowRoot) : [])]),
+  ];
   const selector = (el: Element): string => {
     const parts: string[] = [];
     for (let node: Element | null = el; node; node = node.parentElement) {
