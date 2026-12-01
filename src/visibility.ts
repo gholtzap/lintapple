@@ -1,6 +1,7 @@
 // Runs in the browser. A semantic group can be visible without its own box.
 export function createVisibility() {
   const parent = (el: Element): Element | null => el.assignedSlot ?? el.parentElement ?? (el.getRootNode() instanceof ShadowRoot ? (el.getRootNode() as ShadowRoot).host : null);
+  const renderedChildNodes = (el: Element): Node[] => el instanceof HTMLSlotElement ? el.assignedNodes({ flatten: true }) : [...(el.shadowRoot ?? el).childNodes];
   // Match the flat tree that rendering uses: slots and hosts are ancestors.
   const closest = (el: Element | null, query: string): Element | null => {
     for (let node = el; node; node = parent(node)) if (node.matches(query)) return node;
@@ -44,16 +45,17 @@ export function createVisibility() {
     }
     return false;
   };
-  const textRects = (el: Element) => {
+  const textNodeRects = (nodes: Iterable<Node>, { includeWhitespace = false } = {}) => {
     const rects: DOMRect[] = [];
-    for (const node of el.childNodes) {
-      if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
+    for (const node of nodes) {
+      if (node.nodeType !== Node.TEXT_NODE || !node.textContent || !includeWhitespace && !node.textContent.trim()) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       rects.push(...[...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0));
     }
     return rects;
   };
+  const textRects = (el: Element) => textNodeRects(el.childNodes);
   const generatedTextStyles = (el: Element) => ['::before', '::after'].flatMap(pseudo => {
     const style = getComputedStyle(el, pseudo);
     const fragments: string[] = [];
@@ -98,12 +100,7 @@ export function createVisibility() {
     });
     return unresolved ? null : rects;
   };
-  const visible = (el: Element | null | undefined): boolean => {
-    if (!el?.isConnected || el.closest('[inert]')) return false;
-    const bounds = el.getBoundingClientRect();
-    const boxVisible = el.checkVisibility({ checkVisibilityCSS: true }) && bounds.width > 0 && bounds.height > 0;
-    if (!boxVisible && !generatedTextStyles(el).length && (getComputedStyle(el).visibility !== 'visible' || !textRects(el).length)) return false;
-    // Boxless elements can paint text. Opacity applies only to ancestor boxes.
+  const ancestorsVisible = (el: Element): boolean => {
     for (let node: Element | null = el; node; node = parent(node)) {
       const style = getComputedStyle(node);
       if (node instanceof HTMLDetailsElement && !node.open && el !== node) {
@@ -114,6 +111,15 @@ export function createVisibility() {
     }
     return true;
   };
-  const hasVisibleContent = (el: Element | null | undefined): boolean => !!el?.isConnected && (visible(el) || descendants(el).some(visible));
-  return { visuallyHidden, parent, closest, composedContains, descendants, selector, resolveSelector, textRects, generatedTextRects, visible, hasVisibleContent, generatedTextStyles };
+  const visible = (el: Element | null | undefined): boolean => {
+    if (!el?.isConnected || el.closest('[inert]')) return false;
+    const bounds = el.getBoundingClientRect();
+    const boxVisible = el.checkVisibility({ checkVisibilityCSS: true }) && bounds.width > 0 && bounds.height > 0;
+    if (!boxVisible && !generatedTextStyles(el).length && (getComputedStyle(el).visibility !== 'visible' || !textRects(el).length)) return false;
+    return ancestorsVisible(el);
+  };
+  // Rendered text can belong to a host or slot without giving that element a box.
+  const hasRenderedText = (el: Element): boolean => el.isConnected && getComputedStyle(el).visibility === 'visible' && textNodeRects(renderedChildNodes(el), { includeWhitespace: true }).length > 0 && ancestorsVisible(el);
+  const hasVisibleContent = (el: Element | null | undefined): boolean => !!el?.isConnected && (visible(el) || hasRenderedText(el) || descendants(el).some(visible) || el instanceof HTMLSlotElement && el.assignedElements({ flatten: true }).some(hasVisibleContent));
+  return { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles };
 }

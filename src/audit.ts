@@ -14,7 +14,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.before);
     document.querySelector(rule.after);
   }
-  const { visuallyHidden, parent, closest, composedContains, descendants, selector, resolveSelector, textRects, generatedTextRects, visible, hasVisibleContent, generatedTextStyles } = visibility;
+  const { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles } = visibility;
   const roots = options?.scope?.map(value => {
     const matches = document.querySelectorAll(value);
     if (matches.length !== 1 || !hasVisibleContent(matches[0]))
@@ -242,8 +242,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (!item) return '';
       return item.style.display.startsWith('inline') || item.style.display === 'contents' ? item.text : `\n${item.text}\n`;
     };
-    const content = (placeholderStyle(el) ? el.getAttribute('placeholder')! : el instanceof HTMLTextAreaElement ? el.value : el.matches('input[type="button"], input[type="submit"], input[type="reset"]') ? (el as HTMLInputElement).value : [...el.childNodes].map(node => {
-      if (node.nodeType === Node.TEXT_NODE) return visible(el) ? node.textContent : '';
+    const content = (placeholderStyle(el) ? el.getAttribute('placeholder')! : el instanceof HTMLTextAreaElement ? el.value : el.matches('input[type="button"], input[type="submit"], input[type="reset"]') ? (el as HTMLInputElement).value : renderedChildNodes(el).map(node => {
+      if (node.nodeType === Node.TEXT_NODE) return hasRenderedText(el) ? node.textContent : '';
       if (node.nodeType !== Node.ELEMENT_NODE) return '';
       if ((node as Element).tagName === 'BR') return '\n';
       const content = textOf(node as Element);
@@ -254,10 +254,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     copyText.set(el, text);
     return text;
   };
-  for (const el of elements.filter(el => !closest(el, 'pre, code, kbd, samp'))) {
+  for (const el of allElements.filter(el => hasVisibleContent(el) && !closest(el, 'pre, code, kbd, samp'))) {
     for (const phrase of policy.bannedCopy) {
       const normalized = phrase.replace(/\s+/g, ' ').toLowerCase();
-      if (textOf(el).includes(normalized) && ![...el.children].some(child => textOf(child).includes(normalized)))
+      if (textOf(el).includes(normalized) && !renderedChildNodes(el).some(child => child instanceof Element && textOf(child).includes(normalized)))
         add('copy', el, phrase, 'text without prohibited phrases', 'Remove the phrase or use specific text that helps the user.');
     }
   }
