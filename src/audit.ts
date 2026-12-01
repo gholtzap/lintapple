@@ -416,6 +416,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (!Object.values(result).every(Number.isFinite)) throw new Error('A clipping or control container must have a measurable HTML box.');
     return result;
   };
+  const outside = (bounds: Bounds, rect: Bounds, x: boolean, y: boolean) => Object.entries(edgeInsets(bounds, rect)).filter(([edge, distance]) => distance < -1 && ((edge === 'left' || edge === 'right') ? x : y));
   const styleOf = (el: Element) => styles.get(el) ?? getComputedStyle(el);
   // The viewport uses the overflow of html, or of body when html overflow is visible.
   // That element is the viewport and does not clip or scroll as a box.
@@ -486,57 +487,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         add('content-inset', content, `${edge} inset ${Number(distance.toFixed(2))}px`, `at least ${minimum}px from the container's inner ${edge} edge`, 'Add content padding or correct the content position. Borders do not count as padding.', container);
     }
   };
-  const controlContentCoverage: PageReport['controlContentCoverage'] = { checked: 0, unmeasured: [] };
-  const contentControls = new Set([...controls, ...dropdownControls.filter(el => !visuallyHidden(el))]);
-  for (const container of elements) {
-    const rule = policy.contentInsetRules.find(rule => container.matches(rule.selector));
-    let customContent = 0;
-    if (rule) {
-      const content = [...container.querySelectorAll(rule.contentSelector)].filter(el => visible(el) && el.parentElement?.closest(rule.selector) === container);
-      customContent = content.length;
-      for (const el of content) checkContentInsets(container, el, [el.getBoundingClientRect()], rule.insets);
-    }
-    if (!contentControls.has(container)) continue;
-    const reasons = new Set<string>();
-    const box = container.getBoundingClientRect();
-    if (!box.width || !box.height) reasons.add('The control has no measurable box.');
-    else if (container.matches('select')) reasons.add('Native select label and arrow have no separate DOM boxes.');
-    else if (container.matches('input')) reasons.add('Native input content has no separate DOM box.');
-    else if (!rule) {
-      let measured = false;
-      for (const el of [container, ...container.querySelectorAll('*')]) {
-        if (!visible(el)) continue;
-        // Nested controls and popup content do not belong to this control's label.
-        const popup = el.closest('[role="listbox"], [role="menu"], [role="dialog"]');
-        if (el !== container && (contentControls.has(el) || (popup && container.contains(popup)))) continue;
-        let owner = el.parentElement;
-        while (owner && owner !== container && !contentControls.has(owner)) owner = owner.parentElement;
-        if (el !== container && owner !== container) continue;
-        if (el.closest('svg') && !el.matches('svg')) continue;
-        const style = getComputedStyle(el);
-        let clipped = false;
-        for (let node: Element | null = el; node; node = parent(node)) {
-          const item = getComputedStyle(node);
-          if (item.clip !== 'auto' || item.clipPath !== 'none') { clipped = true; break; }
-          if (node === container) break;
-        }
-        if (clipped) { reasons.add('Clipped control content needs visual review.'); continue; }
-        const rects = el.matches('svg, img, canvas') ? [el.getBoundingClientRect()] : textRects(el);
-        if (rects.length) {
-          checkContentInsets(container, el, rects, { left: 8, right: 8 });
-          measured = true;
-        }
-        if (style.backgroundImage !== 'none' || ['::before', '::after'].some(pseudo => {
-          const item = getComputedStyle(el, pseudo);
-          return item.content !== 'none' && item.content !== 'normal' && item.display !== 'none' && item.visibility === 'visible' && parseFloat(item.opacity) > 0;
-        })) reasons.add('CSS images and generated content have no separate DOM boxes.');
-      }
-      if (measured) controlContentCoverage.checked++;
-      else reasons.add('No measurable control text or icon.');
-    } else if (customContent) controlContentCoverage.checked++;
-    else reasons.add('The content-inset rule has no matching content.');
-    for (const reason of reasons) controlContentCoverage.unmeasured.push({ selector: selector(container), reason });
-  }
   for (const outer of elements.filter(el => el.matches('[data-ui-radius]'))) {
     const inner = [...outer.children].find(el => el.matches('[data-ui-radius-inner]') && visible(el));
     if (!inner) { add('nested-radius', outer, 'no visible direct inner element', 'a direct child with data-ui-radius-inner', 'Mark the inner surface or remove the radius contract.'); continue; }
@@ -641,6 +591,58 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       textScrollY: ancestors.some(node => scrolls(node, 'Y') && node !== document.body && node !== document.documentElement),
     };
   };
+  const controlContentCoverage: PageReport['controlContentCoverage'] = { checked: 0, unmeasured: [] };
+  const contentControls = new Set([...controls, ...dropdownControls.filter(el => !visuallyHidden(el))]);
+  for (const container of elements) {
+    const rule = policy.contentInsetRules.find(rule => container.matches(rule.selector));
+    let customContent = 0;
+    if (rule) {
+      const content = [...container.querySelectorAll(rule.contentSelector)].filter(el => visible(el) && el.parentElement?.closest(rule.selector) === container);
+      customContent = content.length;
+      for (const el of content) checkContentInsets(container, el, [el.getBoundingClientRect()], rule.insets);
+    }
+    if (!contentControls.has(container)) continue;
+    const reasons = new Set<string>();
+    const box = container.getBoundingClientRect();
+    if (!box.width || !box.height) reasons.add('The control has no measurable box.');
+    else if (container.matches('select')) reasons.add('Native select label and arrow have no separate DOM boxes.');
+    else if (container.matches('input')) reasons.add('Native input content has no separate DOM box.');
+    else if (!rule) {
+      let measured = false;
+      for (const el of [container, ...container.querySelectorAll('*')]) {
+        if (!visible(el)) continue;
+        // Nested controls and popup content do not belong to this control's label.
+        const popup = el.closest('[role="listbox"], [role="menu"], [role="dialog"]');
+        if (el !== container && (contentControls.has(el) || (popup && container.contains(popup)))) continue;
+        let owner = el.parentElement;
+        while (owner && owner !== container && !contentControls.has(owner)) owner = owner.parentElement;
+        if (el !== container && owner !== container) continue;
+        if (el.closest('svg') && !el.matches('svg')) continue;
+        const rects = el.matches('svg, img, canvas') ? [el.getBoundingClientRect()] : textRects(el);
+        const style = getComputedStyle(el);
+        // Text ranges include the hidden tail of an ellipsized label.
+        let clipped = contextFor(el).clips.some(clip => rects.some(rect => outside(clip.bounds, rect, clip.x, clip.y).length > 0));
+        for (let node: Element | null = el; node; node = parent(node)) {
+          const item = getComputedStyle(node);
+          if (item.clip !== 'auto' || item.clipPath !== 'none') { clipped = true; break; }
+          if (node === container) break;
+        }
+        if (clipped) { reasons.add('Clipped control content needs visual review.'); continue; }
+        if (rects.length) {
+          checkContentInsets(container, el, rects, { left: 8, right: 8 });
+          measured = true;
+        }
+        if (style.backgroundImage !== 'none' || ['::before', '::after'].some(pseudo => {
+          const item = getComputedStyle(el, pseudo);
+          return item.content !== 'none' && item.content !== 'normal' && item.display !== 'none' && item.visibility === 'visible' && parseFloat(item.opacity) > 0;
+        })) reasons.add('CSS images and generated content have no separate DOM boxes.');
+      }
+      if (measured) controlContentCoverage.checked++;
+      else reasons.add('No measurable control text or icon.');
+    } else if (customContent) controlContentCoverage.checked++;
+    else reasons.add('The content-inset rule has no matching content.');
+    for (const reason of reasons) controlContentCoverage.unmeasured.push({ selector: selector(container), reason });
+  }
   const shapeBounds = (el: Element): Bounds | null => {
     const value = styleOf(el).clipPath;
     if (value === 'none') return null;
@@ -710,7 +712,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (!rule.sizes.some(size => Math.abs(rect.width - size) <= 0.1 && Math.abs(rect.height - size) <= 0.1))
       add('icon-size', el, `${Number(rect.width.toFixed(2))} × ${Number(rect.height.toFixed(2))}px`, `a square icon of one of ${rule.sizes.join(', ')}px`, 'Use an allowed icon size. Check the rendered width, height, borders, and transforms.');
   }
-  const outside = (bounds: Bounds, rect: Bounds, x: boolean, y: boolean) => Object.entries(edgeInsets(bounds, rect)).filter(([edge, distance]) => distance < -1 && ((edge === 'left' || edge === 'right') ? x : y));
   const imageSelector = policy.fullImageSelectors.join(', ');
   const checkFullImage = (el: HTMLImageElement, context: ReturnType<typeof contextFor>) => {
     const expected = 'the full image inside its frame';
