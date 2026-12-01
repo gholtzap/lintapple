@@ -186,7 +186,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       else lines.push({ top: rect.top, bottom: rect.bottom, start: rect.left, end: rect.right });
     }
     const measured = lines.filter(line => right - left - (line.end - line.start) > 1);
-    if (measured.length) return { gap: Math.max(...measured.map(line => right - line.end)) };
+    if (measured.length) return { gap: measured.reduce((gap, line) => Math.abs(right - line.end) > Math.abs(gap) ? right - line.end : gap, 0) };
     const blocks = owners.map(node => {
       let block = node;
       while (block !== cell && /^inline|^contents$/.test(getComputedStyle(block).display)) block = block.parentElement!;
@@ -226,8 +226,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       }
       if (numericCell) {
         const alignment = numericAlignment(el, style);
-        if ('declared' in alignment || alignment.gap > 1)
-          add('numeric-alignment', el, 'declared' in alignment ? alignment.declared : `digits end ${Number(alignment.gap.toFixed(2))}px before the right content edge`, 'right-aligned numeric table cells', 'Set text-align: right on the numeric column.');
+        if ('declared' in alignment || Math.abs(alignment.gap) > 1)
+          add('numeric-alignment', el, 'declared' in alignment ? alignment.declared : `digits end ${Number(Math.abs(alignment.gap).toFixed(2))}px ${alignment.gap < 0 ? 'after' : 'before'} the right content edge`, 'right-aligned numeric table cells', 'Set text-align: right on the numeric column. Remove offsets that move the digits away from the right content edge.');
       }
     }
   }
