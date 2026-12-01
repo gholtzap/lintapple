@@ -1,9 +1,11 @@
 import type { Page, Locator } from 'playwright';
-import type { InteractionPlan, Policy, PageReport, InteractionReport, Finding, SuppressedFinding, InteractionCheck, StateReport, Status, RecordCheck, Wait, Visibility, Bound } from './types.js';
+import type { InteractionPlan, Policy, PageReport, PageCheckOptions, InteractionReport, Finding, SuppressedFinding, InteractionCheck, StateReport, Status, RecordCheck, Wait, Visibility, Bound } from './types.js';
 import { finding } from './report.js';
 import { validateWidgets, runWidgets } from './widgets.js';
+import { trackInteractionIdentity, validateScope } from './identity.js';
 
 const boundProperties: Bound[] = ['x', 'y', 'width', 'height'];
+type InspectPage = (page: Page, policy: Policy, scope?: PageCheckOptions['scope']) => Promise<PageReport>;
 
 export function validateInteractions(input: unknown): InteractionPlan {
   const plan = input as Partial<InteractionPlan>;
@@ -28,7 +30,7 @@ export function validateInteractions(input: unknown): InteractionPlan {
   const names = new Set(['initial']);
   for (const item of result.states) {
     if (!item || typeof item !== 'object' || Array.isArray(item) || !['click', 'fill', 'press', 'hover'].includes(item.action)) throw new Error('Each named state needs a supported action.');
-    const keys = ['name', 'action', 'selector', 'ready', 'stableBounds', ...(item.action === 'fill' ? ['value'] : item.action === 'press' ? ['key'] : [])];
+    const keys = ['name', 'action', 'selector', 'ready', 'scope', 'stableBounds', ...(item.action === 'fill' ? ['value'] : item.action === 'press' ? ['key'] : [])];
     if (Object.keys(item).some(key => !keys.includes(key))) throw new Error('Unknown named state field.');
     for (const key of ['name', 'selector'] as const) if (typeof item[key] !== 'string' || !item[key].trim()) throw new Error(`Named state needs ${key}.`);
     if (item.name.length > 100 || names.has(item.name) || /^(focus|buttons|tooltips|automatic tooltips|dialogs|tabs|menus)\[\d+\]:/.test(item.name)) throw new Error('State names must be unique, at most 100 characters, and cannot use initial or a generated interaction name.');
@@ -39,6 +41,7 @@ export function validateInteractions(input: unknown): InteractionPlan {
     if (!ready || typeof ready !== 'object' || Array.isArray(ready) || Object.keys(ready).some(key => !['selector', 'state', 'expectedText'].includes(key)) || typeof ready.selector !== 'string' || !ready.selector.trim()) throw new Error('Named state needs a ready selector.');
     if (ready.state !== undefined && !['visible', 'hidden'].includes(ready.state)) throw new Error('Ready state must be visible or hidden.');
     if (ready.expectedText !== undefined && (typeof ready.expectedText !== 'string' || ready.state === 'hidden')) throw new Error('expectedText needs a visible ready element and a string.');
+    validateScope(item.scope);
     if (item.stableBounds !== undefined) {
       if (!Array.isArray(item.stableBounds) || !item.stableBounds.length || item.stableBounds.length > 100)
         throw new Error('stableBounds must be a list of 1 to 100 checks.');
@@ -58,25 +61,39 @@ export function validateInteractions(input: unknown): InteractionPlan {
   return result;
 }
 
-export async function runInteractions(page: Page, input: Partial<InteractionPlan>, policy: Policy, checkPage: (page: Page, policy: Policy) => Promise<PageReport>, createVisibility: () => Visibility): Promise<InteractionReport> {
+export async function runInteractions(page: Page, input: Partial<InteractionPlan>, policy: Policy, checkPage: InspectPage, createVisibility: () => Visibility, identityAttribute?: PageCheckOptions['identityAttribute']): Promise<InteractionReport> {
   const plan = validateInteractions(input);
+  const identity = identityAttribute && trackInteractionIdentity(page, identityAttribute);
+  try { return await inspectInteractions(page, plan, policy, checkPage, createVisibility, identity); }
+  finally { await identity?.dispose(); }
+}
+
+async function inspectInteractions(page: Page, plan: InteractionPlan, policy: Policy, checkPage: InspectPage, createVisibility: () => Visibility, identity?: ReturnType<typeof trackInteractionIdentity>): Promise<InteractionReport> {
   const findings: Finding[] = [], suppressed: SuppressedFinding[] = [], checks: InteractionCheck[] = [], states: StateReport[] = [];
   const selectors = plan.focus.map(x => x.selector).concat(plan.buttons.flatMap(x => [x.selector, x.outcome]), plan.tooltips.flatMap(x => x.tooltip === undefined ? [x.trigger] : [x.trigger, x.tooltip]), plan.dialogs.flatMap(x => [x.open, x.dialog, x.close, x.returnFocus].filter((value): value is string => !!value)));
   await page.evaluate(selectors => selectors.forEach(selector => document.querySelector(selector)), selectors);
-  const target = async (selector: string) => {
+  const target = async (selector: string, track = true) => {
     const locator = page.locator(selector);
     if (await locator.count() !== 1) throw new Error(`Interaction selector must match one element: ${selector}`);
     if (!await locator.evaluate(el => el.getRootNode() === document)) throw new Error(`Interaction selector must name an element in the main document: ${selector}`);
+    if (track) await identity?.track(selector);
     return locator;
   };
-  const record: RecordCheck = async (rule, selector, passed, actual, expected, fix, details = {}) => {
+  const recordFor = (interaction?: string): RecordCheck => async (rule, selector, passed, actual, expected, fix, details = {}) => {
     const status = details.status || (passed ? 'passed' : 'failed');
     checks.push({ rule, selector, status, ...details });
     if (passed) return;
     const locator = page.locator(selector);
     const exception = await locator.count() === 1 ? await locator.evaluate((el, { exceptions, rule }) => exceptions.find(e => e.rules.includes(rule) && el.matches(e.selector)), { exceptions: policy.exceptions, rule }) : null;
     if (exception) { suppressed.push({ rule, selector, reason: exception.reason }); return; }
-    findings.push(finding(rule, selector, actual ?? '', expected, fix, { documentUrl: page.url(), framePath: 'main', category: rule === 'icon-button-tooltip' || rule === 'layout-stability' ? 'design' : 'accessibility', ...details, status }));
+    const elementKey = await identity?.key(selector);
+    const relatedSelector = identity && (details.relatedSelector ?? details.focusSelector ?? details.outcomeSelector);
+    const relatedElementKey = relatedSelector ? await identity?.key(relatedSelector) : undefined;
+    findings.push(finding(rule, selector, actual ?? '', expected, fix, {
+      documentUrl: page.url(), framePath: 'main', category: rule === 'icon-button-tooltip' || rule === 'layout-stability' ? 'design' : 'accessibility',
+      ...details, status, ...(elementKey ? { elementKey } : {}), ...(relatedSelector ? { relatedSelector } : {}),
+      ...(relatedElementKey ? { relatedElementKey } : {}), ...(identity && interaction ? { interaction } : {}),
+    }));
   };
   const wait: Wait = async (fn, argument) => {
     try { await page.waitForFunction(fn, argument, { timeout: plan.timeout }); return true; }
@@ -95,9 +112,9 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
   const shown = (selector: string) => contentState(selector, true);
   const hidden = (selector: string) => contentState(selector, false);
   const focused = (locator: Locator) => locator.evaluate(el => el === document.activeElement);
-  const inspect = async (name: string) => {
+  const inspect = async (name: string, scope?: PageCheckOptions['scope']) => {
     let result: PageReport;
-    try { result = await checkPage(page, policy); }
+    try { result = await checkPage(page, policy, scope); }
     catch (error) { throw new Error(`State "${name}" could not be checked: ${error instanceof Error ? error.message : String(error)}`, { cause: error }); }
     const viewport = page.viewportSize() ?? undefined;
     states.push({ name, url: page.url(), ...result, ...(viewport ? { viewport } : {}) });
@@ -135,6 +152,7 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
     });
   });
   for (const [index, item] of plan.focus.entries()) {
+    const record = recordFor('focus[' + index + ']');
     const locator = await target(item.selector);
     await locator.evaluate(el => (el as HTMLElement).blur());
     const before = await signature(locator);
@@ -225,6 +243,7 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
     } finally { await visibility.dispose(); }
   };
   for (const [index, item] of plan.tooltips.entries()) {
+    const record = recordFor('tooltips[' + index + ']');
     const trigger = await target(item.trigger);
     const leaveHover = async () => {
       await page.mouse.move(-1, -1);
@@ -331,6 +350,7 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
     await trigger.evaluate(el => (el as HTMLElement).blur());
   }
   for (const [index, item] of plan.buttons.entries()) {
+    const record = recordFor('buttons[' + index + ']');
     const button = await target(item.selector);
     const reached = await reach(button);
     await record('keyboard-operation', item.selector, reached, 'button was not reached within the configured Tab limit', 'a keyboard-reachable button', 'Review the tab order, configured limit, and keyboard navigation.', { phase: item.key, ...(reached ? {} : { status: 'unresolved' }) });
@@ -342,6 +362,7 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
     };
     const witness = { selector: item.outcome, text: item.expectedText };
     if (await page.evaluate(matches, witness)) throw new Error(`Button outcome already matches before activation: ${item.outcome}`);
+    if (identity && await page.locator(item.outcome).count() === 1) await identity.track(item.outcome);
     await page.keyboard.press(item.key);
     const activated = await wait(matches, witness);
     await record('keyboard-operation', item.selector, activated, `${item.key} did not produce the declared result`, `${item.key} to produce text "${item.expectedText}" at ${item.outcome}`, 'Handle the keyboard action or use a native button.', { phase: item.key, outcomeSelector: item.outcome });
@@ -351,8 +372,11 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
     const opener = await target(item.open);
     const returnSelector = item.returnFocus || item.open;
     for (const closeMethod of ['button', 'Escape']) {
+      const record = recordFor('dialogs[' + index + ']: ' + closeMethod);
       await opener.click({ timeout: plan.timeout });
-      if (!await shown(item.dialog)) {
+      const opened = await shown(item.dialog);
+      await identity?.track(item.dialog);
+      if (!opened) {
         await record('dialog-focus', item.dialog, false, 'dialog did not open', 'the planned dialog to open', 'Correct the open action or interaction selectors.', { phase: 'open' });
         break;
       }
@@ -385,7 +409,8 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
       await inspect(`dialogs[${index}]: close with ${closeMethod}`);
     }
   }
-  await runWidgets(page, plan, { target, record, wait, reach, shown, hidden, inspect, createVisibility });
+  await runWidgets(page, plan, { target, recordFor, wait, reach, shown, hidden, inspect, createVisibility });
+  const record = recordFor();
   const settleBounds = async (phase: 'before' | 'after') => {
     try {
       const settled = await page.waitForFunction(async () => {
@@ -399,8 +424,8 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
       throw new Error(`Timeout waiting for fonts and layout ${phase} the action.`, { cause: error });
     }
   };
-  const measureBounds = async (selector: string) => {
-    const locator = await target(selector);
+  const measureBounds = async (selector: string, track: boolean) => {
+    const locator = await target(selector, track);
     const visibility = await page.evaluateHandle<Visibility>(`(${createVisibility.toString()})()`);
     try {
       if (!await locator.evaluate((el, visibility) => visibility.visible(el), visibility)) return null;
@@ -409,13 +434,12 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
   };
   for (const item of plan.states) {
     try {
-      await page.evaluate(({ selector, ready, stableBounds }) => {
-        [selector, ready.selector, ...(stableBounds ?? []).map(entry => entry.selector)].forEach(value => document.querySelector(value));
-      }, item);
+      await page.evaluate(selectors => selectors.forEach(selector => document.querySelector(selector)),
+        [item.selector, item.ready.selector, ...(item.scope ?? []), ...(item.stableBounds ?? []).map(entry => entry.selector)]);
       const locator = await target(item.selector);
       if (item.stableBounds) await settleBounds('before');
       const before = await Promise.all((item.stableBounds ?? []).map(async entry => {
-        const bounds = await measureBounds(entry.selector);
+        const bounds = await measureBounds(entry.selector, true);
         if (!bounds?.width || !bounds.height) throw new Error(`Stable bounds element must be visible before the action: ${entry.selector}`);
         return { entry, bounds };
       }));
@@ -427,12 +451,12 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
       if (!await contentState(item.ready.selector, item.ready.state !== 'hidden', item.ready.expectedText))
         throw new Error(item.ready.expectedText === undefined ? 'Timeout waiting for the ready element.' : 'Ready text did not match.');
       if (await ready.count() > 1) throw new Error(`Ready selector must match at most one element: ${item.ready.selector}`);
-      if (await ready.count() === 1) await target(item.ready.selector);
+      if (await ready.count() === 1) await target(item.ready.selector, false);
       if (before.length) await settleBounds('after');
       for (const { entry, bounds } of before) {
         const { selector, properties = ['width', 'height'], tolerance = 1 } = entry;
         const matches = await page.locator(selector).count();
-        const after = matches ? await measureBounds(selector) : null;
+        const after = matches ? await measureBounds(selector, false) : null;
         const measurable = after && after.width > 0 && after.height > 0;
         const changes = measurable ? properties.filter(key => Math.abs(after[key] - bounds[key]) > tolerance) : [];
         const actual = measurable ? changes.map(key => `${key} changed from ${Number(bounds[key].toFixed(3))}px to ${Number(after[key].toFixed(3))}px`).join(', ') : 'element disappeared after the action';
@@ -442,7 +466,7 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
           { state: item.name, phase: 'stable-bounds', ...(page.viewportSize() ? { viewport: page.viewportSize()! } : {}) });
       }
     } catch (error) { throw new Error(`State "${item.name}" could not be checked: ${error instanceof Error ? error.message : String(error)}`, { cause: error }); }
-    await inspect(item.name);
+    await inspect(item.name, item.scope);
   }
   return { findings, suppressed, checks, states };
 }

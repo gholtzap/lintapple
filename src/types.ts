@@ -2,6 +2,7 @@ import type { Page, Locator } from 'playwright';
 import type { createVisibility } from './visibility.js';
 import type { auditAccessibility } from './accessibility.js';
 import type { finding } from './report.js';
+import type { createElementIdentity } from './identity.js';
 
 declare const page: Page;
 
@@ -52,6 +53,7 @@ export interface FindingDetails {
   documentUrl?: string;
   framePath?: string;
   phase?: string;
+  interaction?: string;
   focusSelector?: string;
   outcomeSelector?: string;
   contrastRatio?: number;
@@ -106,11 +108,18 @@ export interface PageReport {
 export interface StateReport extends PageReport { name: string; url: string; viewport?: Policy['viewports'][number] }
 export interface InteractionReport { findings: Finding[]; suppressed: SuppressedFinding[]; checks: InteractionCheck[]; states: StateReport[] }
 export interface UrlReport {
+  provenance?: {
+    version: 1;
+    identityAttribute: NonNullable<PageCheckOptions['identityAttribute']>;
+    policyFingerprint: string;
+    scanFingerprint: string;
+    runCount: number;
+  };
   summary: FindingSummary;
   url: string;
   rules: readonly RuleId[];
   runs: (Omit<PageReport, 'findings'> & { viewport: Policy['viewports'][number]; colorScheme: 'light' | 'dark'; states: StateReport[] })[];
-  findings: (Finding & { viewport: Policy['viewports'][number]; colorScheme: 'light' | 'dark' })[];
+  findings: (Finding & { viewport: Policy['viewports'][number]; colorScheme: 'light' | 'dark'; runIndex?: number })[];
 }
 export type AddFinding = (rule: RuleId, element: Element, actual: string, expected: string, fix: string, related?: Element | null, details?: FindingDetails) => void;
 export type Key = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Home' | 'End' | 'Enter' | 'Space' | 'Escape' | 'Tab' | 'Shift+Tab';
@@ -122,7 +131,7 @@ export interface Menu { selector: string; open?: string; openKey?: 'Enter' | 'Sp
 export interface Ready { selector: string; state?: 'visible' | 'hidden'; expectedText?: string }
 export type Bound = 'x' | 'y' | 'width' | 'height';
 export interface StableBounds { selector: string; properties?: Bound[]; tolerance?: number }
-export type NamedState = { name: string; selector: string; ready: Ready; stableBounds?: StableBounds[] } & ({ action: 'click' | 'hover' } | { action: 'fill'; value: string } | { action: 'press'; key: string });
+export type NamedState = { name: string; selector: string; ready: Ready; scope?: PageCheckOptions['scope']; stableBounds?: StableBounds[] } & ({ action: 'click' | 'hover' } | { action: 'fill'; value: string } | { action: 'press'; key: string });
 export interface InteractionPlan {
   focus: { selector: string }[];
   buttons: { selector: string; key: 'Enter' | 'Space'; outcome: string; expectedText: string }[];
@@ -134,13 +143,14 @@ export interface InteractionPlan {
   timeout: number;
   maxTabStops: number;
 }
-export interface CheckOptions { ready?: string; timeout?: number; interactions?: Partial<InteractionPlan> }
+export interface InteractionCheckOptions { timeout?: number; identityAttribute?: PageCheckOptions['identityAttribute'] }
+export interface CheckOptions extends InteractionCheckOptions { ready?: string; interactions?: Partial<InteractionPlan> }
 export type Visibility = ReturnType<typeof createVisibility>;
 export type RecordCheck = (rule: RuleId, selector: string, passed: boolean, actual: string | undefined, expected: string, fix: string, details?: FindingDetails) => Promise<void>;
 export type Wait = <Arg>(fn: Parameters<typeof page.waitForFunction<unknown, Arg>>[0], argument: Arg) => Promise<boolean>;
 export interface WidgetHelpers {
   target: (selector: string) => Promise<Locator>;
-  record: RecordCheck;
+  recordFor: (interaction: string) => RecordCheck;
   wait: Wait;
   reach: (locator: Locator) => Promise<boolean>;
   shown: (selector: string) => Promise<boolean>;
@@ -172,4 +182,4 @@ export interface AxeEngine {
   commons: { aria: { getRole(el: Element, options: { fallback: boolean }): string | null }; dom: { isVisibleOnScreen(el: Element): boolean }; text: { visible(el: Element): string; accessibleText(el: Element, context?: { inLabelledByContext?: boolean }): string }; color: { Color: new () => Color; getBackgroundColor(el: Element): Color | null; flattenColors(fg: Color, bg: Color): Color; getContrast(bg: Color, fg: Color): number } };
 }
 export interface AccessibilityInput { elements: Element[]; controls: Element[]; visible: Visibility['visible']; hasVisibleContent: Visibility['hasVisibleContent']; parent: Visibility['parent']; descendants: Visibility['descendants']; generatedTextStyles: Visibility['generatedTextStyles']; add: AddFinding; engine: AxeEngine }
-export interface AuditInput { policy: Policy; contrast: AxeEngine; accessibility: typeof auditAccessibility; format: typeof finding; visibility: Visibility; svgContrast?: SvgContrast[] }
+export interface AuditInput { policy: Policy; contrast: AxeEngine; accessibility: typeof auditAccessibility; format: typeof finding; visibility: Visibility; svgContrast?: SvgContrast[]; identity?: ReturnType<typeof createElementIdentity> }

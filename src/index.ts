@@ -1,5 +1,5 @@
 import type { Page, Frame, JSHandle } from 'playwright';
-import type { Policy, PageReport, InteractionPlan, InteractionReport, CheckOptions, PageCheckOptions, UrlReport, AxeEngine, Visibility, Finding, SuppressedFinding } from './types.js';
+import type { Policy, PageReport, InteractionPlan, InteractionReport, InteractionCheckOptions, CheckOptions, PageCheckOptions, UrlReport, AxeEngine, Visibility, Finding, SuppressedFinding } from './types.js';
 import policyDefaults from '../ui-policy.json' with { type: 'json' };
 export type * from './types.js';
 import { launchBrowser } from './browser.js';
@@ -12,6 +12,8 @@ import { runInteractions, validateInteractions } from './interactions.js';
 import { createVisibility } from './visibility.js';
 import { scanTooltips } from './tooltip-scan.js';
 import { svgTextContrast } from './svg-contrast.js';
+import { createElementIdentity, validateScope, validateIdentityAttribute } from './identity.js';
+import { fingerprint } from './report-provenance.js';
 
 // Load the module export without assigning the app's global property.
 const engineSource = axe.source.replace('window.axe = axe;', '');
@@ -109,11 +111,8 @@ export function validatePolicy(input: unknown = {}): Policy {
 // Use this API after your test enters a dialog, error state, or signed-in page.
 export async function checkPage(page: Page | Frame, input: Partial<Policy> = {}, options: PageCheckOptions = {}): Promise<PageReport> {
   const policy = validatePolicy(input);
-  if (options.scope !== undefined && (!Array.isArray(options.scope) || !options.scope.length ||
-      [...options.scope].some((selector: unknown) => typeof selector !== 'string' || !selector.trim())))
-    throw new Error('Page scope must be a nonempty list of CSS selectors.');
-  if (options.identityAttribute !== undefined && (typeof options.identityAttribute !== 'string' || !/^data-[a-z][a-z0-9_-]*$/.test(options.identityAttribute)))
-    throw new Error('The identity attribute must be a lowercase data attribute.');
+  validateScope(options.scope);
+  validateIdentityAttribute(options.identityAttribute);
   await page.evaluate(async () => {
     await document.fonts.ready;
     await new Promise<number>(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -129,7 +128,11 @@ export async function checkPage(page: Page | Frame, input: Partial<Policy> = {},
     handles.push(format);
     const visibility = await page.evaluateHandle<Visibility>(`(${createVisibility.toString()})()`);
     handles.push(visibility);
-    const result = await page.evaluate(audit, { policy, contrast, accessibility, format, visibility, svgContrast, options });
+    const identity = options.identityAttribute || options.scope
+      ? await page.evaluateHandle<ReturnType<typeof createElementIdentity>>(`(${createElementIdentity.toString()})(${JSON.stringify(options.identityAttribute)})`)
+      : undefined;
+    if (identity) handles.push(identity);
+    const result = await page.evaluate(audit, { policy, contrast, accessibility, format, visibility, svgContrast, options, identity });
     const frame = 'mainFrame' in page ? page.mainFrame() : page;
     const descendants = (parent: Frame): Frame[] => parent.childFrames().flatMap(child => [child, ...descendants(child)]);
     const path = (frame: Frame): string => {
@@ -142,24 +145,25 @@ export async function checkPage(page: Page | Frame, input: Partial<Policy> = {},
   finally { await Promise.all(handles.map(handle => handle.dispose())); }
 }
 
-export async function checkInteractions(page: Page, plan: Partial<InteractionPlan>, input: Partial<Policy> = {}, { timeout = 15000 } = {}): Promise<InteractionReport> {
+export async function checkInteractions(page: Page, plan: Partial<InteractionPlan>, input: Partial<Policy> = {}, { timeout = 15000, identityAttribute }: InteractionCheckOptions = {}): Promise<InteractionReport> {
   if (!Number.isInteger(timeout) || timeout < 1) throw new Error('Page-check timeout must be a positive integer.');
+  validateIdentityAttribute(identityAttribute);
   const validated = validateInteractions(plan);
   const policy = validatePolicy(input);
-  return runInteractions(page, validated, policy, (page, policy) => checkPageWithTooltipPlan(page, policy, timeout, validated), createVisibility);
+  return runInteractions(page, validated, policy, (page, policy, scope) => checkPageWithTooltipPlan(page, policy, timeout, validated, { scope, identityAttribute }), createVisibility, identityAttribute);
 }
 
-async function checkPageWithin(page: Page | Frame, policy: Policy, timeout: number): Promise<PageReport> {
+async function checkPageWithin(page: Page | Frame, policy: Policy, timeout: number, options: PageCheckOptions): Promise<PageReport> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([checkPage(page, policy), new Promise<never>((_, reject: (reason?: unknown) => void) => {
+    return await Promise.race([checkPage(page, policy, options), new Promise<never>((_, reject: (reason?: unknown) => void) => {
       timer = setTimeout(() => reject(new Error('Page checks exceeded the time limit.')), timeout);
     })]);
   } finally { clearTimeout(timer); }
 }
 
-async function checkPageWithTooltipPlan(page: Page, policy: Policy, timeout: number, plan?: Partial<InteractionPlan>): Promise<PageReport> {
-  const report = await checkPageWithin(page, policy, timeout);
+async function checkPageWithTooltipPlan(page: Page, policy: Policy, timeout: number, plan: Partial<InteractionPlan> | undefined, options: PageCheckOptions): Promise<PageReport> {
+  const report = await checkPageWithin(page, policy, timeout, options);
   const triggers = plan?.tooltips?.filter(item => item.tooltip === undefined).map(item => item.trigger);
   if (!triggers?.length) return report;
   const candidates = report.findings.filter(item => item.rule === 'icon-button-tooltip' && item.actual === 'no linked text tooltip');
@@ -172,13 +176,21 @@ async function checkPageWithTooltipPlan(page: Page, policy: Policy, timeout: num
   return { ...report, findings: report.findings.filter(item => !candidates.includes(item) || !deferred.includes(item.selector)) };
 }
 
-export async function checkUrl(url: string, input: Partial<Policy> = {}, { ready, timeout = 15000, interactions }: CheckOptions = {}): Promise<UrlReport> {
+export async function checkUrl(url: string, input: Partial<Policy> = {}, { ready, timeout = 15000, interactions, identityAttribute }: CheckOptions = {}): Promise<UrlReport> {
   const parsed = new URL(url);
   if (!['http:', 'https:', 'file:'].includes(parsed.protocol)) throw new Error('Use an HTTP, HTTPS, or file URL.');
   const policy = validatePolicy(input);
   const plan = interactions === undefined ? undefined : validateInteractions(interactions);
+  validateIdentityAttribute(identityAttribute);
+  const provenance = identityAttribute ? {
+    version: 1 as const,
+    identityAttribute,
+    policyFingerprint: fingerprint(policy),
+    scanFingerprint: fingerprint({ ready, timeout, plan }),
+    runCount: policy.viewports.length * policy.colorSchemes.length,
+  } : undefined;
   const browser = await launchBrowser();
-  const report: UrlReport = { url, rules: ruleIds, runs: [], findings: [], summary: summarizeFindings([]) };
+  const report: UrlReport = { url, rules: ruleIds, runs: [], findings: [], summary: summarizeFindings([]), ...(provenance ? { provenance } : {}) };
   try {
     for (const viewport of policy.viewports) for (const colorScheme of policy.colorSchemes) {
       const context = await browser.newContext({ viewport, colorScheme, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 1 });
@@ -191,20 +203,21 @@ export async function checkUrl(url: string, input: Partial<Policy> = {}, { ready
           throw new Error(`Page returned HTTP ${response.status()} at ${response.url()}.`);
         }
         if (ready) await page.locator(ready).waitFor({ state: 'visible' });
-        const result = await checkPageWithTooltipPlan(page, policy, timeout, plan);
+        const inspect = (page: Page, policy: Policy) => checkPageWithTooltipPlan(page, policy, timeout, plan, { identityAttribute });
+        const result = await inspect(page, policy);
         const states = [{ name: 'initial', url: page.url(), ...result }];
         const findings: Finding[] = result.findings.map(f => ({ ...f, state: 'initial' }));
         const suppressed: SuppressedFinding[] = result.suppressed.map(f => ({ ...f, state: 'initial' }));
         const accessibilityCoverage = { ...result.accessibilityCoverage };
         if (interactions !== undefined) {
-          const interaction = await checkInteractions(page, interactions, policy, { timeout });
+          const interaction = await checkInteractions(page, interactions, policy, { timeout, identityAttribute });
           findings.push(...interaction.findings);
           suppressed.push(...interaction.suppressed);
           states.push(...interaction.states);
           accessibilityCoverage.interactions = interaction.checks;
           accessibilityCoverage.interactionRules = interaction.checks.length ? 'only listed interactions tested' : interaction.states.length ? 'not tested: page-state actions only' : 'not tested: empty interaction plan';
         }
-        const automatic = await scanTooltips(page, policy, (page, policy) => checkPageWithTooltipPlan(page, policy, timeout, plan), createVisibility, plan);
+        const automatic = await scanTooltips(page, policy, inspect, createVisibility, plan, identityAttribute);
         findings.push(...automatic.findings);
         suppressed.push(...automatic.suppressed);
         states.push(...automatic.states);
@@ -213,8 +226,9 @@ export async function checkUrl(url: string, input: Partial<Policy> = {}, { ready
           accessibilityCoverage.interactions = [...(accessibilityCoverage.interactions ?? []), ...automatic.checks];
           accessibilityCoverage.interactionRules = 'only listed interactions and declared tooltip states tested';
         }
+        const runIndex = report.runs.length;
         report.runs.push({ viewport, colorScheme, frameCoverage: result.frameCoverage, elements: result.elements, controls: result.controls, insetControls: result.insetControls, controlContentCoverage: result.controlContentCoverage, numericElements: result.numericElements, alignmentGroups: result.alignmentGroups, radiusContracts: result.radiusContracts, suppressed, accessibilityCoverage, states });
-        report.findings.push(...findings.map(f => ({ ...f, viewport: f.viewport ?? viewport, colorScheme })));
+        report.findings.push(...findings.map(f => ({ ...f, viewport: f.viewport ?? viewport, colorScheme, ...(provenance ? { runIndex } : {}) })));
       } finally { await context.close(); }
     }
     report.summary = summarizeFindings(report.findings);
