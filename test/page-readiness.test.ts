@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chromium, type Route } from 'playwright';
+import { checkInteractions, checkPage } from '../src/index.js';
+import { expectUI } from '../src/playwright.js';
+import { digitFonts, html } from './audit-cases.js';
+
+const fontUrl = 'https://fixture.test/revision.woff2';
+const fixture = html(`@font-face { font-family: Revision; src: url(${fontUrl}); }`, `
+  <p id="count" style="font-family: Revision, system-ui">9</p>
+  <button id="next">Next revision</button>
+`);
+
+test('page audits stop waiting for a stalled font and recover when it loads', { timeout: 15000 }, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  let receiveRoute!: (route: Route) => void;
+  const request = new Promise<Route>(resolve => { receiveRoute = resolve; });
+  await page.route(fontUrl, route => { receiveRoute(route); });
+  await page.setContent(fixture, { waitUntil: 'domcontentloaded' });
+  const route = await request;
+  assert.equal(await page.evaluate(() => document.fonts.status), 'loading');
+
+  await assert.rejects(checkPage(page, {}, { readyTimeout: 100 }), /Timeout waiting for fonts and layout before the page check/);
+  await assert.rejects(expectUI(page, { attach: async () => { assert.fail('An audit that cannot start has no findings to attach.'); } },
+    {}, { readyTimeout: 100 }), /Timeout waiting for fonts and layout before the page check/);
+  await assert.rejects(checkInteractions(page, {
+    states: [{ name: 'Next revision', action: 'click', selector: '#next', ready: { selector: '#count' } }],
+  }, {}, { timeout: 100 }), /State "Next revision" could not be checked: Timeout waiting for fonts and layout/);
+  assert.equal(await page.evaluate(() => document.fonts.status), 'loading');
+
+  const audit = checkPage(page, { fonts: ['Revision', 'system-ui'] }, { readyTimeout: 5000 });
+  const font = /data:font\/woff2;base64,([A-Za-z0-9+/=]+)/.exec(digitFonts)![1];
+  await route.fulfill({ contentType: 'font/woff2', headers: { 'access-control-allow-origin': '*' }, body: Buffer.from(font, 'base64') });
+  const report = await audit;
+  assert.equal(await page.evaluate(() => [...document.fonts].find(font => font.family === 'Revision')?.status), 'loaded');
+  assert.ok(report.elements > 0);
+  assert.ok(!report.findings.some(item => item.rule === 'font-loading'));
+});
+
+test('frame audits validate the readiness timeout and keep failed font findings', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route(fontUrl, route => route.abort());
+  await page.setContent('<iframe></iframe>');
+  const frame = page.frames()[1];
+  await frame.setContent(fixture, { waitUntil: 'domcontentloaded' });
+  for (const readyTimeout of [0, -1, 1.5, Infinity])
+    await assert.rejects(checkPage(frame, {}, { readyTimeout }), /Page readiness timeout must be a positive integer/);
+  const report = await checkPage(frame, {}, { readyTimeout: 5000 });
+  assert.equal(report.frameCoverage.checked.path, 'main/0');
+  assert.ok(report.findings.some(item => item.rule === 'font-loading' && item.actual.includes('Revision')));
+});

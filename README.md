@@ -157,6 +157,8 @@ A check with no findings does not prove that omitted frames pass.
 Findings fail the test and attach a JSON report. If a passing page has omitted frames, the helper attaches a coverage report. The helper reads your `ui-policy.json`.
 See the [example tests](examples/playwright/).
 
+Page checks wait up to 15 seconds for fonts and layout before they measure the page. Set `readyTimeout` in milliseconds in the fourth argument to `expectUI` or the third argument to `checkPage` to change this limit. If this wait times out, the check reports an execution error.
+
 ### Check part of a page
 
 Pass `scope` to report findings for a component. Each CSS selector must match one visible element in the current document. Add a second selector for a popover or menu rendered in a portal.

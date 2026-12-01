@@ -2,7 +2,7 @@ import type { Page, Frame, JSHandle } from 'playwright';
 import type { Policy, PageReport, InteractionPlan, InteractionReport, CheckOptions, PageCheckOptions, UrlReport, AxeEngine, Visibility, Finding, SuppressedFinding } from './types.js';
 import policyDefaults from '../ui-policy.json' with { type: 'json' };
 export type * from './types.js';
-import { launchBrowser } from './browser.js';
+import { launchBrowser, waitForPageLayout } from './browser.js';
 import axe from 'axe-core';
 import { audit } from './audit.js';
 import { auditAccessibility } from './accessibility.js';
@@ -16,6 +16,7 @@ import { svgTextContrast } from './svg-contrast.js';
 // Load the module export without assigning the app's global property.
 const engineSource = axe.source.replace('window.axe = axe;', '');
 if (engineSource === axe.source) throw new Error('The accessibility engine export could not be isolated.');
+const defaultPageTimeout = 15000;
 
 export const ruleIds = ['font-family', 'font-size', 'copy', 'control-size', 'control-gap', 'control-inset', 'content-inset', 'icon-size', 'image-framing', 'layout-gap', 'layout-separation', 'layout-alignment', 'layout-stability', 'tabular-numbers', 'numeric-alignment', 'nested-radius', 'root-background', 'horizontal-overflow', 'viewport-bounds', 'content-clipping', 'content-overflow', 'text-contrast', 'font-loading', 'accessible-name', 'form-label', 'aria-reference', 'label-consistency', 'control-state', 'keyboard-operation', 'focus-visible', 'focus-obscured', 'dialog-focus', 'icon-button-tooltip', 'native-tooltip-conflict', 'target-size'] as const;
 export const defaultPolicy: Policy = { ...policyDefaults, colorSchemes: policyDefaults.colorSchemes.map(scheme => { if (scheme !== 'light' && scheme !== 'dark') throw new Error('Invalid default color scheme.'); return scheme; }) };
@@ -108,16 +109,33 @@ export function validatePolicy(input: unknown = {}): Policy {
 
 // Use this API after your test enters a dialog, error state, or signed-in page.
 export async function checkPage(page: Page | Frame, input: Partial<Policy> = {}, options: PageCheckOptions = {}): Promise<PageReport> {
-  const policy = validatePolicy(input);
+  return checkDocument(page, validatePolicy(input), options);
+}
+
+async function checkDocument(page: Page | Frame, policy: Policy, options: PageCheckOptions, timeout?: number): Promise<PageReport> {
   if (options.scope !== undefined && (!Array.isArray(options.scope) || !options.scope.length ||
       [...options.scope].some((selector: unknown) => typeof selector !== 'string' || !selector.trim())))
     throw new Error('Page scope must be a nonempty list of CSS selectors.');
   if (options.identityAttribute !== undefined && (typeof options.identityAttribute !== 'string' || !/^data-[a-z][a-z0-9_-]*$/.test(options.identityAttribute)))
     throw new Error('The identity attribute must be a lowercase data attribute.');
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-    await new Promise<number>(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
+  const readyTimeout = options.readyTimeout === undefined ? timeout ?? defaultPageTimeout : options.readyTimeout;
+  if (!Number.isInteger(readyTimeout) || readyTimeout < 1)
+    throw new Error('Page readiness timeout must be a positive integer.');
+  const started = performance.now();
+  await waitForPageLayout(page, readyTimeout, 'Timeout waiting for fonts and layout before the page check. Check that the page can finish loading its fonts.');
+  if (timeout === undefined) return auditPage(page, policy, options);
+
+  const remaining = timeout - Math.ceil(performance.now() - started);
+  if (remaining < 1) throw new Error('Page checks exceeded the time limit.');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([auditPage(page, policy, options), new Promise<never>((_, reject: (reason?: unknown) => void) => {
+      timer = setTimeout(() => reject(new Error('Page checks exceeded the time limit.')), remaining);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
+async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckOptions): Promise<PageReport> {
   const svgContrast = await svgTextContrast(page);
   const handles: JSHandle<unknown>[] = [];
   try {
@@ -142,24 +160,15 @@ export async function checkPage(page: Page | Frame, input: Partial<Policy> = {},
   finally { await Promise.all(handles.map(handle => handle.dispose())); }
 }
 
-export async function checkInteractions(page: Page, plan: Partial<InteractionPlan>, input: Partial<Policy> = {}, { timeout = 15000 } = {}): Promise<InteractionReport> {
+export async function checkInteractions(page: Page, plan: Partial<InteractionPlan>, input: Partial<Policy> = {}, { timeout = defaultPageTimeout } = {}): Promise<InteractionReport> {
   if (!Number.isInteger(timeout) || timeout < 1) throw new Error('Page-check timeout must be a positive integer.');
   const validated = validateInteractions(plan);
   const policy = validatePolicy(input);
   return runInteractions(page, validated, policy, (page, policy) => checkPageWithTooltipPlan(page, policy, timeout, validated), createVisibility);
 }
 
-async function checkPageWithin(page: Page | Frame, policy: Policy, timeout: number): Promise<PageReport> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([checkPage(page, policy), new Promise<never>((_, reject: (reason?: unknown) => void) => {
-      timer = setTimeout(() => reject(new Error('Page checks exceeded the time limit.')), timeout);
-    })]);
-  } finally { clearTimeout(timer); }
-}
-
 async function checkPageWithTooltipPlan(page: Page, policy: Policy, timeout: number, plan?: Partial<InteractionPlan>): Promise<PageReport> {
-  const report = await checkPageWithin(page, policy, timeout);
+  const report = await checkDocument(page, policy, {}, timeout);
   const triggers = plan?.tooltips?.filter(item => item.tooltip === undefined).map(item => item.trigger);
   if (!triggers?.length) return report;
   const candidates = report.findings.filter(item => item.rule === 'icon-button-tooltip' && item.actual === 'no linked text tooltip');
@@ -172,7 +181,7 @@ async function checkPageWithTooltipPlan(page: Page, policy: Policy, timeout: num
   return { ...report, findings: report.findings.filter(item => !candidates.includes(item) || !deferred.includes(item.selector)) };
 }
 
-export async function checkUrl(url: string, input: Partial<Policy> = {}, { ready, timeout = 15000, interactions }: CheckOptions = {}): Promise<UrlReport> {
+export async function checkUrl(url: string, input: Partial<Policy> = {}, { ready, timeout = defaultPageTimeout, interactions }: CheckOptions = {}): Promise<UrlReport> {
   const parsed = new URL(url);
   if (!['http:', 'https:', 'file:'].includes(parsed.protocol)) throw new Error('Use an HTTP, HTTPS, or file URL.');
   const policy = validatePolicy(input);
