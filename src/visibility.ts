@@ -105,7 +105,7 @@ export function createVisibility() {
       const style = getComputedStyle(node);
       if (node instanceof HTMLDetailsElement && !node.open && el !== node) {
         const summary: Element | undefined = [...node.children].find(child => child.tagName === 'SUMMARY');
-        if (!summary?.contains(el)) return false;
+        if (!summary || !composedContains(summary, el)) return false;
       }
       if (node.hasAttribute('inert') || style.display === 'none' || (style.display !== 'contents' && (style.contentVisibility === 'hidden' || parseFloat(style.opacity) === 0))) return false;
     }
