@@ -167,3 +167,28 @@ test('CLI checks every named state and preserves pass, finding, and execution-er
   await writeFile(path, JSON.stringify({ timeout: 100, states: [{ ...states[0], ready: { selector: '#absent' } }] }));
   const missing = await cli(''); assert.equal(missing.code, 2); assert.match(missing.stderr, /Menu open/);
 }));
+
+test('named states can wait through a delayed navigation', async () => {
+  const browser = await chromium.launch({ channel: process.env.LINTAPPLE_BROWSER_CHANNEL || undefined });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const origin = 'https://fixture.test';
+    await page.route(`${origin}/**`, route => route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><html lang="en"><title>Projects</title><style>
+        html{background:white;color:#202020;font:16px/24px system-ui}
+        .boxless{display:contents;font-size:17px}
+        </style><body>${new URL(route.request().url()).pathname === '/projects'
+          ? '<main id="ready" class="boxless">Recent projects</main>'
+          : '<button id="open" onclick="setTimeout(() => location.assign(&quot;/projects&quot;), 250)">Open projects</button>'}
+        </body></html>`,
+    }));
+    await page.goto(origin);
+    const report = await checkInteractions(page, {
+      timeout: 2500,
+      states: [{ name: 'Recent projects', action: 'click', selector: '#open', ready: { selector: '#ready', expectedText: 'Recent projects' } }],
+    });
+    assert.deepEqual(report.states.map(state => [state.name, state.url]), [['Recent projects', `${origin}/projects`]]);
+    assert.ok(report.findings.some(item => item.state === 'Recent projects' && item.rule === 'font-size' && item.actual === '17px'));
+  } finally { await browser.close(); }
+});
