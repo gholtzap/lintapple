@@ -653,7 +653,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   };
   const reachableSize = (el: Element) => {
     let { left, right, top, bottom } = el.getBoundingClientRect();
-    const { ancestors, clips } = contextFor(el);
+    const { ancestors: layoutAncestors, clips } = contextFor(el);
+    // Clip paths apply through the rendered ancestry, including outside the containing block.
+    const ancestors: Element[] = [];
+    for (let node: Element | null = el; node; node = parent(node)) {
+      ancestors.push(node);
+      // Top-layer boxes escape the clips of their DOM ancestors.
+      if (node.matches(':modal, :popover-open, :fullscreen')) break;
+    }
     const ownShape = shapeBounds(el);
     if (ownShape) {
       left = Math.max(left, ownShape.left); right = Math.min(right, ownShape.right);
@@ -662,11 +669,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     let maxWidth = Math.max(0, right - left), maxHeight = Math.max(0, bottom - top);
     // Carry reachable positions out through nested scrollports without scrolling the app.
     for (const node of ancestors.slice(1)) {
-      const scrollX = scrolls(node, 'X'), scrollY = scrolls(node, 'Y');
+      const scrollX = layoutAncestors.includes(node) && scrolls(node, 'X'), scrollY = layoutAncestors.includes(node) && scrolls(node, 'Y');
       const clip = clips.find(clip => clip.element === node), shape = shapeBounds(node);
       if (!scrollX && !scrollY && !clip && !shape) continue;
-      const bounds = clientBounds(node), transform = transformFor(node), shift = scrollShift(node, bounds, transform);
-      left += shift.left; right += shift.right; top += shift.top; bottom += shift.bottom;
+      const bounds = clientBounds(node), transform = transformFor(node);
+      if (scrollX || scrollY) {
+        const shift = scrollShift(node, bounds, transform);
+        left += shift.left; right += shift.right; top += shift.top; bottom += shift.bottom;
+      }
       const swapped = Math.abs(transform.a) < 1e-8 && Math.abs(transform.d) < 1e-8;
       if (scrollX || scrollY) {
         left = Math.max(left, bounds.left); right = Math.min(right, bounds.right);
