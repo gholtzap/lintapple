@@ -177,9 +177,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const rightAligned = (style: CSSStyleDeclaration) => ['right', '-webkit-right', style.direction === 'rtl' ? 'start' : 'end'].includes(style.textAlign);
   // Measure where the digits paint. Without free space in the cell, use the declared alignment of the blocks that hold the digits.
   const numericAlignment = (cell: Element, style: CSSStyleDeclaration): { gap: number } | { declared: string } => {
-    const box = cell.getBoundingClientRect();
-    const left = box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
-    const right = box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+    const { left, right } = clientBounds(cell, 'content-box');
     const owners = [cell, ...cell.querySelectorAll('*')].filter(node => visible(node) && textRects(node).length);
     const lines: { top: number; bottom: number; start: number; end: number }[] = [];
     for (const rect of owners.flatMap(textRects).sort((a, b) => a.top - b.top)) {
@@ -347,7 +345,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     right: outer.right - inner.right,
     bottom: outer.bottom - inner.bottom,
   });
-  const transformFor = (container: Element) => {
+  function transformFor(container: Element) {
     let transform = new DOMMatrix();
     for (let node: Element | null = container; node; node = parent(node)) {
       const style = getComputedStyle(node);
@@ -359,8 +357,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       transform = matrix.multiply(transform);
     }
     return transform;
-  };
-  const scaleFor = (container: Element) => {
+  }
+  function scaleFor(container: Element) {
     const bounds = container.getBoundingClientRect();
     const style = styles.get(container) ?? getComputedStyle(container);
     const length = (axis: 'width' | 'height') => {
@@ -371,9 +369,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const height = length('height') || (container as HTMLElement).offsetHeight;
     const transform = transformFor(container);
     return { x: width ? bounds.width / width : Math.hypot(transform.a, transform.b), y: height ? bounds.height / height : Math.hypot(transform.c, transform.d) };
-  };
+  }
   // One client-box primitive for control insets and text clipping.
-  const clientBounds = (container: Element, box: 'padding-box' | 'content-box' | 'border-box' = 'padding-box', inset = [0, 0, 0, 0]) => {
+  function clientBounds(container: Element, box: 'padding-box' | 'content-box' | 'border-box' = 'padding-box', inset = [0, 0, 0, 0]) {
     const bounds = container.getBoundingClientRect();
     // Client dimensions use rounded layout pixels, so their scale uses offset dimensions.
     const scaleX = (container as HTMLElement).offsetWidth ? bounds.width / (container as HTMLElement).offsetWidth : container instanceof SVGSVGElement ? scaleFor(container).x : 1;
@@ -415,7 +413,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     };
     if (!Object.values(result).every(Number.isFinite)) throw new Error('A clipping or control container must have a measurable HTML box.');
     return result;
-  };
+  }
   const outside = (bounds: Bounds, rect: Bounds, x: boolean, y: boolean) => Object.entries(edgeInsets(bounds, rect)).filter(([edge, distance]) => distance < -1 && ((edge === 'left' || edge === 'right') ? x : y));
   const styleOf = (el: Element) => styles.get(el) ?? getComputedStyle(el);
   // The viewport uses the overflow of html, or of body when html overflow is visible.
