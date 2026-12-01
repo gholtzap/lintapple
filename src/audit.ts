@@ -15,12 +15,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.after);
   }
   const { visuallyHidden, parent, closest, composedContains, descendants, selector, resolveSelector, textRects, generatedTextRects, visible, hasVisibleContent, generatedTextStyles } = visibility;
-  const roots = options?.scope?.map(value => {
-    const matches = document.querySelectorAll(value);
-    if (matches.length !== 1 || !hasVisibleContent(matches[0]))
-      throw new Error(`Page scope must match one visible element: ${value}`);
-    return matches[0];
-  });
+  const roots = options?.scope && visibility.scopeRoots(options.scope);
   const inReportScope = (el: Element): boolean => {
     if (!roots) return true;
     for (let node: Element | null = el; node; node = parent(node))

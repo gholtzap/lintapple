@@ -115,5 +115,11 @@ export function createVisibility() {
     return true;
   };
   const hasVisibleContent = (el: Element | null | undefined): boolean => !!el?.isConnected && (visible(el) || descendants(el).some(visible));
-  return { visuallyHidden, parent, closest, composedContains, descendants, selector, resolveSelector, textRects, generatedTextRects, visible, hasVisibleContent, generatedTextStyles };
+  const scopeRoots = (selectors: readonly string[]): Element[] => selectors.map(value => {
+    const matches = document.querySelectorAll(value);
+    if (matches.length !== 1 || !hasVisibleContent(matches[0]))
+      throw new Error(`Page scope must match one visible element: ${value}`);
+    return matches[0];
+  });
+  return { visuallyHidden, parent, closest, composedContains, descendants, selector, resolveSelector, textRects, generatedTextRects, visible, hasVisibleContent, generatedTextStyles, scopeRoots };
 }
