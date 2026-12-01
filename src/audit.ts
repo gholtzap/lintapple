@@ -96,11 +96,25 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   } finally { contrast.teardown(); }
   const controls = semanticControls.filter(el => !visuallyHidden(el));
   const loadedImages = new Set<Element>();
-  await Promise.all(elements.filter(el => el.matches('input[type="image"][src]')).map(async el => {
-    const image = new Image();
-    image.src = (el as HTMLInputElement).src;
-    try { await image.decode(); loadedImages.add(el); } catch { /* A failed image can paint its alternate text. */ }
-  }));
+  const pendingImages = new Map<Element, HTMLImageElement>();
+  const imageControls = elements.filter(el => el.matches('input[type="image"][src]') && inReportScope(el) && !visuallyHidden(el));
+  if (imageControls.length) {
+    const decodes = imageControls.map(async el => {
+      const image = new Image();
+      pendingImages.set(el, image);
+      image.src = (el as HTMLInputElement).src;
+      try { await image.decode(); loadedImages.add(el); }
+      catch { /* A failed image can paint its alternate text. */ }
+      finally { pendingImages.delete(el); }
+    });
+    // Use one budget for all probes so a pending image cannot stop the page check.
+    let timer: number | undefined;
+    try {
+      await Promise.race([Promise.all(decodes), new Promise<void>(resolve => { timer = window.setTimeout(resolve, 500); })]);
+    } finally { window.clearTimeout(timer); }
+  }
+  const unresolvedImageText = new Set(pendingImages.keys());
+  for (const image of pendingImages.values()) image.removeAttribute('src');
   const isText = (el: Element) => {
     let groupLabel = false;
     if (el instanceof HTMLOptGroupElement && el.label.trim()) {
@@ -111,6 +125,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       el instanceof HTMLOptionElement && el.text.trim().length > 0 && !!el.closest('select')?.matches('select[multiple], select[size]:not([size="0"]):not([size="1"])') ||
       el instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'color'].includes(el.type) && !loadedImages.has(el);
   };
+  const fontFinding = (rule: 'font-size' | 'font-family', el: Element, actual: string, expected: string, fix: string, pseudo: string) => {
+    const target = { selector: `${selector(el)}${pseudo}` };
+    if (!pseudo && unresolvedImageText.has(el)) {
+      add(rule, el, `${actual} with unconfirmed image fallback text`, expected,
+        'Wait for the image to load or fail. Check the fallback text if it appears.', undefined, { ...target, status: 'unresolved' });
+    } else add(rule, el, actual, expected, fix, undefined, target);
+  };
   const checkFontSize = (el: Element, style: CSSStyleDeclaration, pseudo = '') => {
     const size = parseFloat(style.fontSize);
     const tooltip = closest(el, '[role="tooltip"]');
@@ -119,13 +140,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       return role && (!tooltip || composedContains(tooltip, role));
     })?.sizes ?? policy.fontSizes;
     if (!sizes.some(allowed => Math.abs(size - allowed) < 0.1))
-      add('font-size', el, `${size}px`, `one of ${sizes.join(', ')}px`, 'Use a configured size for this text role.', undefined, { selector: `${selector(el)}${pseudo}` });
+      fontFinding('font-size', el, `${size}px`, `one of ${sizes.join(', ')}px`, 'Use a configured size for this text role.', pseudo);
   };
   const checkFont = (el: Element, style: CSSStyleDeclaration, pseudo = '') => {
     const first = style.fontFamily.match(/^(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^,]*))/)!;
     const family = (first[1] ?? first[2] ?? first[3].trim()).replace(/\\([\da-f]{1,6})\s?|\\(.)/gi, (_: string, hex: string | undefined, escaped: string) => hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)) : escaped);
     if (!policy.fonts.some(font => font.toLowerCase() === family.toLowerCase()))
-      add('font-family', el, family, `one of ${policy.fonts.join(', ')}`, 'Use the approved interface font.', undefined, { selector: `${selector(el)}${pseudo}` });
+      fontFinding('font-family', el, family, `one of ${policy.fonts.join(', ')}`, 'Use the approved interface font.', pseudo);
     checkFontSize(el, style, pseudo);
   };
   const placeholderStyle = (el: Element) => {
