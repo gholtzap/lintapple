@@ -87,12 +87,16 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
   }
   const styles = new Map(elements.map(el => [el, getComputedStyle(el)]));
-  let semanticControls: Element[];
-  let dropdownControls: Element[];
+  const semanticControls: Element[] = [];
+  const dropdownControls: Element[] = [];
   contrast.setup(document);
   try {
-    semanticControls = elements.filter(el => el.matches('button, input[type="button"], input[type="submit"], input[type="reset"], input[type="image"]') || contrast.commons.aria.getRole(el, { fallback: true }) === 'button');
-    dropdownControls = elements.filter(el => el.matches('select') || contrast.commons.aria.getRole(el, { fallback: true }) === 'combobox');
+    for (const el of elements) {
+      // The engine's tree omits some rendered elements, such as slots.
+      const role = contrast.utils.getNodeFromTree(el) ? contrast.commons.aria.getRole(el, { fallback: true }) : null;
+      if (el.matches('button, input[type="button"], input[type="submit"], input[type="reset"], input[type="image"]') || role === 'button') semanticControls.push(el);
+      if (el.matches('select') || role === 'combobox') dropdownControls.push(el);
+    }
   } finally { contrast.teardown(); }
   const controls = semanticControls.filter(el => !visuallyHidden(el));
   const loadedImages = new Set<Element>();
