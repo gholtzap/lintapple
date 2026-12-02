@@ -107,7 +107,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const select = el.closest('select');
       groupLabel = !!select && !(getComputedStyle(select).appearance === 'base-select' && el.querySelector(':scope > legend'));
     }
-    return textRects(el).length > 0 || el.matches('textarea, select') || groupLabel ||
+    // Include direct shadow-root text while preserving light-DOM and native-control ownership.
+    return textRects(el).length > 0 || !!el.shadowRoot && hasRenderedText(el, { includeWhitespace: false }) || el.matches('textarea, select') || groupLabel ||
       el instanceof HTMLOptionElement && el.text.trim().length > 0 && !!el.closest('select')?.matches('select[multiple], select[size]:not([size="0"]):not([size="1"])') ||
       el instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'color'].includes(el.type) && !loadedImages.has(el);
   };
@@ -195,14 +196,18 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const declared = (blocks.length ? blocks : [style]).find(block => !rightAligned(block));
     return declared ? { declared: declared.textAlign } : { gap: 0 };
   };
-  let numericElements = 0;
-  for (const el of elements) {
-    const style = styles.get(el)!;
+  for (const el of allElements.filter(hasVisibleContent)) {
+    const style = styles.get(el) ?? getComputedStyle(el);
+    styles.set(el, style);
     if (!visuallyHidden(el) && isText(el) && !closest(el, 'pre, code, kbd, samp')) checkFont(el, style);
     if (!visuallyHidden(el) && !closest(el, 'pre, code, kbd, samp'))
       for (const { pseudo, style: textStyle } of [...generatedTextStyles(el), ...textPseudos(el)]) checkFont(el, textStyle, pseudo);
     const placeholder = placeholderStyle(el);
     if (placeholder && !visuallyHidden(el) && !closest(el, 'pre, code, kbd, samp')) checkFont(el, placeholder, '::placeholder');
+  }
+  let numericElements = 0;
+  for (const el of elements) {
+    const style = styles.get(el)!;
     // Numeric meaning is explicit for live values. Numeric table cells are inferred.
     const numericCell = el.matches('td') && /^[+−-]?[\d\s,.:%$€£]+$/.test((el.textContent ?? '').trim()) && /\d/.test(el.textContent ?? '');
     if (el.matches('[data-ui-number]') || numericCell) {
