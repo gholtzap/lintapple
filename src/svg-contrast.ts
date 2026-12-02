@@ -1,21 +1,28 @@
-import type { Page, Frame } from 'playwright';
+import type { Page, Frame, JSHandle } from 'playwright';
+import type { SvgContrast, Visibility } from './types.js';
 import { createVisibility } from './visibility.js';
-import type { SvgContrast } from './types.js';
 // Rasterize only SVG text whose foreground has a known solid paint.
 // The black/white pair identifies glyph pixels; hidden text reveals their actual background.
-export async function svgTextContrast(page: Page | Frame): Promise<SvgContrast[]> {
+export async function svgTextContrast(page: Page | Frame, scope?: readonly string[]): Promise<SvgContrast[]> {
   const results: SvgContrast[] = [];
-  const visibility = await page.evaluateHandle<ReturnType<typeof createVisibility>>(`(${createVisibility.toString()})()`);
+  const visibility = await page.evaluateHandle<Visibility>(`(${createVisibility.toString()})()`);
+  let inScope: JSHandle<(element: Element) => boolean> | undefined;
   try {
-  for (const svg of await page.$$('svg:not(svg svg)')) {
+  if (scope) inScope = await page.evaluateHandle(({ visibility, scope }) => {
+    const roots = visibility.scopeRoots(scope);
+    return (element: Element) => roots.some(root => visibility.composedContains(root, element));
+  }, { visibility, scope });
+  for (const svg of await page.$$('svg:not(svg svg):has(text, tspan)')) {
     const targets = await svg.$$('text,tspan');
-    const boxes = await Promise.all(targets.map(target => target.boundingBox()));
+    const selected = inScope && await svg.evaluate((_, { targets, inScope }) => targets.map(inScope), { targets, inScope });
+    const boxes = await Promise.all(targets.map((target, index) => selected?.[index] === false ? null : target.boundingBox()));
     const overlaps = (a: number, b: number) => {
       const x = boxes[a], y = boxes[b];
       return !!x && !!y && x.x < y.x + y.width && x.x + x.width > y.x && x.y < y.y + y.height && x.y + x.height > y.y;
     };
     const groups: number[][] = [];
     for (let index = 0; index < targets.length; index++) {
+      if (selected?.[index] === false) continue;
       const group = groups.find(items => items.every(other => !overlaps(index, other)));
       if (group) group.push(index); else groups.push([index]);
     }
@@ -124,6 +131,6 @@ export async function svgTextContrast(page: Page | Frame): Promise<SvgContrast[]
     await Promise.all(targets.map(target => target.dispose()));
     await svg.dispose();
   }
-  } finally { await visibility.dispose(); }
+  } finally { await Promise.all([visibility.dispose(), inScope?.dispose()]); }
   return results;
 }

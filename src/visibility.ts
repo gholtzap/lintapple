@@ -121,5 +121,11 @@ export function createVisibility() {
   // Rendered text can belong to a host or slot without giving that element a box.
   const hasRenderedText = (el: Element, { includeWhitespace = true } = {}): boolean => el.isConnected && getComputedStyle(el).visibility === 'visible' && textNodeRects(renderedChildNodes(el), { includeWhitespace }).length > 0 && ancestorsVisible(el);
   const hasVisibleContent = (el: Element | null | undefined): boolean => !!el?.isConnected && (visible(el) || hasRenderedText(el) || descendants(el).some(visible) || el instanceof HTMLSlotElement && el.assignedElements({ flatten: true }).some(hasVisibleContent));
-  return { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles };
+  const scopeRoots = (selectors: readonly string[]): Element[] => selectors.map(value => {
+    const matches = document.querySelectorAll(value);
+    if (matches.length !== 1 || !hasVisibleContent(matches[0]))
+      throw new Error(`Page scope must match one visible element: ${value}`);
+    return matches[0];
+  });
+  return { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots };
 }

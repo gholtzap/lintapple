@@ -118,7 +118,7 @@ export async function checkPage(page: Page | Frame, input: Partial<Policy> = {},
     await document.fonts.ready;
     await new Promise<number>(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
-  const svgContrast = await svgTextContrast(page);
+  const svgContrast = await svgTextContrast(page, options.scope);
   const handles: JSHandle<unknown>[] = [];
   try {
     const contrast = await page.evaluateHandle<AxeEngine>(`(() => { const module = { exports: {} }; const define = undefined; ${engineSource}\n return module.exports; })()`);
