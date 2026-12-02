@@ -149,7 +149,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const style = getComputedStyle(el, pseudo);
       if (['::first-letter', '::first-line'].includes(pseudo)) {
         if (style.fontFamily === styles.get(el)!.fontFamily && style.fontSize === styles.get(el)!.fontSize) return [];
-        if (![el, ...el.querySelectorAll('*')].some(node => visible(node) && textRects(node).length > 0)) return [];
+        if (![el, ...descendants(el)].some(node => visible(node) && (textRects(node).length > 0 || hasRenderedText(node, { includeWhitespace: false })))) return [];
       }
       return style.display !== 'none' && style.visibility === 'visible' && parseFloat(style.opacity) > 0 && parseFloat(style.fontSize) > 0 ? [{ pseudo, style }] : [];
     });
