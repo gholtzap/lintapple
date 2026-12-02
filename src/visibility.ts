@@ -119,7 +119,7 @@ export function createVisibility() {
     return ancestorsVisible(el);
   };
   // Rendered text can belong to a host or slot without giving that element a box.
-  const hasRenderedText = (el: Element): boolean => el.isConnected && getComputedStyle(el).visibility === 'visible' && textNodeRects(renderedChildNodes(el), { includeWhitespace: true }).length > 0 && ancestorsVisible(el);
+  const hasRenderedText = (el: Element, { includeWhitespace = true } = {}): boolean => el.isConnected && getComputedStyle(el).visibility === 'visible' && textNodeRects(renderedChildNodes(el), { includeWhitespace }).length > 0 && ancestorsVisible(el);
   const hasVisibleContent = (el: Element | null | undefined): boolean => !!el?.isConnected && (visible(el) || hasRenderedText(el) || descendants(el).some(visible) || el instanceof HTMLSlotElement && el.assignedElements({ flatten: true }).some(hasVisibleContent));
   return { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles };
 }
