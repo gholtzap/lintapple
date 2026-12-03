@@ -289,8 +289,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     checkGap(group, 'control-gap', rule?.minGap ?? policy.minControlGap);
   }
   // Visually hidden children have no visual position in the stack.
-  const layoutChildren = (el: Element): Element[] => [...el.children].flatMap(child =>
-    getComputedStyle(child).display === 'contents' ? layoutChildren(child) : visible(child) && !visuallyHidden(child) ? [child] : []);
+  const layoutChildren = (el: Element): Element[] => renderedChildNodes(el).flatMap(child => {
+    if (!(child instanceof Element)) return [];
+    if (getComputedStyle(child).display === 'contents') return layoutChildren(child);
+    return visible(child) && !visuallyHidden(child) ? [child] : [];
+  });
   for (const el of allElements.filter(el => el.matches('[data-ui-stack]')).filter(hasVisibleContent))
     checkGap(layoutChildren(el), 'layout-gap', policy.minLayoutGap);
   for (const rule of policy.layoutSeparationRules) {
