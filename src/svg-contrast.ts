@@ -19,9 +19,11 @@ export async function svgTextContrast(page: Page | Frame): Promise<SvgContrast[]
       const group = groups.find(items => items.every(other => !overlaps(index, other)));
       if (group) group.push(index); else groups.push([index]);
     }
+    const screenshotPage = 'screenshot' in page ? page : page.page();
+    const childFrame = 'parentFrame' in page && page.parentFrame() ? page : null;
     // Labels in one capture must not remove each other's text backgrounds.
     for (const group of groups) {
-      const snapshot = await svg.evaluateHandle((svg, { targets, visibility }) => {
+      const snapshot = await svg.evaluateHandle((svg, { targets, visibility, inChildFrame }) => {
         const { selector, parent } = visibility;
         const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
         const context = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -47,15 +49,20 @@ export async function svgTextContrast(page: Page | Frame): Promise<SvgContrast[]
             required: size >= 24 || size >= 56 / 3 && parseFloat(style.fontWeight) >= 700 ? 3 : 4.5 };
         });
         const box = svg.getBoundingClientRect();
-        const clip = { x: Math.max(0, Math.floor(box.x + scrollX)), y: Math.max(0, Math.floor(box.y + scrollY)), width: Math.ceil(box.width), height: Math.ceil(box.height) };
-        return { texts, clip };
-      }, { targets: group.map(index => targets[index]), visibility });
+        const x = Math.floor(box.left), y = Math.floor(box.top);
+        const viewportClip = { x, y, width: Math.ceil(box.right) - x, height: Math.ceil(box.bottom) - y };
+        // Keep the sample rectangle in the same document coordinates as the text boxes.
+        const clip = inChildFrame
+          ? { ...viewportClip, x: x + scrollX, y: y + scrollY }
+          : { x: Math.max(0, Math.floor(box.x + scrollX)), y: Math.max(0, Math.floor(box.y + scrollY)), width: Math.ceil(box.width), height: Math.ceil(box.height) };
+        return { texts, clip, viewportClip };
+      }, { targets: group.map(index => targets[index]), visibility, inChildFrame: childFrame !== null });
       try {
-        const info = await snapshot.evaluate(value => ({ clip: value.clip, count: value.texts.length }));
+        const info = await snapshot.evaluate(value => ({ clip: value.clip, viewportClip: value.viewportClip, count: value.texts.length }));
         if (!info.count) continue;
         if (info.clip.width * info.clip.height > 4_000_000 || !info.clip.width || !info.clip.height) throw new Error('SVG capture size needs review');
-        // Keep the existing report text for frames, which have no screenshot API.
-        if (!('screenshot' in page)) throw new TypeError('page.screenshot is not a function');
+        const clip = childFrame ? await projectFrameClip(childFrame, info.viewportClip) : info.clip;
+        if (!clip) throw new Error('SVG frame geometry needs review');
         const images: string[] = [];
         for (const paint of ['hidden', 'black', 'white', 'hidden']) {
           await snapshot.evaluate((value, paint) => {
@@ -66,7 +73,7 @@ export async function svgTextContrast(page: Page | Frame): Promise<SvgContrast[]
               text.el.style.setProperty('fill-opacity', '1', 'important');
             }
           }, paint);
-          images.push((await page.screenshot({ clip: info.clip, fullPage: true })).toString('base64'));
+          images.push((await screenshotPage.screenshot({ clip, fullPage: !childFrame })).toString('base64'));
         }
         const measured = await snapshot.evaluate(async (value, images) => {
           const rasters: Uint8ClampedArray[] = [];
@@ -115,7 +122,10 @@ export async function svgTextContrast(page: Page | Frame): Promise<SvgContrast[]
           }
           // Keep exact markup when the application has not changed other declarations.
           if (text.el.style.length === text.declarations.length && text.declarations.every(({ property, value, priority }) => text.el.style.getPropertyValue(property) === value && text.el.style.getPropertyPriority(property) === priority)) {
-            if (text.originalStyle === null) text.el.removeAttribute('style'); else text.el.setAttribute('style', text.originalStyle);
+            if (text.originalStyle === null) {
+              // Flush pending CSSOM changes before removing the style attribute.
+              if (text.el.hasAttribute('style')) text.el.removeAttribute('style');
+            } else text.el.setAttribute('style', text.originalStyle);
           }
         } });
         await snapshot.dispose();
@@ -126,4 +136,59 @@ export async function svgTextContrast(page: Page | Frame): Promise<SvgContrast[]
   }
   } finally { await visibility.dispose(); }
   return results;
+}
+
+type Clip = { x: number; y: number; width: number; height: number };
+
+// Project an intact child viewport clip through the content box of each iframe.
+async function projectFrameClip(frame: Frame, clip: Clip): Promise<Clip | null> {
+  for (let child = frame; ; ) {
+    const fits = await child.evaluate(rect => {
+      const root = document.compatMode === 'BackCompat' ? document.body : document.documentElement;
+      const viewport = window.visualViewport;
+      return (!viewport || (viewport.scale === 1 && viewport.offsetLeft === 0 && viewport.offsetTop === 0)) &&
+        rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= root.clientWidth && rect.y + rect.height <= root.clientHeight;
+    }, clip);
+    if (!fits) return null;
+    const parent = child.parentFrame();
+    if (!parent) return clip;
+
+    const owner = await child.frameElement();
+    try {
+      const projected = await owner.evaluate((el, rect) => {
+        if (!(el instanceof HTMLIFrameElement) || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return null;
+        const box = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        const x = box.x + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+        const y = box.y + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop);
+        // Iframe paint can snap to a different pixel origin at fractional offsets.
+        if (!Number.isInteger(x) || !Number.isInteger(y)) return null;
+        const result = { ...rect, x: rect.x + x, y: rect.y + y };
+        for (let node: Element | null = el; node;) {
+          const css = getComputedStyle(node);
+          if ([css.transform, css.translate, css.scale, css.rotate, css.perspective, css.filter,
+            css.backdropFilter, css.clipPath, css.maskImage].some(value => value !== 'none') ||
+            css.zoom !== '1' || css.mixBlendMode !== 'normal' || css.opacity !== '1' || css.clip !== 'auto' ||
+            [css.borderTopLeftRadius, css.borderTopRightRadius, css.borderBottomLeftRadius, css.borderBottomRightRadius]
+              .some(value => value !== '0px')) return null;
+
+          if (node !== el && node !== document.scrollingElement && css.display !== 'contents') {
+            const clipsPaint = /\b(paint|strict|content)\b/.test(css.contain) || css.contentVisibility === 'auto';
+            const bounds = node.getBoundingClientRect();
+            const left = bounds.x + node.clientLeft, top = bounds.y + node.clientTop;
+            if ((clipsPaint || css.overflowX !== 'visible') && (result.x < left || result.x + result.width > left + node.clientWidth)) return null;
+            if ((clipsPaint || css.overflowY !== 'visible') && (result.y < top || result.y + result.height > top + node.clientHeight)) return null;
+          }
+          const root = node.getRootNode();
+          node = node.assignedSlot ?? node.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+        }
+        return result;
+      }, clip);
+      if (!projected) return null;
+      clip = projected;
+    } finally {
+      await owner.dispose();
+    }
+    child = parent;
+  }
 }

@@ -1,6 +1,7 @@
 import type { Finding } from '../src/types.js';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { checkPage } from '../src/index.js';
@@ -35,6 +36,88 @@ test('SVG contrast checks rendered backgrounds without changing the page', async
   } finally { await browser.close(); }
 });
 
+test('SVG checks project visible clips through scrolled and cross-origin frames', async () => {
+  const shell = (css: string, body: string) => `<!doctype html><html lang="en"><title>Chart</title>
+    <style>html{font:16px/24px system-ui;color:#111;background:white}body{margin:0;min-height:500px}
+    iframe{display:block;border:11px solid #5744b6;padding:7px}${css}</style>${body}`;
+  const server = createServer((request, response) => {
+    response.setHeader('Content-Type', 'text/html');
+    if (request.url === '/outer') {
+      const address = server.address();
+      assert.ok(address && typeof address === 'object');
+      response.end(shell('iframe{margin:42px 0 0 13px;width:244px;height:146px}',
+        `<iframe name="chart" title="Chart" src="http://localhost:${address.port}/chart"></iframe>`));
+    } else if (request.url === '/chart') {
+      response.end(shell('svg{display:block;margin-left:9.5px}',
+        `<div style="height:57px"></div><svg width="220" height="54">
+          <rect width="110" height="54" fill="#111"/><rect x="110" width="110" height="54" fill="white"/>
+          <text id="clear" x="6" y="35" fill="white">Clear label</text>
+          <text id="pale" x="118" y="35" style="fill: #aaa !important;">Pale label</text>
+        </svg>`));
+    } else {
+      response.end(shell('main{margin:70px 0 0 18px}iframe{width:320px;height:220px}',
+        '<main><iframe name="outer" title="Section" src="/outer"></iframe></main>'));
+    }
+  });
+  // Use different loopback host names to make the nested frame cross-origin.
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const browser = await chromium.launch({ channel: process.env.LINTAPPLE_BROWSER_CHANNEL || undefined });
+    try {
+      const page = await browser.newPage({ viewport: { width: 460, height: 400 }, deviceScaleFactor: 2 });
+      await page.goto(`http://127.0.0.1:${address.port}`);
+      const outer = page.frame({ name: 'outer' }), chart = page.frame({ name: 'chart' });
+      assert.ok(outer && chart);
+      assert.notEqual(new URL(outer.url()).origin, new URL(chart.url()).origin);
+      const documents = [page, outer, chart] as const;
+      for (const [i, y] of [46, 23, 38].entries()) await documents[i].evaluate(y => scrollTo(0, y), y);
+      const scroll = () => Promise.all(documents.map(doc => doc.evaluate(() => [scrollX, scrollY])));
+      assert.deepEqual(await scroll(), [[0, 46], [0, 23], [0, 38]]);
+      const before = await chart.content();
+      const check = async () => {
+        const positions = await scroll();
+        const report = await checkPage(chart, {}, { identityAttribute: 'data-testid' });
+        assert.deepEqual(await scroll(), positions);
+        assert.equal(await chart.content(), before);
+        assert.equal(report.frameCoverage.checked.path, 'main/0/0');
+        const findings = report.findings.filter(item => item.rule === 'text-contrast');
+        assert.ok(findings.every(item => item.documentUrl === chart.url() && item.framePath === 'main/0/0'));
+        return findings;
+      };
+      const findings = await check();
+      assert.deepEqual(findings.map(item => [item.elementKey, item.status, item.contrastRatio]), [['[id=pale]', 'failed', 2.32]]);
+
+      const needsReview = Array<string>(2).fill('contrast could not be measured: SVG frame geometry needs review');
+      for (const style of [
+        'transform:scale(.95);transform-origin:top left',
+        'height:85px;overflow:hidden',
+        'margin-left:18.5px',
+        'opacity:.9',
+        'position:relative;top:-110px',
+      ]) {
+        await page.locator('main').evaluate((element, style) => element.setAttribute('style', style), style);
+        assert.deepEqual((await check()).map(item => item.actual), needsReview, style);
+      }
+      await page.locator('main').evaluate(element => element.removeAttribute('style'));
+      const screenshot = page.screenshot.bind(page);
+      let captures = 0;
+      page.screenshot = async options => {
+        if (++captures === 2) throw new Error('Test capture failed');
+        return screenshot(options);
+      };
+      assert.deepEqual((await check()).map(item => item.actual), Array<string>(2).fill('contrast could not be measured: Test capture failed'));
+      assert.equal(captures, 2);
+      assert.deepEqual(await check(), findings);
+      // Zoom can change scroll coordinates in nested documents as it takes effect.
+      for (const document of documents) await document.evaluate(() => scrollTo(0, 0));
+      await page.locator('main').evaluate(element => element.setAttribute('style', 'zoom:1.1'));
+      assert.deepEqual((await check()).map(item => item.actual), needsReview);
+    } finally { await browser.close(); }
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
 test('SVG text below the viewport is measured without changing scroll or viewport state', async () => {
   const browser = await chromium.launch();
   try {
@@ -51,19 +134,21 @@ test('SVG text below the viewport is measured without changing scroll or viewpor
   } finally { await browser.close(); }
 });
 
-test('SVG checks in a frame keep the existing unresolved report and restore the document', async () => {
-  const browser = await chromium.launch();
+test('SVG checks accept the main frame and a same-origin child frame', async () => {
+  const browser = await chromium.launch({ channel: process.env.LINTAPPLE_BROWSER_CHANNEL || undefined });
   try {
     const page = await browser.newPage();
-    await page.setContent('<iframe title="Chart"></iframe>');
+    const chart = '<style>html{background:white;color:black;font:16px system-ui}svg{display:block}</style><svg width="240" height="80"><text x="4" y="32" fill="#aaa">Chart label</text></svg>';
+    await page.setContent(`<!doctype html><html lang="en">${chart}<iframe title="Chart"></iframe>`);
     const frame = page.frames()[1];
-    await frame.setContent('<html lang="en"><style>html{background:white;color:black;font:16px system-ui}</style><body><svg width="240" height="80"><text x="4" y="32" style="font:16px system-ui;fill:#aaa">Chart label</text></svg></body></html>');
-    const before = await frame.content();
-    const report = await checkPage(frame);
-    const finding = report.findings.find(item => item.rule === 'text-contrast');
-    assert.ok(finding);
-    assert.equal(finding.status, 'unresolved');
-    assert.equal(finding.actual, 'contrast could not be measured: page.screenshot is not a function');
-    assert.equal(await frame.content(), before);
+    await frame.setContent(`<!doctype html><html lang="en">${chart}`);
+    for (const [document, path] of [[page, 'main'], [page.mainFrame(), 'main'], [frame, 'main/0']] as const) {
+      const before = await document.content();
+      const report = await checkPage(document);
+      assert.equal(report.frameCoverage.checked.path, path);
+      const findings = report.findings.filter(item => item.rule === 'text-contrast');
+      assert.deepEqual(findings.map(item => [item.framePath, item.status, item.contrastRatio]), [[path, 'failed', 2.32]]);
+      assert.equal(await document.content(), before);
+    }
   } finally { await browser.close(); }
 });
