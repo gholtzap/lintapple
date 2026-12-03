@@ -275,8 +275,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   }
   // Use the same geometry for control groups and component stacks.
   const checkGap = (group: Element[], rule: RuleId, minimum: number) => {
+    if (group.length < 2) return;
+    const rects = group.map(element => element.getBoundingClientRect());
     for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
-      const a = group[i].getBoundingClientRect(), b = group[j].getBoundingClientRect();
+      const a = rects[i], b = rects[j];
       const xOverlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
       const yOverlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
       const gap = yOverlap > 0 ? Math.max(a.left - b.right, b.left - a.right) : xOverlap > 0 ? Math.max(a.top - b.bottom, b.top - a.bottom) : Infinity;
