@@ -14,7 +14,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.before);
     document.querySelector(rule.after);
   }
-  const { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles } = visibility;
+  const { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles } = visibility;
   const roots = options?.scope?.map(value => {
     const matches = document.querySelectorAll(value);
     if (matches.length !== 1 || !hasVisibleContent(matches[0]))
@@ -179,9 +179,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // Measure where the digits paint. Without free space in the cell, use the declared alignment of the blocks that hold the digits.
   const numericAlignment = (cell: Element, style: CSSStyleDeclaration): { gap: number } | { declared: string } => {
     const { left, right } = clientBounds(cell, 'content-box');
-    const owners = [cell, ...cell.querySelectorAll('*')].filter(node => visible(node) && textRects(node).length);
+    const owners = [cell, ...descendants(cell)].filter(node => hasRenderedText(node, { includeWhitespace: false }));
     const lines: { top: number; bottom: number; start: number; end: number }[] = [];
-    for (const rect of owners.flatMap(textRects).sort((a, b) => a.top - b.top)) {
+    for (const rect of owners.flatMap(renderedTextRects).sort((a, b) => a.top - b.top)) {
       const line = lines.find(line => Math.min(line.bottom, rect.bottom) - Math.max(line.top, rect.top) > Math.min(line.bottom - line.top, rect.height) / 2);
       if (line) Object.assign(line, { start: Math.min(line.start, rect.left), end: Math.max(line.end, rect.right) });
       else lines.push({ top: rect.top, bottom: rect.bottom, start: rect.left, end: rect.right });
@@ -190,7 +190,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (measured.length) return { gap: measured.reduce((gap, line) => Math.abs(right - line.end) > Math.abs(gap) ? right - line.end : gap, 0) };
     const blocks = owners.map(node => {
       let block = node;
-      while (block !== cell && /^inline|^contents$/.test(getComputedStyle(block).display)) block = block.parentElement!;
+      while (block !== cell && /^inline|^contents$/.test(getComputedStyle(block).display)) block = parent(block)!;
       return getComputedStyle(block);
     });
     const declared = (blocks.length ? blocks : [style]).find(block => !rightAligned(block));

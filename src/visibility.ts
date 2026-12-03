@@ -56,6 +56,7 @@ export function createVisibility() {
     return rects;
   };
   const textRects = (el: Element) => textNodeRects(el.childNodes);
+  const renderedTextRects = (el: Element) => textNodeRects(renderedChildNodes(el));
   const generatedTextStyles = (el: Element) => ['::before', '::after'].flatMap(pseudo => {
     const style = getComputedStyle(el, pseudo);
     const fragments: string[] = [];
@@ -121,5 +122,5 @@ export function createVisibility() {
   // Rendered text can belong to a host or slot without giving that element a box.
   const hasRenderedText = (el: Element, { includeWhitespace = true } = {}): boolean => el.isConnected && getComputedStyle(el).visibility === 'visible' && textNodeRects(renderedChildNodes(el), { includeWhitespace }).length > 0 && ancestorsVisible(el);
   const hasVisibleContent = (el: Element | null | undefined): boolean => !!el?.isConnected && (visible(el) || hasRenderedText(el) || descendants(el).some(visible) || el instanceof HTMLSlotElement && el.assignedElements({ flatten: true }).some(hasVisibleContent));
-  return { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles };
+  return { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles };
 }
