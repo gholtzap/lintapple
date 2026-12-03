@@ -102,8 +102,9 @@ function widgetState({ selector, kind, selected, checked = [], visibility, tree 
   return errors;
 }
 
-export async function runWidgets(page: Page, plan: InteractionPlan, { target, record, wait, reach, shown, hidden, inspect, createVisibility }: WidgetHelpers) {
+export async function runWidgets(page: Page, plan: InteractionPlan, { target, recordFor, wait, reach, shown, hidden, inspect, createVisibility }: WidgetHelpers) {
   for (const kind of ['tabs', 'menus'] as const) for (const [widgetIndex, item] of (plan[kind] as WidgetEntry[]).entries()) {
+    const record = recordFor(kind + '[' + widgetIndex + ']');
     // Validate every declared selector before this widget changes page state.
     const selectors = [item.selector, item.open, ...item.steps.flatMap(step => [step.focus, step.selected, step.outcome, ...(step.checked || []).map(state => state.selector)])].filter((value): value is string => !!value);
     await page.evaluate(selectors => selectors.forEach(selector => document.querySelector(selector)), selectors);

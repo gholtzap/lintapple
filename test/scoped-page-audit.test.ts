@@ -49,3 +49,24 @@ test('a scoped audit keeps page context and groups findings by unique keys', asy
     assert.deepEqual(attachments, ['lintapple coverage']);
   } finally { await browser.close(); }
 });
+
+test('stable keys in shadow roots depend on the identity of each host', async () => {
+  const browser = await chromium.launch({ channel: process.env.LINTAPPLE_BROWSER_CHANNEL || undefined });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(html('', '<main><div data-testid="panel"></div></main>'));
+    await page.locator('[data-testid=panel]').evaluate(el => {
+      const inner = document.createElement('div');
+      inner.id = 'body';
+      el.attachShadow({ mode: 'open' }).append(inner);
+      inner.attachShadow({ mode: 'open' }).innerHTML = '<p data-testid="copy" style="font-size:17px">Details</p>';
+    });
+    const options = { scope: ['main'], identityAttribute: 'data-testid' } as const;
+    const read = async () => (await checkPage(page, {}, options)).findings.find(f => f.rule === 'font-size');
+    assert.equal((await read())?.elementKey, '[data-testid=panel] >> [id=body] >> [data-testid=copy]');
+    await page.locator('main').evaluate(el => el.insertAdjacentHTML('beforeend', '<div data-testid="panel"></div>'));
+    const duplicate = await read();
+    assert.ok(duplicate);
+    assert.equal(duplicate.elementKey, undefined);
+  } finally { await browser.close(); }
+});

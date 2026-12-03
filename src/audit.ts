@@ -2,7 +2,7 @@ import type { AuditInput, PageReport, Finding, SuppressedFinding, AddFinding, Ru
 type Bounds = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
 interface Clip { element: Element; bounds: Bounds; x: boolean; y: boolean }
 // Runs in the browser. Use one report shape for all design rules.
-export async function audit({ policy, contrast, accessibility, format, visibility, svgContrast = [], options }: AuditInput & { options?: PageCheckOptions }): Promise<Omit<PageReport, 'frameCoverage'>> {
+export async function audit({ policy, contrast, accessibility, format, visibility, svgContrast = [], options, identity }: AuditInput & { options?: PageCheckOptions }): Promise<Omit<PageReport, 'frameCoverage'>> {
   for (const rule of [...policy.typeRules, ...policy.controlSizeRules, ...policy.iconSizeRules, ...policy.exceptions]) document.querySelector(rule.selector);
   for (const rule of policy.controlGapRules) document.querySelector(rule.selector);
   for (const container of policy.controlContainers) document.querySelector(container);
@@ -27,28 +27,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (roots.includes(node)) return true;
     return false;
   };
-  const stableKey = (el: Element): string | undefined => {
-    const root = el.getRootNode() as Document | ShadowRoot;
-    const attributes = options?.identityAttribute ? [options.identityAttribute, 'id'] : ['id'];
-    for (const attribute of attributes) {
-      const value = el.getAttribute(attribute);
-      if (!value) continue;
-      const key = `[${attribute}=${CSS.escape(value)}]`;
-      if (root.querySelectorAll(key).length !== 1) continue;
-      if (!(root instanceof ShadowRoot)) return key;
-      const host = stableKey(root.host);
-      if (host) return `${host} >> ${key}`;
-    }
-    return undefined;
-  };
   const findings: Finding[] = [];
   const add: AddFinding = (rule, element, actual, expected, fix, related, details = {}) => {
     if (!inReportScope(element) && !(related && inReportScope(related))) return;
     const pseudo = details.selector?.match(/::[\w-]+$/)?.[0];
     const exception = policy.exceptions.find(e => e.rules.includes(rule) && (element.matches(e.selector) || !!pseudo && e.selector.endsWith(pseudo) && element.matches(e.selector.slice(0, -pseudo.length))));
     if (exception) { suppressed.push({ rule, selector: selector(element), reason: exception.reason }); return; }
-    const elementKey = options?.identityAttribute || roots ? stableKey(element) : undefined;
-    const relatedElementKey = related && (options?.identityAttribute || roots) ? stableKey(related) : undefined;
+    const elementKey = identity?.key(element);
+    const relatedElementKey = related ? identity?.key(related) : undefined;
     findings.push(format(rule, selector(element), actual, expected, fix, {
       ...(related ? { relatedSelector: selector(related) } : {}),
       ...(elementKey ? { elementKey: elementKey + (pseudo ?? '') } : {}),
