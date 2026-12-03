@@ -63,10 +63,10 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
   const findings: Finding[] = [], suppressed: SuppressedFinding[] = [], checks: InteractionCheck[] = [], states: StateReport[] = [];
   const selectors = plan.focus.map(x => x.selector).concat(plan.buttons.flatMap(x => [x.selector, x.outcome]), plan.tooltips.flatMap(x => x.tooltip === undefined ? [x.trigger] : [x.trigger, x.tooltip]), plan.dialogs.flatMap(x => [x.open, x.dialog, x.close, x.returnFocus].filter((value): value is string => !!value)));
   await page.evaluate(selectors => selectors.forEach(selector => document.querySelector(selector)), selectors);
-  const target = async (selector: string) => {
+  const target = async (selector: string, { allowShadow = false } = {}) => {
     const locator = page.locator(selector);
     if (await locator.count() !== 1) throw new Error(`Interaction selector must match one element: ${selector}`);
-    if (!await locator.evaluate(el => el.getRootNode() === document)) throw new Error(`Interaction selector must name an element in the main document: ${selector}`);
+    if (!allowShadow && !await locator.evaluate(el => el.getRootNode() === document)) throw new Error(`Interaction selector must name an element in the main document: ${selector}`);
     return locator;
   };
   const record: RecordCheck = async (rule, selector, passed, actual, expected, fix, details = {}) => {
@@ -400,7 +400,7 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
     }
   };
   const measureBounds = async (selector: string) => {
-    const locator = await target(selector);
+    const locator = await target(selector, { allowShadow: true });
     const visibility = await page.evaluateHandle<Visibility>(`(${createVisibility.toString()})()`);
     try {
       if (!await locator.evaluate((el, visibility) => visibility.visible(el), visibility)) return null;
@@ -412,7 +412,7 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
       await page.evaluate(({ selector, ready, stableBounds }) => {
         [selector, ready.selector, ...(stableBounds ?? []).map(entry => entry.selector)].forEach(value => document.querySelector(value));
       }, item);
-      const locator = await target(item.selector);
+      const locator = await target(item.selector, { allowShadow: true });
       if (item.stableBounds) await settleBounds('before');
       const before = await Promise.all((item.stableBounds ?? []).map(async entry => {
         const bounds = await measureBounds(entry.selector);

@@ -128,6 +128,49 @@ test('named states validate data and fail when a state is missing or ambiguous',
   } finally { await browser.close(); }
 }));
 
+test('named states open a light-DOM portal from a nested shadow trigger', async () => {
+  const browser = await chromium.launch({ channel: process.env.LINTAPPLE_BROWSER_CHANNEL || undefined });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 640 } });
+    await page.setContent(`<!doctype html><html lang="en"><title>Project preview</title>
+      <style>html{font:16px/24px system-ui;background:white;color:#111}#preview{font-size:17px}</style>
+      <project-editor></project-editor><main id="portal"></main>`);
+    await page.evaluate(() => {
+      const editor = document.querySelector('project-editor')!.attachShadow({ mode: 'open' });
+      const toolbar = document.createElement('project-toolbar');
+      editor.append(toolbar);
+      const shadow = toolbar.attachShadow({ mode: 'open' });
+      shadow.innerHTML = `<style>button{min-height:40px;padding:8px;font:14px/20px system-ui}#count{width:40px;height:24px}</style>
+        <button id="open-preview">Open preview</button><div id="count" data-ui-number>9</div>`;
+      shadow.querySelector('button')!.addEventListener('click', () => {
+        document.querySelector('#portal')!.innerHTML = '<p id=preview>Project preview</p>';
+        shadow.querySelector<HTMLElement>('#count')!.style.width = '60px';
+      });
+    });
+    const plan: { states: NamedState[] } = {
+      states: [{
+        name: 'Preview open', action: 'click', selector: '#open-preview',
+        ready: { selector: '#preview', expectedText: 'Project preview' },
+        stableBounds: [{ selector: '#count', properties: ['width'] }],
+      }],
+    };
+    const report = await checkInteractions(page, plan);
+    assert.deepEqual(report.states.map(state => state.name), ['Preview open']);
+    const type = report.findings.filter(item => item.state === 'Preview open' && item.rule === 'font-size');
+    assert.ok(type.some(item => item.selector.includes('main:nth-of-type(1) > p:nth-of-type(1)')));
+    const growth = report.findings.find(item => item.rule === 'layout-stability');
+    assert.equal(growth?.selector, '#count');
+    assert.equal(growth?.actual, 'width changed from 40px to 60px');
+    assert.equal(growth?.state, 'Preview open');
+
+    await page.locator('#portal').evaluate(portal => {
+      portal.innerHTML = '<button id=open-preview>Duplicate trigger</button>';
+    });
+    await assert.rejects(checkInteractions(page, plan), /Preview open.*must match one element/);
+    assert.equal(await page.locator('#preview').count(), 0);
+  } finally { await browser.close(); }
+});
+
 test('existing button and dialog plans also check the page after their actions', async () => fixture(async origin => {
   const browser = await chromium.launch();
   try {

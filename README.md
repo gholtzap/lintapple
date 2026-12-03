@@ -345,6 +345,24 @@ Overlap or reversed order gives a negative gap. Set `minGap` to zero to allow
 edges to touch. Leave out `maxGap` to check only the minimum. The tolerance is
 0.1 px. Other spacing and alignment checks still apply.
 
+## Open a portal from a shadow component
+
+A named state can act on an element inside an open shadow root. Use a CSS
+selector that matches one element across the main document and its open shadow
+roots. The ready selector can name a dialog or popover that the action opens
+in the main document.
+
+```json
+{
+  "states": [{
+    "name": "Preview open",
+    "action": "click",
+    "selector": "#open-preview",
+    "ready": { "selector": "#preview" }
+  }]
+}
+```
+
 ## Stable bounds after an action
 
 Add `stableBounds` to a named interaction state to check if a change moves or resizes an element. For example, check a revision count when it changes from 9 to 10.
@@ -364,7 +382,7 @@ Add `stableBounds` to a named interaction state to check if a change moves or re
 }
 ```
 
-Each selector must match one visible element before the action. Lintapple compares its rendered bounds before the action and after the ready condition. Use a ready condition that indicates the end of any transition you want to exclude. The default properties are `width` and `height`. The default tolerance is 1 CSS pixel. The `x` and `y` properties are relative to the viewport, so scrolling can change them.
+Each selector must match one visible element before the action. Stable bounds selectors can match elements in open shadow roots. Lintapple compares its rendered bounds before the action and after the ready condition. Use a ready condition that indicates the end of any transition you want to exclude. The default properties are `width` and `height`. The default tolerance is 1 CSS pixel. The `x` and `y` properties are relative to the viewport, so scrolling can change them.
 
 ## Development
 
