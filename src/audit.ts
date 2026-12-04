@@ -212,8 +212,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const numericCell = el.matches('td') && /^[+−-]?[\d\s,.:%$€£]+$/.test((el.textContent ?? '').trim()) && /\d/.test(el.textContent ?? '');
     if (el.matches('[data-ui-number]') || numericCell) {
       numericElements++;
-      const numberStyles = [el, ...descendants(el)].filter(visible).flatMap(node => {
-        const own = textRects(node).length && [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && /\d/.test(child.textContent ?? '')) ? [{ host: node, style: styles.get(node)! }] : [];
+      const numberStyles = [el, ...descendants(el)].filter(hasVisibleContent).flatMap(node => {
+        const ownDigits = textRects(node).length && [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && /\d/.test(child.textContent ?? ''));
+        const shadowDigits = node.shadowRoot && renderedTextRects(node).length && renderedChildNodes(node).some(child => child.nodeType === Node.TEXT_NODE && /\d/.test(child.textContent ?? ''));
+        const own = ownDigits || shadowDigits ? [{ host: node, style: styles.get(node)! }] : [];
         return [...own, ...generatedTextStyles(node).filter(item => /\d/.test(item.text)).map(item => ({ host: node, style: item.style }))];
       });
       if (!numberStyles.length) numberStyles.push({ host: el, style });
