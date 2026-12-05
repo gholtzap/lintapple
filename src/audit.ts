@@ -112,15 +112,38 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       el instanceof HTMLOptionElement && el.text.trim().length > 0 && !!el.closest('select')?.matches('select[multiple], select[size]:not([size="0"]):not([size="1"])') ||
       el instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'color'].includes(el.type) && !loadedImages.has(el);
   };
+  // Rendered size: CSS zoom and SVG viewport scaling change the layout size. CSS transforms do not.
+  const textScale = (el: Element): number | null => {
+    let scale = (el as Element & { currentCSSZoom?: number }).currentCSSZoom ?? 1;
+    let graphic: Element | null = el instanceof SVGGraphicsElement ? el : closest(el, 'foreignObject');
+    while (graphic instanceof SVGGraphicsElement) {
+      let root: SVGGraphicsElement = graphic;
+      while (root.ownerSVGElement) root = root.ownerSVGElement;
+      // Map to the outer SVG viewport without HTML transforms or zoom. getCTM stops at nested viewports.
+      const viewBox = root.getCTM(), screen = root.getScreenCTM(), own = graphic.getScreenCTM();
+      if (!viewBox || !screen || !own) return null;
+      const matrix = viewBox.multiply(screen.inverse().multiply(own));
+      const x = Math.hypot(matrix.a, matrix.b), y = Math.hypot(matrix.c, matrix.d);
+      if (!(x > 0 && y > 0) || Math.abs(x - y) > 1e-3 * Math.max(x, y) || Math.abs(matrix.a * matrix.c + matrix.b * matrix.d) > 1e-3 * x * y) return null;
+      scale *= x;
+      graphic = closest(parent(root), 'foreignObject');
+    }
+    return scale;
+  };
   const checkFontSize = (el: Element, style: CSSStyleDeclaration, pseudo = '') => {
-    const size = parseFloat(style.fontSize);
+    const scale = textScale(el);
+    if (scale === null) {
+      add('font-size', el, 'text with a stretched or skewed SVG scale', 'a measurable text size', 'Use a uniform SVG scale for text, or review the text size.', undefined, { selector: `${selector(el)}${pseudo}`, status: 'unresolved' });
+      return;
+    }
+    const size = parseFloat(style.fontSize) * scale;
     const tooltip = closest(el, '[role="tooltip"]');
     const sizes = policy.typeRules.find(rule => {
       const role = closest(el, rule.selector);
       return role && (!tooltip || composedContains(tooltip, role));
     })?.sizes ?? policy.fontSizes;
     if (!sizes.some(allowed => Math.abs(size - allowed) < 0.1))
-      add('font-size', el, `${size}px`, `one of ${sizes.join(', ')}px`, 'Use a configured size for this text role.', undefined, { selector: `${selector(el)}${pseudo}` });
+      add('font-size', el, `${scale === 1 ? size : Number(size.toFixed(3))}px`, `one of ${sizes.join(', ')}px`, 'Use a configured size for this text role.', undefined, { selector: `${selector(el)}${pseudo}` });
   };
   const checkFont = (el: Element, style: CSSStyleDeclaration, pseudo = '') => {
     const first = style.fontFamily.match(/^(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^,]*))/)!;
