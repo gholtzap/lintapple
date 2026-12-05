@@ -122,11 +122,56 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (!sizes.some(allowed => Math.abs(size - allowed) < 0.1))
       add('font-size', el, `${size}px`, `one of ${sizes.join(', ')}px`, 'Use a configured size for this text role.', undefined, { selector: `${selector(el)}${pseudo}` });
   };
+  const unescapeFamily = (value: string) => value.replace(/\\([\da-f]{1,6})\s?|\\(.)/gi, (_: string, hex: string | undefined, escaped: string) => hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)) : escaped);
+  const fontFamilies = (value: string) => [...value.matchAll(/\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^,]*))\s*(?:,|$)/g)]
+    .map(match => unescapeFamily(match[1] ?? match[2] ?? match[3].trim().replace(/\s+/g, ' '))).filter(Boolean);
+  const approvedFont = (family: string) => policy.fonts.some(font => font.toLowerCase() === family.toLowerCase());
+  // Generic families and the Apple system aliases always resolve to a platform font.
+  const systemFamilies = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'math', 'emoji', 'fangsong', 'system-ui', 'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded', '-apple-system', 'blinkmacsystemfont']);
+  const familyStates = new Map<string, 'available' | 'missing' | 'loading' | 'unmeasured'>();
+  let probe: CanvasRenderingContext2D | null | undefined;
+  const familyState = (family: string) => {
+    const key = family.toLowerCase();
+    if (systemFamilies.has(key)) return 'available';
+    if (familyStates.has(key)) return familyStates.get(key)!;
+    // An @font-face rule hides a local font with the same name.
+    const faces = [...document.fonts].filter(face => face.family.replace(/^(["'])(.*)\1$/, '$2').toLowerCase() === key);
+    let state: 'available' | 'missing' | 'loading' | 'unmeasured';
+    if (faces.length) state = faces.some(face => face.status === 'loaded') ? 'available' : faces.some(face => face.status === 'loading') ? 'loading' : 'missing';
+    else {
+      probe ??= document.createElement('canvas').getContext('2d');
+      if (!probe) state = 'unmeasured';
+      else {
+        const context = probe;
+        const width = (font: string) => { context.font = `72px ${font}`; return context.measureText('mmmmmmmmmmlli1WQ@#').width; };
+        const quoted = `"${family.replace(/["\\]/g, '\\$&')}"`;
+        state = ['monospace', 'serif', 'sans-serif'].some(base => width(`${quoted}, ${base}`) !== width(base)) ? 'available' : 'missing';
+      }
+    }
+    familyStates.set(key, state);
+    return state;
+  };
   const checkFont = (el: Element, style: CSSStyleDeclaration, pseudo = '') => {
-    const first = style.fontFamily.match(/^(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^,]*))/)!;
-    const family = (first[1] ?? first[2] ?? first[3].trim()).replace(/\\([\da-f]{1,6})\s?|\\(.)/gi, (_: string, hex: string | undefined, escaped: string) => hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)) : escaped);
-    if (!policy.fonts.some(font => font.toLowerCase() === family.toLowerCase()))
-      add('font-family', el, family, `one of ${policy.fonts.join(', ')}`, 'Use the approved interface font.', undefined, { selector: `${selector(el)}${pseudo}` });
+    const families = fontFamilies(style.fontFamily);
+    const family = families[0] ?? '';
+    const details = { selector: `${selector(el)}${pseudo}` };
+    if (!approvedFont(family))
+      add('font-family', el, family, `one of ${policy.fonts.join(', ')}`, 'Use the approved interface font.', undefined, details);
+    else {
+      // Check the first family in the stack that can render the text.
+      let rendered: string | undefined;
+      for (const name of families) {
+        const state = familyState(name);
+        if (state === 'loading' || state === 'unmeasured') {
+          add('font-family', el, `${name} could not be checked: font is ${state === 'loading' ? 'still loading' : 'not measurable'}`, `one of ${policy.fonts.join(', ')}`, 'Wait for the fonts to load, or review the rendered font.', undefined, { ...details, status: 'unresolved' });
+          rendered = name;
+          break;
+        }
+        if (state === 'available') { rendered = name; if (!approvedFont(name)) add('font-family', el, `${name} (${family} is not available)`, `one of ${policy.fonts.join(', ')}`, 'Load or install the approved font. Check the @font-face family name and URL.', undefined, details); break; }
+      }
+      if (rendered === undefined)
+        add('font-family', el, `the browser default font (${families.join(', ')} are not available)`, `one of ${policy.fonts.join(', ')}`, 'Load or install the approved font. Check the @font-face family name and URL.', undefined, details);
+    }
     checkFontSize(el, style, pseudo);
   };
   const placeholderStyle = (el: Element) => {
