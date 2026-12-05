@@ -228,7 +228,7 @@ CLI and `checkUrl` scans open declared tooltips on hover and keyboard focus. The
 
 Triggers are discovered through `aria-describedby` references to existing `role="tooltip"` elements, or through `data-ui-tooltip` IDs. A `data-ui-tooltip` target can be created when the tooltip opens. Scans use hover, Tab, and Escape; they do not click triggers or submit forms. Explicit tooltip plans take priority for their triggers. Automatic discovery runs after the supplied interaction plan, on the resulting page state.
 
-`accessibilityCoverage.tooltips` lists automatically checked triggers and unmeasured cases. Native `title` tooltips, disabled or unreachable triggers, duplicate IDs, and tooltip elements without a visible declared trigger are reported as unmeasured. Scans check at most 100 declared tooltip relationships per page. These coverage limits alone do not change the exit code. An already-open tooltip has an unresolved opening check and exits with code `1`. Tooltips that fail to open on hover or focus, or fail to close on Escape, produce findings.
+`accessibilityCoverage.tooltips` lists automatically checked triggers and unmeasured cases. Native `title` tooltips, disabled or unreachable triggers, triggers in open shadow roots, duplicate IDs, and tooltip elements without a visible declared trigger are reported as unmeasured. Tooltip IDs resolve in the trigger's own document or shadow root. Scans check at most 100 declared tooltip relationships per page. These coverage limits alone do not change the exit code. An already-open tooltip has an unresolved opening check and exits with code `1`. Tooltips that fail to open on hover or focus, or fail to close on Escape, produce findings.
 
 If a trigger adds `aria-describedby` only while its tooltip is open, select the trigger in an explicit interaction plan and omit the tooltip selector.
 
@@ -240,7 +240,7 @@ The scan follows `aria-describedby` after hover and keyboard focus. Each opening
 
 Use this plan with `checkInteractions`, `checkUrl`, or the CLI `--interactions` option. `checkPage` and `expectUI` remain passive. Open the tooltip in your test before calling them. Child frames still need separate checks.
 
-While the pointer is over a trigger, an open custom tooltip and an active HTML `title` produce a `native-tooltip-conflict` finding. The check reads the title on the hovered element or its nearest ancestor with a title. An explicit empty `title` stops inheritance. For a custom hover label without `role="tooltip"`, set `data-ui-tooltip` to the label ID and call `checkPage` or `expectUI` while the label is open.
+While the pointer is over a trigger, an open custom tooltip and an active HTML `title` produce a `native-tooltip-conflict` finding. The check reads the title on the hovered element or its nearest ancestor with a title. Like the browser, it follows slots and shadow hosts to find that ancestor. An explicit empty `title` stops inheritance. For a custom hover label without `role="tooltip"`, set `data-ui-tooltip` to the label ID and call `checkPage` or `expectUI` while the label is open.
 
 ## Control content insets
 
