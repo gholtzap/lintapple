@@ -111,8 +111,8 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
     }
     return false;
   };
+  // Describe only the focus styles that paint pixels. A changed value that paints nothing is not an indicator.
   const signature = (locator: Locator) => locator.evaluate(el => {
-    const properties = ['outlineStyle', 'outlineWidth', 'outlineColor', 'boxShadow', 'borderColor', 'borderWidth', 'backgroundColor', 'color', 'textDecorationLine'] as const;
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 1;
     const context = canvas.getContext('2d');
@@ -124,14 +124,72 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
       context.fillRect(0, 0, 1, 1);
       return context.getImageData(0, 0, 1, 1).data[3] > 0;
     };
+    type Box = { left: number; top: number; right: number; bottom: number };
+    const grow = (box: Box, amount: number, x = 0, y = 0): Box => ({ left: box.left + x - amount, top: box.top + y - amount, right: box.right + x + amount, bottom: box.bottom + y + amount });
+    // Intersect the overflow and paint clips of the ancestors that can clip the element.
+    const clip: Box = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+    let position = getComputedStyle(el).position;
+    let block: Element | null = ['absolute', 'fixed'].includes(position) ? (el as HTMLElement).offsetParent ?? document.documentElement : null;
+    for (let node = position === 'fixed' && !(el as HTMLElement).offsetParent ? null : el.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+      if (block && node !== block) continue;
+      const style = getComputedStyle(node);
+      if (!['inline', 'contents'].includes(style.display)) {
+        const paint = /paint|strict|content/.test(style.contain);
+        const bounds = node.getBoundingClientRect();
+        // Client sizes are rounded to whole pixels, so use the fractional box minus borders and scrollbars.
+        const [borderTop, borderRight, borderBottom, borderLeft] = ['top', 'right', 'bottom', 'left'].map(side => parseFloat(style.getPropertyValue(`border-${side}-width`)) || 0);
+        const html = node as HTMLElement;
+        const scrollbar = (value: number) => value >= 2 ? value : 0;
+        const scrollX = scrollbar(html.offsetWidth - node.clientWidth - borderLeft - borderRight), scrollY = scrollbar(html.offsetHeight - node.clientHeight - borderTop - borderBottom);
+        const left = bounds.left + borderLeft, top = bounds.top + borderTop, width = bounds.width - borderLeft - borderRight - scrollX, height = bounds.height - borderTop - borderBottom - scrollY;
+        const margin = parseFloat(style.overflowClipMargin) || 0;
+        for (const [axis, overflow] of [['x', style.overflowX], ['y', style.overflowY]] as const) {
+          if (overflow === 'visible' && !paint) continue;
+          const extra = overflow === 'clip' || overflow === 'visible' ? margin : 0;
+          if (axis === 'x') { clip.left = Math.max(clip.left, left - extra); clip.right = Math.min(clip.right, left + width + extra); }
+          else { clip.top = Math.max(clip.top, top - extra); clip.bottom = Math.min(clip.bottom, top + height + extra); }
+        }
+      }
+      position = style.position;
+      if (position === 'fixed' && !(node as HTMLElement).offsetParent) break;
+      block = ['absolute', 'fixed'].includes(position) ? (node as HTMLElement).offsetParent ?? document.documentElement : null;
+    }
+    // A ring paints between its outer and inner edges. It is visible when part of that area is inside the clip.
+    // A partly clipped ring is still visible.
+    const unclipped = (outer: Box, inner: Box | null) => {
+      const left = Math.max(outer.left, clip.left), right = Math.min(outer.right, clip.right);
+      const top = Math.max(outer.top, clip.top), bottom = Math.min(outer.bottom, clip.bottom);
+      // Ignore subpixel slivers that rounding can leave at a clip edge.
+      if (right - left < 0.5 || bottom - top < 0.5) return false;
+      return !inner || left < inner.left - 0.5 || right > inner.right + 0.5 || top < inner.top - 0.5 || bottom > inner.bottom + 0.5;
+    };
+    const box = el.getBoundingClientRect();
     return [null, '::before', '::after'].map(pseudo => {
       const style = getComputedStyle(el, pseudo);
-      const paintedShadows = style.boxShadow.split(/,(?![^()]*\))/).map(shadow => shadow.trim()).filter(shadow => {
+      // Pseudo-element geometry is not measured, so only the element's own ring is checked against clips.
+      const own = pseudo === null;
+      if (!own && ['none', 'normal'].includes(style.content)) return null;
+      const shadows = style.boxShadow.split(/,(?![^()]*\))/).map(shadow => shadow.trim()).filter(shadow => {
         const color = shadow.match(/[a-z][\w-]*\([^)]*\)/i)?.[0];
-        const lengths = shadow.replace(color ?? '', '').match(/-?(?:\d*\.)?\d+(?:e[+-]?\d+)?px/gi) ?? [];
-        return !!color && lengths.some(length => parseFloat(length) !== 0) && paints(color);
+        const lengths = (shadow.replace(color ?? '', '').match(/-?(?:\d*\.)?\d+(?:e[+-]?\d+)?px/gi) ?? []).map(parseFloat);
+        if (!color || !lengths.some(length => length !== 0) || !paints(color)) return false;
+        const [x = 0, y = 0, blur = 0, spread = 0] = lengths;
+        if (!own) return true;
+        return /\binset\b/.test(shadow) ? unclipped(box, null) : unclipped(grow(box, spread + blur, x, y), box);
       });
-      return { style: Object.fromEntries(properties.map(key => [key, style[key]])), outlinePaints: paints(style.outlineColor), paintedShadows };
+      const outlineWidth = parseFloat(style.outlineWidth), outlineOffset = parseFloat(style.outlineOffset) || 0;
+      const outline = style.outlineStyle !== 'none' && outlineWidth > 0 && paints(style.outlineColor) && (!own || unclipped(grow(box, outlineOffset + outlineWidth), grow(box, outlineOffset)))
+        ? `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor}` : '';
+      // A border side paints only with a nonzero width and a visible style.
+      const border = (['Top', 'Right', 'Bottom', 'Left'] as const).map(side => {
+        const width = style.getPropertyValue(`border-${side.toLowerCase()}-width`), lineStyle = style.getPropertyValue(`border-${side.toLowerCase()}-style`), color = style.getPropertyValue(`border-${side.toLowerCase()}-color`);
+        return parseFloat(width) > 0 && !['none', 'hidden'].includes(lineStyle) && paints(color) ? `${width} ${lineStyle} ${color}` : '';
+      }).join('|');
+      // Text color and decoration paint only on text. Inline SVG icons often use currentColor.
+      const text = own
+        ? Boolean(el.textContent?.trim() || el.querySelector('svg') || (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && (el.value || el.placeholder) || el instanceof HTMLSelectElement)
+        : /"[^"]*[^\s"][^"]*"|counters?\(|attr\(/.test(style.content);
+      return { outline, shadows, border, background: paints(style.backgroundColor) ? style.backgroundColor : '', text: text ? `${style.color} ${style.textDecorationLine}` : '' };
     });
   });
   for (const [index, item] of plan.focus.entries()) {
@@ -142,9 +200,11 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
     await record('keyboard-operation', item.selector, reachable, 'not reached by Tab within the configured limit', 'the planned control to receive keyboard focus', 'Review the tab order, configured limit, and keyboard navigation.', { phase: 'tab-reachability', ...(reachable ? {} : { status: 'unresolved' }) });
     if (!reachable) { await inspect(`focus[${index}]: unreachable`); continue; }
     const after = await signature(locator);
-    const indicator = after.some(({ style, outlinePaints, paintedShadows }, index) => {
-      const prior = before[index].style;
-      return (outlinePaints && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0 && ['outlineStyle', 'outlineWidth', 'outlineColor'].some(key => style[key] !== prior[key])) || (paintedShadows.length > 0 && JSON.stringify(paintedShadows) !== JSON.stringify(before[index].paintedShadows)) || ['borderColor', 'borderWidth', 'backgroundColor', 'color', 'textDecorationLine'].some(key => style[key] !== prior[key]);
+    const indicator = after.some((state, index) => {
+      if (!state) return false;
+      const prior = before[index];
+      return (state.outline !== '' && state.outline !== prior?.outline) || (state.shadows.length > 0 && JSON.stringify(state.shadows) !== JSON.stringify(prior?.shadows ?? [])) ||
+        (['border', 'background', 'text'] as const).some(key => state[key] !== (prior?.[key] ?? (key === 'border' ? '|||' : '')));
     });
     await record('focus-visible', item.selector, indicator, 'no focus indicator detected in the computed styles', 'a visible keyboard focus indicator', 'Add a clear :focus-visible style. Review custom indicators that the checker cannot measure.', { ...(indicator ? {} : { status: 'unresolved' }), phase: 'keyboard-focus' });
     const exposure = await locator.evaluate(el => {
