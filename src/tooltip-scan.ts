@@ -1,9 +1,9 @@
 import type { Page } from 'playwright';
-import type { InteractionPlan, InteractionReport, PageReport, Policy, TooltipCoverage, Visibility } from './types.js';
+import type { InteractionPlan, InteractionReport, PageReport, PageCheckOptions, Policy, TooltipCoverage, Visibility } from './types.js';
 import { runInteractions } from './interactions.js';
 
 // Only declared tooltip relationships are safe to open without an interaction plan.
-export async function scanTooltips(page: Page, policy: Policy, checkPage: (page: Page, policy: Policy) => Promise<PageReport>, createVisibility: () => Visibility, explicit: Partial<InteractionPlan> = {}) {
+export async function scanTooltips(page: Page, policy: Policy, checkPage: (page: Page, policy: Policy) => Promise<PageReport>, createVisibility: () => Visibility, explicit: Partial<InteractionPlan> = {}, identityAttribute?: PageCheckOptions['identityAttribute']) {
   const visibility = await page.evaluateHandle<Visibility>(`(${createVisibility.toString()})()`);
   const discovery = await page.evaluate(({ visibility, excluded }) => {
     const tooltips: TooltipCoverage['checked'] = [];
@@ -40,9 +40,13 @@ export async function scanTooltips(page: Page, policy: Policy, checkPage: (page:
   const report: InteractionReport = { findings: [], suppressed: [], checks: [], states: [] };
   for (const [index, item] of discovery.tooltips.entries()) {
     try {
-      const result = await runInteractions(page, { tooltips: [item], ...(explicit.timeout ? { timeout: explicit.timeout } : {}), ...(explicit.maxTabStops ? { maxTabStops: explicit.maxTabStops } : {}) }, policy, checkPage, createVisibility);
+      const result = await runInteractions(page, { tooltips: [item], ...(explicit.timeout ? { timeout: explicit.timeout } : {}), ...(explicit.maxTabStops ? { maxTabStops: explicit.maxTabStops } : {}) }, policy, checkPage, createVisibility, identityAttribute);
       const name = (state: string) => state.replace('tooltips[0]', `automatic tooltips[${index}]`);
-      report.findings.push(...result.findings.map(finding => ({ ...finding, ...(finding.state ? { state: name(finding.state) } : {}), ...(finding.phase === 'tooltip-baseline' ? { status: 'unresolved' as const } : {}) })));
+      report.findings.push(...result.findings.map(finding => ({
+        ...finding, ...(finding.state ? { state: name(finding.state) } : {}),
+        ...(finding.interaction ? { interaction: name(finding.interaction) } : {}),
+        ...(finding.phase === 'tooltip-baseline' ? { status: 'unresolved' as const } : {}),
+      })));
       report.suppressed.push(...result.suppressed.map(finding => ({ ...finding, ...(finding.state ? { state: name(finding.state) } : {}) })));
       report.checks.push(...result.checks.map(check => ({ ...check, ...(check.phase === 'tooltip-baseline' ? { status: 'unresolved' as const } : {}) })));
       report.states.push(...result.states.map(state => ({ ...state, name: name(state.name) })));

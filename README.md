@@ -45,6 +45,24 @@ npx lintapple http://localhost:3000 --json
 
 For a page that loads asynchronously, add `--ready '[data-app-ready]'` with a selector that is visible when the page is ready.
 
+### Adopt URL checks in CI
+
+If a page already has findings, save a baseline report from the main branch. Use `--identity-attribute` on both scans so the comparison can find the same element after its position changes.
+
+```sh
+npx lintapple "$BASE_URL" --config ui-policy.json --interactions states.json --identity-attribute data-testid --json > base.json || [ "$?" -eq 1 ] || exit 2
+npx lintapple "$HEAD_URL" --config ui-policy.json --interactions states.json --identity-attribute data-testid --json > head.json || [ "$?" -eq 1 ] || exit 2
+npx lintapple compare --baseline base.json --current head.json
+```
+
+Use the same Lintapple version, policy, ready selector, and interaction plan for both scans. The reports include fingerprints of the effective policy and scan options. The comparison checks the actual viewports, themes, state names, scopes, and checked and omitted frames. App URLs can use different HTTP or HTTPS origins. Their paths, queries, and fragments must agree. External frame URLs must also agree.
+
+The comparison counts each occurrence. It accepts a known finding only when the stable keys, rule, state, context, and measurements agree. Unresolved findings and findings without a stable target or related-element key always require review. A fixed keyed occurrence is one from the baseline with no matching occurrence or changed measurement in the current report.
+
+The compare command exits with `0` if there are no actionable findings, `1` if findings are new, changed, or need review, and `2` if a report is incomplete or the reports cannot be compared. A scan still exits with `1` when it writes a report with findings. Stop on scan exit `2`.
+
+Run `npm run build` and then `node examples/ci/compare.mjs` to see a known finding, an open-preview regression, and a fix. The example runs local servers and uses the built CLI.
+
 ## Check source code
 
 `lintapple <url>` checks the rendered page. `lintapple source` reads source files and runs the project's enabled `shadcn/*` rules through ESLint. It does not start a browser.
@@ -170,6 +188,8 @@ await expectUI(page, testInfo, undefined, {
 
 Checks still use the complete document for clipping, spacing, and accessibility context.
 A finding is included when its target or related element is within a scope root. Document-level findings are outside a component scope. The attachment includes the selected roots. Coverage totals and the page size limit still apply to the complete document.
+
+Set `"scope": ["#preview-dialog"]` on a named interaction state to apply the same filter after its ready condition. Lintapple checks the CSS syntax before the action. Each root must be visible and unique after the action. The initial check still covers the complete document.
 
 Use the same options as the third argument to `checkPage(page, policy, options)`.
 In this mode, findings include an `elementKey` when the element has a unique ID or a unique value for the configured data attribute. The data attribute takes priority. Keys in open shadow roots also require a unique key for each host. Use keys to compare findings across states. Findings without a key use the positional selector, which can change when siblings move.
