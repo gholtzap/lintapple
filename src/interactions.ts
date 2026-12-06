@@ -193,7 +193,9 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
       } finally {
         // This measurement is synchronous, so no user action runs during the overrides.
         for (const { node, style } of overrides) {
-          if (style === null) node.removeAttribute('style'); else node.setAttribute('style', style);
+          if (style !== null) node.setAttribute('style', style);
+          // Flush pending CSSOM changes before removing a new style attribute.
+          else if (node.hasAttribute('style')) node.removeAttribute('style');
         }
       }
     });
