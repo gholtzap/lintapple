@@ -12,6 +12,7 @@
   "minControlGap": 8,
   "controlGapRules": [],
   "minControlInset": 8,
+  "minControlContentGap": 4,
   "controlContainers": ["[data-ui-container]"],
   "contentInsetRules": [],
   "iconSizeRules": [],
