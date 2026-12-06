@@ -59,3 +59,34 @@ test('page checks group shadow DOM geometry by the flat tree', async () => {
     await writeFile('test-results/regression-shadow-geometry.json', JSON.stringify(records, null, 2));
   }
 });
+
+test('component stacks check rendered elements assigned to shadow slots', async () => {
+  const browser = await chromium.launch({ channel: process.env.LINTAPPLE_BROWSER_CHANNEL || undefined });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 600 } });
+    await page.setContent(html('.tile{width:72px;height:40px}.contents{display:contents}', `
+      <item-stack id="assigned"><div slot="item" class="contents"><div id="files" class="tile">Files</div><div id="notes" class="tile">Notes</div></div></item-stack>
+      <item-stack id="spaced"><div slot="item" class="tile">Files</div><div slot="item" class="tile">Notes</div></item-stack>
+      <item-stack id="fallback"></item-stack>
+      <item-stack id="text">Recent items</item-stack>
+      <item-stack id="host" data-ui-stack><div slot="item" class="tile">Unassigned</div></item-stack>
+    `));
+    await page.evaluate(() => {
+      for (const host of document.querySelectorAll('item-stack')) {
+        const shadow = host.attachShadow({ mode: 'open' });
+        const tiles = '<div id="recent" class="tile">Recent</div><div id="help" class="tile">Help</div>';
+        const contents = host.id === 'host' ? tiles : `<section data-ui-stack><slot${host.id === 'text' ? '' : ' name="item"'}>${tiles}</slot></section>`;
+        shadow.innerHTML = `<style>:host{display:block}.tile{width:72px;height:40px}
+          section,:host([data-ui-stack]){display:flex;gap:${host.id === 'spaced' ? 12 : 2}px}</style>${contents}`;
+      }
+    });
+    const report = await checkPage(page, {}, { identityAttribute: 'data-ui-key' });
+    const gaps = report.findings.filter(item => item.rule === 'layout-gap')
+      .map(item => [item.elementKey, item.relatedElementKey, item.actual]);
+    assert.deepEqual(gaps, [
+      ['[id=files]', '[id=notes]', '2px'],
+      ['[id=fallback] >> [id=recent]', '[id=fallback] >> [id=help]', '2px'],
+      ['[id=host] >> [id=recent]', '[id=host] >> [id=help]', '2px'],
+    ]);
+  } finally { await browser.close(); }
+});
