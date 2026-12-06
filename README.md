@@ -152,6 +152,7 @@ await expectUI(page, testInfo);
 Checks apply to the current document. Child frames are not checked automatically.
 Each page and state report includes `frameCoverage` with the checked document and omitted child frames, including nested frames. Frame paths such as `main/0/1` identify frames by their child order at the time of the check.
 To check a frame, call `checkPage(frame)` separately. This includes cross-origin frames that Playwright can access.
+SVG text contrast in a child frame requires a capture area that fits in every containing viewport. Clipped or transformed frames and fractional frame offsets can produce unresolved contrast findings. The check does not scroll the page or its frames.
 A check with no findings does not prove that omitted frames pass.
 
 Findings fail the test and attach a JSON report. If a passing page has omitted frames, the helper attaches a coverage report. The helper reads your `ui-policy.json`.
