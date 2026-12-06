@@ -14,11 +14,16 @@ test('CI shards balance recorded durations, cover every file once, and retain fa
     await mkdir(join(root, 'dist/test'), { recursive: true });
     await mkdir(join(root, 'dist/scripts'), { recursive: true });
     await mkdir(join(root, 'scripts'), { recursive: true });
+    await mkdir(join(root, 'test'));
     await writeFile(join(root, 'package.json'), '{"type":"module"}');
     const runner = join(root, 'dist/scripts/ci-tests.js');
     await cp(new URL('../scripts/ci-tests.js', import.meta.url), runner);
     await writeFile(join(root, 'scripts/test-timings.json'), JSON.stringify({ durationsMs: { 'a.test.js': 100, 'b.test.js': 60, 'c.test.js': 40, 'd.test.js': 20 } }));
-    for (const name of ['a', 'b', 'c', 'd']) await writeFile(join(root, `dist/test/${name}.test.js`), `import {appendFileSync} from 'node:fs'; appendFileSync('visited', '${name}\\n');`);
+    for (const name of ['a', 'b', 'c', 'd']) {
+      await writeFile(join(root, `test/${name}.test.ts`), 'export {};');
+      await writeFile(join(root, `dist/test/${name}.test.js`), `import {appendFileSync} from 'node:fs'; appendFileSync('visited', '${name}\\n');`);
+    }
+    await writeFile(join(root, 'dist/test/removed.test.js'), `throw new Error('Stale output ran');`);
     const selected: string[][] = [];
     for (let shard = 1; shard <= 3; shard++) {
       execFileSync(process.execPath, [runner, `--shard=${shard}/3`], { cwd: root, env });
@@ -30,5 +35,9 @@ test('CI shards balance recorded durations, cover every file once, and retain fa
     for (const argument of ['--shard=0/3', '--shard=4/3', '--shard=1/0', '--shard=wat']) assert.notEqual(spawnSync(process.execPath, [runner, argument], { cwd: root, env }).status, 0);
     await writeFile(join(root, 'dist/test/a.test.js'), 'process.exitCode = 7;');
     assert.notEqual(spawnSync(process.execPath, [runner, '--shard=1/3'], { cwd: root, env }).status, 0);
+    await rm(join(root, 'dist/test/a.test.js'));
+    const missing = spawnSync(process.execPath, [runner, '--shard=1/3'], { cwd: root, env, encoding: 'utf8' });
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stderr, /Missing compiled tests.*a\.test\.js/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
