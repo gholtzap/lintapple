@@ -86,6 +86,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       break;
     }
   }
+  // DOM elements that paint an icon box. CSS images and generated content are not included.
+  const domIcons = 'svg, img, canvas';
   const styles = new Map(elements.map(el => [el, getComputedStyle(el)]));
   let semanticControls: Element[];
   let dropdownControls: Element[];
@@ -483,6 +485,36 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         add('control-inset', el, `${edge} inset ${Number(distance.toFixed(2))}px`, `at least ${policy.minControlInset}px from the container's inner ${edge} edge`, 'Add container padding or correct the button position. Check absolute offsets, transforms, and negative margins.', container);
     }
   }
+  // Measure from the icon box to the painted label glyphs on the same line.
+  // Leading and trailing spaces are not glyphs, so a real space character counts as part of the gap.
+  const glyphRects = (node: Node) => {
+    const text = node.textContent ?? '';
+    const start = text.search(/\S/);
+    if (start < 0) return [];
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, text.trimEnd().length);
+    return [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+  };
+  for (const el of controls) {
+    const content = [el, ...descendants(el)];
+    const insideIcon = (node: Element) => { const icon = closest(node, domIcons); return !!icon && composedContains(el, icon); };
+    const icons = content.filter(node => node !== el && node.matches(domIcons) && !(parent(node) && insideIcon(parent(node)!)) && visible(node) && !visuallyHidden(node));
+    if (!icons.length) continue;
+    const labels = content.filter(node => !insideIcon(node) && !visuallyHidden(node) && hasRenderedText(node, { includeWhitespace: false }))
+      .flatMap(node => renderedChildNodes(node).filter(child => child.nodeType === Node.TEXT_NODE).flatMap(glyphRects));
+    for (const icon of icons) {
+      const box = icon.getBoundingClientRect();
+      let gap = Infinity;
+      for (const text of labels) {
+        const overlap = Math.min(box.bottom, text.bottom) - Math.max(box.top, text.top);
+        if (overlap <= Math.min(box.height, text.height) / 2) continue;
+        gap = Math.min(gap, Math.max(text.left - box.right, box.left - text.right));
+      }
+      if (gap + 0.1 < policy.minControlContentGap)
+        add('control-content-gap', el, `${Number(gap.toFixed(2))}px`, `a gap of at least ${policy.minControlContentGap}px between the icon and the label`, 'Add a gap between the icon and the label. Check flex gap overrides, negative margins, and transforms.', icon);
+    }
+  }
   const checkContentInsets = (container: Element, content: Element, rects: Bounds[], insets: Partial<Record<'left' | 'top' | 'right' | 'bottom', number>>) => {
     const { bounds, tolerance } = insetBounds(container);
     for (const edge of ['left', 'top', 'right', 'bottom'] as const) {
@@ -623,7 +655,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         while (owner && owner !== container && !contentControls.has(owner)) owner = owner.parentElement;
         if (el !== container && owner !== container) continue;
         if (el.closest('svg') && !el.matches('svg')) continue;
-        const rects = el.matches('svg, img, canvas') ? [el.getBoundingClientRect()] : textRects(el);
+        const rects = el.matches(domIcons) ? [el.getBoundingClientRect()] : textRects(el);
         const style = getComputedStyle(el);
         // Text ranges include the hidden tail of an ellipsized label.
         let clipped = contextFor(el).clips.some(clip => rects.some(rect => outside(clip.bounds, rect, clip.x, clip.y).length > 0));

@@ -15,6 +15,7 @@ export interface Policy {
   minControlGap: number;
   controlGapRules: { selector: string; minGap: number }[];
   minControlInset: number;
+  minControlContentGap: number;
   controlContainers: string[];
   contentInsetRules: { selector: string; contentSelector: string; insets: Partial<Record<'left' | 'top' | 'right' | 'bottom', number>> }[];
   iconSizeRules: { selector: string; sizes: number[] }[];

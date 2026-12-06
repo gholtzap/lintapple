@@ -250,6 +250,16 @@ Native select arrows and labels, native input content, CSS images, generated con
 
 Use a DOM icon to make arrow spacing measurable. A matching `contentInsetRules` entry replaces the automatic check for that control and can set component-specific edges and minimums. Existing `content-inset` exceptions also apply to automatic findings.
 
+## Icon and label gaps
+
+Buttons are checked by default for the space between a DOM icon (`svg`, `img`, or `canvas`) and the visible label text on the same line. The default minimum is 4 px. Set `minControlContentGap` in `ui-policy.json` to change it. The value must be a finite, nonnegative number of CSS pixels.
+
+The check measures from the rendered icon box to the painted label glyphs, with a 0.1 px tolerance. A space character between the icon and the label counts as part of the gap. Leading icons, trailing icons, right-to-left layouts, negative margins, transforms, and open shadow roots affect the measurement. An icon that overlaps the label gives a negative gap.
+
+Icon-only buttons, hidden icons, and visually hidden labels are not checked. An icon above or below its label is not checked. CSS images and generated content are not measured.
+
+A `control-content-gap` finding names the button, the icon as the related element, the measured gap, and the minimum.
+
 ## Custom content insets
 
 Use `contentInsetRules` in `ui-policy.json` to check the space between a component's inner edges and selected content. The default list is empty. Controls still receive the automatic check described above.
