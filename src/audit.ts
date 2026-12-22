@@ -1078,6 +1078,42 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   for (const font of document.fonts) {
     if (font.status === 'error') add('font-loading', root, `failed font ${font.family}`, 'all requested font files to load', 'Fix the font URL or font file.');
   }
+  // An image without a source, or a lazy image that has not started, is not a failed image.
+  const failedImages = await Promise.all(elements.filter((el): el is HTMLImageElement => el instanceof HTMLImageElement && el.complete && !el.naturalWidth && !!el.currentSrc && !visuallyHidden(el))
+    .map(async el => { try { await el.decode(); return null; } catch { return el; } }));
+  for (const el of failedImages) {
+    // The app can replace a failed source while the browser decodes it.
+    if (!el?.isConnected || !el.complete || el.naturalWidth) continue;
+    const source = el.currentSrc.length > 200 ? `${el.currentSrc.slice(0, 200)}…` : el.currentSrc;
+    add('image-loading', el, `failed image ${source}`, 'visible images to load', 'Fix the image URL or image file, or show a fallback when the image is not available.');
+  }
+  // SVG files keep their proportions in any box. An unknown format is not checked.
+  const raster = (source: string) => {
+    const type = (performance.getEntriesByName(source)[0] as (PerformanceEntry & { contentType?: string }) | undefined)?.contentType || /^data:([^;,]+)/.exec(source)?.[1];
+    return type ? type.startsWith('image/') && !type.includes('svg') : !/svg/i.test(source) && /\b(?:avif|gif|jpe?g|png|webp)\b/i.test(source);
+  };
+  // A positioned image, or a positioned wrapper that holds only the image, usually paints a background.
+  const backdrop = (el: Element) => {
+    for (let node: Element | null = el; node; node = parent(node)) {
+      if (['absolute', 'fixed'].includes(styleOf(node).position)) return true;
+      const wrapper = parent(node);
+      if (!wrapper || renderedChildNodes(wrapper).some(child => child !== node && (child instanceof Element ? visible(child) : child.nodeType === Node.TEXT_NODE && !!child.textContent?.trim()))) return false;
+    }
+    return false;
+  };
+  for (const el of elements) {
+    if (!(el instanceof HTMLImageElement) || !el.complete || el.naturalWidth < 8 || el.naturalHeight < 8) continue;
+    const style = styleOf(el);
+    // Empty alternate text and aria-hidden mark decoration, such as a gradient that can stretch.
+    if (style.objectFit !== 'fill' || el.getAttribute('alt') === '' ||
+        closest(el, '[aria-hidden="true"]') || el.matches('[role="presentation"], [role="none"]') || visuallyHidden(el) || !raster(el.currentSrc) || backdrop(el)) continue;
+    const width = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const height = el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    if (width < 16 || height < 16) continue;
+    const stretch = width / height / (el.naturalWidth / el.naturalHeight);
+    if (Math.max(stretch, 1 / stretch) > 1.1)
+      add('image-distortion', el, `${Math.round(width)}x${Math.round(height)}px box for a ${el.naturalWidth}x${el.naturalHeight} image`, 'image proportions within 10% of the source', 'Set one dimension to auto, or use object-fit: cover or contain.');
+  }
   // A single character can be meaningful text, such as a counter or initial.
   contrast.configure({ checks: [{ id: 'color-contrast', options: {
     ignoreUnicode: true, ignoreLength: true, ignorePseudo: false,
@@ -1089,7 +1125,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     runOnly: ['color-contrast'], iframes: false, elementRef: true,
     resultTypes: ['violations', 'incomplete'],
   });
-  const inScope = new Set(elements);
+  // The page can remove elements while the engine runs. The remaining checks use the elements that are still present.
+  const present = elements.filter(el => el.isConnected);
+  const inScope = new Set(present);
   // WCAG large text uses the rendered size. axe uses the computed size before CSS zoom.
   const requiredContrast = (el: Element, style: CSSStyleDeclaration) => {
     const size = parseFloat(style.fontSize) * ((el as Element & { currentCSSZoom?: number }).currentCSSZoom ?? 1);
@@ -1124,7 +1162,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // Filters such as blur(0) only create a containing block and keep every pixel.
   const identityFilter = (filter: string) => filter === 'none' || (filter.match(/[a-z-]+\([^()]*\)|\S+/g) ?? []).every(part =>
     /^(?:blur\(0(?:px)?\)|hue-rotate\(0(?:deg)?\)|(?:grayscale|invert|sepia)\(0%?\)|(?:brightness|contrast|opacity|saturate)\((?:1|100%)\))$/.test(part));
-  for (const el of elements) {
+  for (const el of present) {
     if (axeReported.has(el) || el instanceof SVGElement || visuallyHidden(el) || el.closest(':disabled, [aria-disabled="true"]')) continue;
     const rects = textRects(el);
     const bounds = el.getBoundingClientRect();
@@ -1160,7 +1198,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   contrast.setup(document);
   try {
     // axe passed this text against 3:1 at its size before CSS zoom.
-    for (const el of elements) {
+    for (const el of present) {
       if (axeReported.has(el) || el instanceof SVGElement || visuallyHidden(el) || el.closest(':disabled, [aria-disabled="true"]')) continue;
       const style = styleOf(el), bounds = el.getBoundingClientRect();
       if (!textRects(el).length || !bounds.width || !bounds.height) continue;
@@ -1177,7 +1215,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         if (ratio < 4.5) reportContrast(el, 'failed', { ...data, contrastRatio: Math.floor(ratio * 100) / 100, fgColor: blended.toHexString(), bgColor: background.toHexString() });
       } catch (error) { reportContrast(el, 'unresolved', data, `zoomed text calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
-    for (const el of elements.filter(el => textRects(el).length && (!el.getBoundingClientRect().width || !el.getBoundingClientRect().height) && !el.closest(':disabled, [aria-disabled="true"]'))) {
+    for (const el of present.filter(el => textRects(el).length && (!el.getBoundingClientRect().width || !el.getBoundingClientRect().height) && !el.closest(':disabled, [aria-disabled="true"]'))) {
       const style = styles.get(el)!;
       const required = requiredContrast(el, style);
       const data = { expectedContrastRatio: `${required}:1` };
@@ -1199,7 +1237,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         }
       }
       // The ancestor background is valid only when no other painted box overlaps the text.
-      if (elements.some(node => node !== el && !node.contains(el) && rects.some(rect => {
+      if (present.some(node => node !== el && !node.contains(el) && rects.some(rect => {
         const bounds = node.getBoundingClientRect();
         return bounds.width > 0 && bounds.height > 0 && bounds.left < rect.right && bounds.right > rect.left && bounds.top < rect.bottom && bounds.bottom > rect.top;
       }))) unsupported = true;
@@ -1219,7 +1257,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       } catch (error) { reportContrast(el, 'unresolved', data, `boxless text calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
     // axe does not check text that pseudo-elements paint.
-    for (const el of elements.filter(el => !visuallyHidden(el) && !(el instanceof SVGElement) && !el.closest(':disabled, [aria-disabled="true"]'))) {
+    for (const el of present.filter(el => !visuallyHidden(el) && !(el instanceof SVGElement) && !el.closest(':disabled, [aria-disabled="true"]'))) {
       const style = styleOf(el);
       const ownColor = style.webkitTextFillColor || style.color;
       const pseudos = [
@@ -1288,7 +1326,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       try { return new contrast.commons.color.Color().parseString(style.backgroundColor).alpha === 1; }
       catch { return false; }
     };
-    for (const el of elements.filter(el => el.matches('input:placeholder-shown, textarea:placeholder-shown') && !el.matches(':disabled') && !el.closest('[aria-disabled="true"]'))) {
+    for (const el of present.filter(el => el.matches('input:placeholder-shown, textarea:placeholder-shown') && !el.matches(':disabled') && !el.closest('[aria-disabled="true"]'))) {
       const style = placeholderStyle(el);
       if (!style) continue;
       const required = requiredContrast(el, style);
@@ -1319,6 +1357,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       } catch (error) { reportContrast(el, 'unresolved', data, `placeholder calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
   } finally { contrast.teardown(); }
-  const accessibilityCoverage = await accessibility({ elements, controls: semanticControls, visible, hasVisibleContent, parent, descendants, generatedTextStyles, add, engine: contrast });
+  const accessibilityCoverage = await accessibility({ elements: present, controls: semanticControls, visible, hasVisibleContent, parent, descendants, generatedTextStyles, add, engine: contrast });
   return { findings, suppressed, accessibilityCoverage, elements: elements.length, controls: semanticControls.length, insetControls, controlContentCoverage, numericElements, alignmentGroups, radiusContracts: elements.filter(el => el.matches('[data-ui-radius]')).length };
 }

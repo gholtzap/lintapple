@@ -53,6 +53,8 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
       const clip = paintArea(el);
       if (!clip) continue;
       const container = block(el);
+      // A block without width waits for its layout. A carousel can stack all its slides before its script runs.
+      if (container.getBoundingClientRect().width < 1) continue;
       for (const node of nodes) {
         const range = document.createRange(); range.selectNodeContents(node);
         for (const { left, top, right, bottom } of range.getClientRects()) {
@@ -77,8 +79,10 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
       if (a.node === b.node || !area(intersect(a.line, b.line)) || seen.get(a.node)?.has(b.node) || a.block === b.block) continue;
       // An exact copy in the same place reads as one text.
       if (a.node.data.trim() === b.node.data.trim() && Math.abs(a.line.left - b.line.left) < 1 && Math.abs(a.line.top - b.line.top) < 1) continue;
-      const shared = intersect(intersect(glyphs(a), glyphs(b)), page);
-      if (!area(shared)) continue;
+      const inkA = glyphs(a), inkB = glyphs(b), shared = intersect(intersect(inkA, inkB), page);
+      // Descenders can reach the accents of the next line. A collision puts one text at least half into the other. Each box has a 1px margin.
+      const height = (box: Box) => box.bottom - box.top - 2;
+      if (!area(shared) || height(shared) < Math.min(height(inkA), height(inkB)) / 2) continue;
       const first = a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_PRECEDING ? b : a;
       seen.set(a.node, (seen.get(a.node) ?? new Set()).add(b.node)); seen.set(b.node, (seen.get(b.node) ?? new Set()).add(a.node));
       const x = Math.max(0, Math.floor(shared.left + scrollX) - 2), y = Math.max(0, Math.floor(shared.top + scrollY) - 2);

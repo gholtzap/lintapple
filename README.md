@@ -233,7 +233,7 @@ The result stays `unresolved` when the pixels cannot give a clear answer: text b
 
 ## Text painted on other text
 
-`text-overlap` reports two texts that paint in the same place, such as a label that runs into the value beside it. The check compares page captures with each text hidden, so it reports only text that is visible at the point where the two meet. It gives one finding for each pair of text blocks.
+`text-overlap` reports two texts that paint in the same place, such as a label that runs into the value beside it. The check compares page captures with each text hidden, so it reports only text that is visible at the point where the two meet. It gives one finding for each pair of text blocks. One text must reach at least halfway into the other. Descenders that only touch the next line are not reported.
 
 The check does not report tight lines within one text block, text behind an opaque background, or an exact copy of the text in the same place. It does not measure rotated text, SVG text, text below 20% opacity, text that moves, or text in child frames. On slow pages, it stops after about three seconds.
 
@@ -327,6 +327,12 @@ The first rule whose `selector` matches a visible element applies. Each size is 
 The check measures element boxes, including borders and transforms. It works with selected SVG, image, and HTML elements. It does not measure the artwork inside an SVG view box or a pseudo-element. Hidden elements and selectors with no visible matches are skipped. Do not select rectangular icons unless they must use a square box.
 
 An `icon-size` finding includes the measured width and height and the configured sizes. Icon sizes do not change the minimum control hit area. An 18 px icon can sit inside a larger button.
+
+## Broken images
+
+A visible `img` whose file does not load gives an `image-loading` finding with the image URL. The browser shows a broken-image icon or the alternate text in its place. Lazy images that have not started to load, images without a source, hidden images, and CSS images are not checked.
+
+An `image-distortion` finding means that an `img` box stretches or squashes a photo or other raster image by more than 10%. This often occurs when CSS sets both dimensions without `object-fit`. SVG files, images that are absolutely positioned as a background, images with `alt=""`, images inside `aria-hidden="true"`, and images with an unknown format are not checked.
 
 ## Clipped text
 
