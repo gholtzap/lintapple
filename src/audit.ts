@@ -507,6 +507,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   }
   const outside = (bounds: Bounds, rect: Bounds, x: boolean, y: boolean) => Object.entries(edgeInsets(bounds, rect)).filter(([edge, distance]) => distance < -1 && ((edge === 'left' || edge === 'right') ? x : y));
   const styleOf = (el: Element) => styles.get(el) ?? getComputedStyle(el);
+  // The alpha is the fourth comma-separated value or the value after the slash.
+  const clearColor = (color: string) => {
+    const args = /\(([^()]*)\)$/.exec(color.trim())?.[1];
+    const alpha = args?.includes('/') ? args.split('/')[1].trim() : args?.split(',')[3]?.trim();
+    return color === 'transparent' || alpha !== undefined && (alpha === 'none' || parseFloat(alpha) <= 0);
+  };
   // The viewport uses the overflow of html, or of body when html overflow is visible.
   // That element is the viewport and does not clip or scroll as a box.
   const viewportOverflowElement = (() => {
@@ -763,6 +769,32 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     } else if (customContent) controlContentCoverage.checked++;
     else reasons.add('The content-inset rule has no matching content.');
     for (const reason of reasons) controlContentCoverage.unmeasured.push({ selector: selector(container), reason });
+  }
+  // A label can wrap or grow past a control with a fixed height. Report text that crosses the painted top or bottom edge.
+  for (const control of contentControls) {
+    if (control.matches('input, select')) continue;
+    const box = control.getBoundingClientRect(), style = styleOf(control);
+    const paintsBox = style.backgroundImage !== 'none' || style.boxShadow !== 'none' || !clearColor(style.backgroundColor) ||
+      parseFloat(style.borderTopWidth) > 0 && !clearColor(style.borderTopColor) || parseFloat(style.borderBottomWidth) > 0 && !clearColor(style.borderBottomColor);
+    if (!box.width || !box.height || !paintsBox) continue;
+    const spill = { top: 0, bottom: 0 };
+    for (const node of [control, ...descendants(control)]) {
+      if (visuallyHidden(node) || !hasRenderedText(node, { includeWhitespace: false })) continue;
+      // Badges, popups, and nested controls are placed on purpose. Clipped text belongs to the clipping check.
+      let label = true;
+      for (let owner = node; label && owner !== control; owner = parent(owner)!)
+        label = !contentControls.has(owner) && !['absolute', 'fixed'].includes(styleOf(owner).position) && !owner.matches('[role="tooltip"], [role="listbox"], [role="menu"], [role="dialog"]');
+      if (!label || contextFor(node).clips.some(clip => clip.y && composedContains(control, clip.element))) continue;
+      for (const rect of renderedTextRects(node)) {
+        // Text boxes include empty space above capitals and below the baseline. A quarter of the height always contains glyphs.
+        const space = rect.height / 4;
+        if (box.top - rect.top > space) spill.top = Math.max(spill.top, box.top - rect.top);
+        if (rect.bottom - box.bottom > space) spill.bottom = Math.max(spill.bottom, rect.bottom - box.bottom);
+      }
+    }
+    const edges = Object.entries(spill).filter(([, amount]) => amount > 1);
+    if (edges.length)
+      add('content-overflow', control, edges.map(([edge, amount]) => `${edge} text overflow ${Number(amount.toFixed(2))}px`).join(', '), 'label text inside the painted control', 'Use a minimum height instead of a fixed height, or give the label enough width to stay on one line.');
   }
   const shapeBounds = (el: Element): Bounds | null => {
     const value = styleOf(el).clipPath;
@@ -1033,10 +1065,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   }
   const root = document.documentElement;
   const background = getComputedStyle(root).backgroundColor;
-  // The alpha is the fourth comma-separated value or the value after the slash.
-  const args = /\(([^()]*)\)$/.exec(background.trim())?.[1];
-  const alpha = args?.includes('/') ? args.split('/')[1].trim() : args?.split(',')[3]?.trim();
-  if (background === 'transparent' || alpha !== undefined && (alpha === 'none' || parseFloat(alpha) <= 0))
+  if (clearColor(background))
     add('root-background', root, background, 'an explicit root background color', 'Set the page background on html. Use the active theme color.');
   const overflow = Math.max(root.scrollWidth, document.body?.scrollWidth ?? 0) - root.clientWidth;
   if (overflow > 1) add('horizontal-overflow', root, `${overflow}px of overflow`, 'no page-level horizontal overflow', 'Fix the element that is wider than the page. Use a local scroll region for wide content.');
