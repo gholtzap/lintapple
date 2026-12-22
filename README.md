@@ -196,7 +196,11 @@ Add these attributes for checks that need layout information:
 | `data-ui-radius` | An outer surface with equal corner radii and insets. |
 | `data-ui-radius-inner` | Its direct inner surface. Its radius must equal the outer radius minus the inset. |
 
-Stack and alignment checks do not use visually hidden elements, such as a screen reader label with a 1px clipped box.
+Stack and alignment checks do not use visually hidden elements. These are elements with an empty clip, such as `clip: rect(0, 0, 0, 0)` or `clip-path: inset(100%)`. The clipping check also skips text that a negative `text-indent` of 900px or more moves out of an icon button.
+
+The visual checks also skip positioned content that is at least 900px before the start of the page, such as `left: -9999px`. This is a common way to hide text for screen readers, and a user cannot scroll to it. A closed drawer just outside the viewport still fails, because the check cannot tell it from a layout error.
+
+A skip link can wait outside the viewport until it has focus. The `viewport-bounds` check skips a positioned link to a page fragment, such as `href="#main"`, while the link is fully outside. Check the link again after it receives focus.
 
 A table cell that contains only a number must show its digits at the right content edge. A number is one amount, percentage, or time, such as `1,200`, `($1,200)`, `¥1,200`, `12.5%`, or `10:30`. Dates, version numbers, IP addresses, and phone numbers are not numbers in this check. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
 

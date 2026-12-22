@@ -1009,6 +1009,17 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     return result;
   };
+  // A skip link waits outside the viewport until it has focus. After focus, it must fit like other content.
+  const waitingSkipLink = (el: Element) => {
+    const link = closest(el, 'a[href^="#"]');
+    if (!link || link.matches(':focus-within') || (link.getAttribute('href')?.length ?? 0) < 2) return false;
+    let positioned = false;
+    for (let node: Element | null = link; node && !positioned; node = parent(node)) positioned = ['absolute', 'fixed'].includes(styleOf(node).position);
+    const bounds = link.getBoundingClientRect();
+    return positioned && (bounds.right <= viewport.left || bounds.left >= viewport.right || bounds.bottom <= viewport.top);
+  };
+  // A box that is fully outside the viewport moves its content outside too. Report the box, not each child.
+  const outsideEdges = new Map<Element, string[]>();
   for (const el of elements.filter(el => el instanceof HTMLElement || el instanceof SVGSVGElement || el instanceof SVGTextContentElement)) {
     const context = contextFor(el);
     if (imageSelector && el instanceof HTMLImageElement && el.matches(imageSelector) && !visuallyHidden(el))
@@ -1026,7 +1037,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       for (const [edge, distance] of outside(viewport, painted, !scrollX, context.overlay && !scrollY))
         escaped.set(edge, Math.max(escaped.get(edge) ?? 0, -distance));
     }
-    if (escaped.size)
+    for (const ancestor of context.ancestors) if (ancestor !== el) for (const edge of outsideEdges.get(ancestor) ?? []) escaped.delete(edge);
+    if (escaped.size) {
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      const beyond: Record<string, boolean> = { left: right <= viewport.left, right: left >= viewport.right, top: bottom <= viewport.top, bottom: top >= viewport.bottom };
+      outsideEdges.set(el, [...escaped.keys()].filter(edge => beyond[edge]));
+    }
+    if (escaped.size && !visuallyHidden(el) && !waitingSkipLink(el))
       add('viewport-bounds', el, [...escaped].map(([edge, amount]) => `${edge} overflow ${Number(amount.toFixed(2))}px`).join(', '), 'content inside the horizontal viewport; fixed elements and open overlays also fit vertically', 'Use responsive widths and wrapping. Constrain the overlay size and use a local scroll region for long content.');
     const container = closest(el, '[data-ui-content]');
     if (container && rects.length) {
@@ -1050,12 +1067,17 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       return painted.left >= painted.right || painted.top >= painted.bottom;
     })) continue;
     const glyphs = context.clips.some(clip => clip.y && rects.some(rect => outside(clip.bounds, rect, false, true).length)) ? [...textGlyphRects(el), ...(generated ?? [])] : rects;
+    // A large negative indent hides the text of an icon button or an image link on purpose.
+    const shown = parseFloat(styleOf(el).textIndent) > -900 ? glyphs : glyphs.filter(rect => {
+      const painted = clippedRect(rect, context.clips, el, true);
+      return painted.left < painted.right;
+    });
     // Nested containers can cut the same text. Report it once, with the container that cuts the most.
     const cuts = new Map<string, number>();
     let tightest: { element: Element; amount: number } | undefined;
     for (const clip of context.clips) {
       if (!inReportScope(el) && !inReportScope(clip.element)) continue;
-      for (const rect of glyphs) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y'))) {
+      for (const rect of shown) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y'))) {
         cuts.set(edge, Math.max(cuts.get(edge) ?? 0, -distance));
         if (!tightest || -distance > tightest.amount) tightest = { element: clip.element, amount: -distance };
       }

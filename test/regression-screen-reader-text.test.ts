@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chromium } from 'playwright';
+import { checkPage } from '../src/index.js';
+import { auditCases, html } from './audit-cases.js';
+
+const text = (clip: string) => html(`.hidden{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;${clip}}`, '<p>Orders</p><span class="hidden">Orders for this month</span>');
+test('content-clipping skips screen reader text that leaves no visible area', () => auditCases('screen-reader-text', 'content-clipping', [
+  { name: 'one pixel clip rectangle', html: text('clip:rect(1px,1px,1px,1px)'), expected: [] },
+  { name: 'full inset', html: text('clip-path:inset(100%)'), expected: [] },
+  { name: 'one full side inset', html: text('clip-path:inset(0 0 99.9% 100%)'), expected: [] },
+  { name: 'full line height', html: text('height:auto;clip:rect(0,0,0,0)'), expected: [] },
+  { name: 'overflow clip', html: text('overflow:clip;clip:rect(0,0,0,0)'), expected: [] },
+  { name: 'clip without a position', html: text('position:static;display:block;clip:rect(0,0,0,0)'), expected: ['failed'] },
+  { name: 'clip rectangle with an area', html: text('clip:rect(0,1px,1px,0)'), expected: ['failed'] },
+  { name: 'inset with an area', html: text('clip-path:inset(40%)'), expected: ['failed'] },
+  { name: 'automatic clip edges', html: text('clip:rect(auto,auto,auto,auto)'), expected: ['failed'] },
+]));
+
+const icon = (css: string, label = 'Search') => html(`.icon{display:block;width:44px;height:44px;overflow:hidden;white-space:nowrap;${css}}`, `<button class="icon">${label}</button>`);
+test('content-clipping skips text that a large negative indent hides', () => auditCases('indented-text', 'content-clipping', [
+  { name: 'hidden button label', html: icon('text-indent:-9999px'), expected: [] },
+  { name: 'label in a child element', html: icon('text-indent:-9999px', '<span>Search</span>'), expected: [] },
+  { name: 'second line stays visible', html: icon('text-indent:-9999px;white-space:normal;width:60px', '<span>Search<br>throughout the catalog</span>'), expected: ['failed'] },
+  { name: 'small negative indent', html: icon('text-indent:-20px'), expected: ['failed'] },
+]));
+
+const link = (css: string, attributes = 'href="#main"') => html(`.skip{${css}}`, `<a class="skip" ${attributes}>Skip to content</a><main id="main">Orders</main>`);
+test('viewport-bounds skips a skip link that waits outside the viewport', () => auditCases('skip-link', 'viewport-bounds', [
+  { name: 'left of the page', html: link('position:absolute;left:-9999px'), expected: [] },
+  { name: 'above and left of the page', html: link('position:fixed;top:-60px;left:-60px'), expected: [] },
+  { name: 'inside a positioned list', html: html('.skips{position:absolute;left:-400px}', '<div class="skips"><a href="#main">Skip to content</a></div><main id="main">Orders</main>'), expected: ['failed'] },
+  { name: 'partly outside', html: link('position:absolute;left:-20px'), expected: ['failed'] },
+  { name: 'link to another page', html: link('position:absolute;left:-400px', 'href="/orders"'), expected: ['failed'] },
+  { name: 'empty fragment', html: link('position:absolute;left:-400px', 'href="#"'), expected: ['failed'] },
+]));
+
+const parked = (css: string, text = 'Your order was updated') => html(`.parked{${css}}`, `<p>Orders</p><div class="parked"><p>${text}</p><button>Open</button></div>`);
+test('viewport-bounds skips content that is parked far before the page', () => auditCases('parked-text', 'viewport-bounds', [
+  { name: 'left of the page', html: parked('position:absolute;left:-9999px'), expected: [] },
+  { name: 'above the page', html: parked('position:fixed;top:-9999px'), expected: [] },
+  { name: 'closed drawer beside the page', html: html('', '<div style="position:fixed;top:0;left:-300px;width:300px;height:80px"></div>'), expected: ['failed'] },
+  { name: 'wide box that reaches the page', html: html('', '<div style="position:absolute;left:-1000px;width:1100px;height:80px"></div>'), expected: ['failed'] },
+  { name: 'far below the page', html: html('', '<div style="position:fixed;top:9999px;width:80px;height:80px"></div>'), expected: ['failed'] },
+]));
+
+test('font-size skips parked text but checks it after it moves into view', () => auditCases('parked-font', 'font-size', [
+  { name: 'parked', html: html('.parked{position:absolute;left:-9999px;font-size:17px}', '<div class="parked">Your order was updated</div>'), expected: [] },
+  { name: 'in view', html: html('.parked{position:absolute;left:0;font-size:17px}', '<div class="parked">Your order was updated</div>'), expected: ['failed'] },
+]));
+
+test('viewport-bounds checks a skip link after it receives focus', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.setContent(link('position:absolute;left:-9999px').replace('</style>', '.skip:focus{left:-40px}</style>'));
+    const count = async () => (await checkPage(page)).findings.filter(f => f.rule === 'viewport-bounds').length;
+    assert.equal(await count(), 0);
+    await page.keyboard.press('Tab');
+    assert.equal(await count(), 1);
+  } finally { await browser.close(); }
+});
