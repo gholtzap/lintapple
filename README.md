@@ -265,6 +265,8 @@ While the pointer is over a trigger, an open custom tooltip and an active HTML `
 
 Buttons and custom dropdown controls are checked by default. Their visible text and DOM icons (`svg`, `img`, and `canvas`) need at least 8 px from the inner left and right borders. The check uses rendered text ranges and icon boxes, including transformed and absolute content. It does not require contract attributes. It does not apply to general containers.
 
+The check needs an edge that people can see: a background, border, or shadow on the control, on its content, or on a container with the same edge. A text button without these has no edge, so it needs no inset. If the button gets a background on hover, check the hover state with an interaction plan.
+
 Native select arrows and labels, native input content, CSS images, generated content, and clipped content cannot be fully measured by this check. `controlContentCoverage.unmeasured` lists these limits. CLI text reports show them, and `expectUI` saves a coverage attachment. An unmeasured item is not a spacing pass; it needs visual review. Coverage limits alone do not change the exit code.
 
 Use a DOM icon to make arrow spacing measurable. A matching `contentInsetRules` entry replaces the automatic check for that control and can set component-specific edges and minimums. Existing `content-inset` exceptions also apply to automatic findings.

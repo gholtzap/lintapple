@@ -719,6 +719,21 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     };
   };
   const controlContentCoverage: PageReport['controlContentCoverage'] = { checked: 0, unmeasured: [] };
+  type Side = 'Left' | 'Right' | 'Top' | 'Bottom';
+  const paintsEdge = (style: CSSStyleDeclaration, side: Side) => style.backgroundImage !== 'none' || style.boxShadow !== 'none' || !clearColor(style.backgroundColor) ||
+    parseFloat(style[`border${side}Width`]) > 0 && !clearColor(style[`border${side}Color`]);
+  // A text button without a background or border has no edge that its label can touch.
+  const visibleEdge = (control: Element, side: 'Left' | 'Right', minimum: number) => {
+    const paints = (el: Element) => paintsEdge(styleOf(el), side) || ['::before', '::after'].some(pseudo => {
+      const style = getComputedStyle(el, pseudo);
+      return style.content !== 'none' && style.content !== 'normal' && style.display !== 'none' && paintsEdge(style, side);
+    });
+    if ([control, ...descendants(control)].some(el => (el === control || el instanceof HTMLElement && visible(el)) && paints(el))) return true;
+    const edge = (el: Element) => el.getBoundingClientRect()[side === 'Left' ? 'left' : 'right'];
+    for (let el = parent(control); el && el !== document.body && el !== document.documentElement; el = parent(el))
+      if (Math.abs(edge(el) - edge(control)) < minimum && paints(el)) return true;
+    return false;
+  };
   const contentControls = new Set([...controls, ...dropdownControls.filter(el => !visuallyHidden(el))]);
   for (const container of elements) {
     const rule = policy.contentInsetRules.find(rule => container.matches(rule.selector));
@@ -736,6 +751,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     else if (container.matches('input')) reasons.add('Native input content has no separate DOM box.');
     else if (!rule) {
       let measured = false;
+      const insets = { ...(visibleEdge(container, 'Left', 8) ? { left: 8 } : {}), ...(visibleEdge(container, 'Right', 8) ? { right: 8 } : {}) };
       for (const el of [container, ...container.querySelectorAll('*')]) {
         if (!visible(el)) continue;
         // Nested controls and popup content do not belong to this control's label.
@@ -756,7 +772,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         }
         if (clipped) { reasons.add('Clipped control content needs visual review.'); continue; }
         if (rects.length) {
-          checkContentInsets(container, el, rects, { left: 8, right: 8 });
+          checkContentInsets(container, el, rects, insets);
           measured = true;
         }
         if (style.backgroundImage !== 'none' || ['::before', '::after'].some(pseudo => {
@@ -774,8 +790,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   for (const control of contentControls) {
     if (control.matches('input, select')) continue;
     const box = control.getBoundingClientRect(), style = styleOf(control);
-    const paintsBox = style.backgroundImage !== 'none' || style.boxShadow !== 'none' || !clearColor(style.backgroundColor) ||
-      parseFloat(style.borderTopWidth) > 0 && !clearColor(style.borderTopColor) || parseFloat(style.borderBottomWidth) > 0 && !clearColor(style.borderBottomColor);
+    const paintsBox = paintsEdge(style, 'Top') || paintsEdge(style, 'Bottom');
     if (!box.width || !box.height || !paintsBox) continue;
     const spill = { top: 0, bottom: 0 };
     for (const node of [control, ...descendants(control)]) {
