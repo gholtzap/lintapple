@@ -2,6 +2,7 @@ import type { Page, Locator } from 'playwright';
 import type { InteractionPlan, Policy, PageReport, InteractionReport, Finding, SuppressedFinding, InteractionCheck, StateReport, Status, RecordCheck, Wait, Visibility, Bound } from './types.js';
 import { finding } from './report.js';
 import { validateWidgets, runWidgets } from './widgets.js';
+import { waitForPageLayout } from './browser.js';
 
 const boundProperties: Bound[] = ['x', 'y', 'width', 'height'];
 
@@ -63,10 +64,10 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
   const findings: Finding[] = [], suppressed: SuppressedFinding[] = [], checks: InteractionCheck[] = [], states: StateReport[] = [];
   const selectors = plan.focus.map(x => x.selector).concat(plan.buttons.flatMap(x => [x.selector, x.outcome]), plan.tooltips.flatMap(x => x.tooltip === undefined ? [x.trigger] : [x.trigger, x.tooltip]), plan.dialogs.flatMap(x => [x.open, x.dialog, x.close, x.returnFocus].filter((value): value is string => !!value)));
   await page.evaluate(selectors => selectors.forEach(selector => document.querySelector(selector)), selectors);
-  const target = async (selector: string) => {
+  const target = async (selector: string, { allowShadow = false } = {}) => {
     const locator = page.locator(selector);
     if (await locator.count() !== 1) throw new Error(`Interaction selector must match one element: ${selector}`);
-    if (!await locator.evaluate(el => el.getRootNode() === document)) throw new Error(`Interaction selector must name an element in the main document: ${selector}`);
+    if (!allowShadow && !await locator.evaluate(el => el.getRootNode() === document)) throw new Error(`Interaction selector must name an element in the main document: ${selector}`);
     return locator;
   };
   const record: RecordCheck = async (rule, selector, passed, actual, expected, fix, details = {}) => {
@@ -259,7 +260,9 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
       } finally {
         // This measurement is synchronous, so no user action runs during the overrides.
         for (const { node, style } of overrides) {
-          if (style === null) node.removeAttribute('style'); else node.setAttribute('style', style);
+          if (style !== null) node.setAttribute('style', style);
+          // Flush pending CSSOM changes before removing a new style attribute.
+          else if (node.hasAttribute('style')) node.removeAttribute('style');
         }
       }
     });
@@ -452,21 +455,8 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
     }
   }
   await runWidgets(page, plan, { target, record, wait, reach, shown, hidden, inspect, createVisibility });
-  const settleBounds = async (phase: 'before' | 'after') => {
-    try {
-      const settled = await page.waitForFunction(async () => {
-        await document.fonts.ready;
-        await new Promise<number>(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        return true;
-      }, undefined, { timeout: plan.timeout });
-      await settled.dispose();
-    } catch (error) {
-      if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error;
-      throw new Error(`Timeout waiting for fonts and layout ${phase} the action.`, { cause: error });
-    }
-  };
   const measureBounds = async (selector: string) => {
-    const locator = await target(selector);
+    const locator = await target(selector, { allowShadow: true });
     const visibility = await page.evaluateHandle<Visibility>(`(${createVisibility.toString()})()`);
     try {
       if (!await locator.evaluate((el, visibility) => visibility.visible(el), visibility)) return null;
@@ -478,8 +468,8 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
       await page.evaluate(({ selector, ready, stableBounds }) => {
         [selector, ready.selector, ...(stableBounds ?? []).map(entry => entry.selector)].forEach(value => document.querySelector(value));
       }, item);
-      const locator = await target(item.selector);
-      if (item.stableBounds) await settleBounds('before');
+      const locator = await target(item.selector, { allowShadow: true });
+      if (item.stableBounds) await waitForPageLayout(page, plan.timeout, 'Timeout waiting for fonts and layout before the action.');
       const before = await Promise.all((item.stableBounds ?? []).map(async entry => {
         const bounds = await measureBounds(entry.selector);
         if (!bounds?.width || !bounds.height) throw new Error(`Stable bounds element must be visible before the action: ${entry.selector}`);
@@ -494,7 +484,7 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
         throw new Error(item.ready.expectedText === undefined ? 'Timeout waiting for the ready element.' : 'Ready text did not match.');
       if (await ready.count() > 1) throw new Error(`Ready selector must match at most one element: ${item.ready.selector}`);
       if (await ready.count() === 1) await target(item.ready.selector);
-      if (before.length) await settleBounds('after');
+      if (before.length) await waitForPageLayout(page, plan.timeout, 'Timeout waiting for fonts and layout after the action.');
       for (const { entry, bounds } of before) {
         const { selector, properties = ['width', 'height'], tolerance = 1 } = entry;
         const matches = await page.locator(selector).count();
