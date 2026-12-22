@@ -56,11 +56,10 @@ export function createVisibility() {
   const visuallyHidden = (el: Element) => {
     for (let node: Element | null = el; node; node = parent(node)) {
       const style = getComputedStyle(node);
-      if (!(node instanceof HTMLElement) || style.display === 'contents' || style.position !== 'absolute' && style.position !== 'fixed') continue;
-      if (parked(node, style)) return true;
-      if (style.overflow === 'hidden' &&
-          (emptyClip(style.clip) || emptyInset(style.clipPath)) &&
-          node.offsetWidth <= 1 && node.offsetHeight <= 1) return true;
+      if (!(node instanceof HTMLElement) || style.display === 'contents') continue;
+      // An empty clip paints nothing at any box size. The clip property applies only to these two positions.
+      if (emptyInset(style.clipPath)) return true;
+      if ((style.position === 'absolute' || style.position === 'fixed') && (emptyClip(style.clip) || parked(node, style))) return true;
     }
     return false;
   };

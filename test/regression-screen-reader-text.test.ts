@@ -9,9 +9,20 @@ test('content-clipping skips screen reader text that leaves no visible area', ()
   { name: 'one pixel clip rectangle', html: text('clip:rect(1px,1px,1px,1px)'), expected: [] },
   { name: 'full inset', html: text('clip-path:inset(100%)'), expected: [] },
   { name: 'one full side inset', html: text('clip-path:inset(0 0 99.9% 100%)'), expected: [] },
+  { name: 'full line height', html: text('height:auto;clip:rect(0,0,0,0)'), expected: [] },
+  { name: 'overflow clip', html: text('overflow:clip;clip:rect(0,0,0,0)'), expected: [] },
+  { name: 'clip without a position', html: text('position:static;display:block;clip:rect(0,0,0,0)'), expected: ['failed'] },
   { name: 'clip rectangle with an area', html: text('clip:rect(0,1px,1px,0)'), expected: ['failed'] },
   { name: 'inset with an area', html: text('clip-path:inset(40%)'), expected: ['failed'] },
   { name: 'automatic clip edges', html: text('clip:rect(auto,auto,auto,auto)'), expected: ['failed'] },
+]));
+
+const icon = (css: string, label = 'Search') => html(`.icon{display:block;width:44px;height:44px;overflow:hidden;white-space:nowrap;${css}}`, `<button class="icon">${label}</button>`);
+test('content-clipping skips text that a large negative indent hides', () => auditCases('indented-text', 'content-clipping', [
+  { name: 'hidden button label', html: icon('text-indent:-9999px'), expected: [] },
+  { name: 'label in a child element', html: icon('text-indent:-9999px', '<span>Search</span>'), expected: [] },
+  { name: 'second line stays visible', html: icon('text-indent:-9999px;white-space:normal;width:60px', '<span>Search<br>throughout the catalog</span>'), expected: ['failed'] },
+  { name: 'small negative indent', html: icon('text-indent:-20px'), expected: ['failed'] },
 ]));
 
 const link = (css: string, attributes = 'href="#main"') => html(`.skip{${css}}`, `<a class="skip" ${attributes}>Skip to content</a><main id="main">Orders</main>`);

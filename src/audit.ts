@@ -974,9 +974,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         add('content-overflow', el, [...overflow].map(([edge, amount]) => `${edge} text overflow ${Number(amount.toFixed(2))}px`).join(', '), 'text inside the nearest data-ui-content container', 'Let text wrap or provide a local scroll region inside the marked container.', container);
     }
     if (!checkClipping) continue;
+    // A large negative indent hides the text of an icon button or an image link on purpose.
+    const shown = parseFloat(styleOf(el).textIndent) > -900 ? rects : rects.filter(rect => {
+      const painted = clippedRect(rect, context.clips, el, true);
+      return painted.left < painted.right;
+    });
     for (const clip of context.clips) {
       const cut = new Map<string, number>();
-      for (const rect of rects) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y')))
+      for (const rect of shown) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y')))
         cut.set(edge, Math.max(cut.get(edge) ?? 0, -distance));
       if (cut.size)
         add('content-clipping', el, [...cut].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', clip.element);

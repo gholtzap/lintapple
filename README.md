@@ -194,7 +194,7 @@ Add these attributes for checks that need layout information:
 | `data-ui-radius` | An outer surface with equal corner radii and insets. |
 | `data-ui-radius-inner` | Its direct inner surface. Its radius must equal the outer radius minus the inset. |
 
-Stack and alignment checks do not use visually hidden elements, such as a screen reader label with a 1px clipped box.
+Stack and alignment checks do not use visually hidden elements. These are elements with an empty clip, such as `clip: rect(0, 0, 0, 0)` or `clip-path: inset(100%)`. The clipping check also skips text that a negative `text-indent` of 900px or more moves out of an icon button.
 
 The visual checks also skip positioned content that is at least 900px before the start of the page, such as `left: -9999px`. This is a common way to hide text for screen readers, and a user cannot scroll to it. A closed drawer just outside the viewport still fails, because the check cannot tell it from a layout error.
 
