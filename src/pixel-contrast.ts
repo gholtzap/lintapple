@@ -1,6 +1,7 @@
 import type { Page, Frame } from 'playwright';
 import { finding } from './report.js';
 import { createVisibility } from './visibility.js';
+import { createTextPainter, openCapture } from './capture.js';
 import type { Finding } from './types.js';
 
 // One capture holds at most this many device pixels.
@@ -9,20 +10,20 @@ const bandPixels = 8_640_000, maximumBands = 8;
 const timeLimit = 4000;
 
 // Measure text whose background has no computed color, such as gradients, images, and overlapping layers.
-// Highlights repaint the text without a change to styles, attributes, or layout.
 export async function measureTextContrast(page: Page | Frame, findings: Finding[]): Promise<Finding[]> {
   const pending = findings.filter(item => item.rule === 'text-contrast' && item.status === 'unresolved' && item.requiredContrastRatio && !item.selector.includes('::'));
   // Frames have no screenshot API.
   if (!pending.length || !('screenshot' in page)) return findings;
   const visibility = await page.evaluateHandle<ReturnType<typeof createVisibility>>(`(${createVisibility.toString()})()`);
-  const state = await page.evaluateHandle(({ selectors, required, visibility, bandPixels, maximumBands }) => {
+  const painter = await page.evaluateHandle<ReturnType<typeof createTextPainter>>(`(${createTextPainter.toString()})()`);
+  const state = await page.evaluateHandle(({ selectors, required, visibility, painter, bandPixels, maximumBands }) => {
     const { resolveSelector, textRects, parent } = visibility;
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-    type Target = { index: number; ranges: Range[]; root: Document | ShadowRoot; color: number[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
+    type Target = { index: number; nodes: Node[]; color: number[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
     const targets: Target[] = [];
     const bandHeight = bandPixels / document.documentElement.clientWidth / devicePixelRatio ** 2;
     const images = [...document.images].filter(image => !image.complete || !image.naturalWidth).map(image => image.getBoundingClientRect());
-    const supported = 'highlights' in CSS && !!context;
+    const supported = painter.supported && !!context;
     for (const [index, selector] of selectors.entries()) {
       const el = supported ? resolveSelector(selector) : null;
       if (!(el instanceof HTMLElement)) continue;
@@ -48,8 +49,8 @@ export async function measureTextContrast(page: Page | Frame, findings: Finding[
       const top = Math.min(...rects.map(rect => rect.top)), bottom = Math.max(...rects.map(rect => rect.bottom));
       // Transparent text usually has another paint source.
       if (!color[3] || !rects.length || bottom - top > bandHeight) continue;
-      const ranges = [...el.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()).map(node => { const range = document.createRange(); range.selectNodeContents(node); return range; });
-      targets.push({ index, ranges, root: el.getRootNode() as Document | ShadowRoot, color, rects, top, bottom });
+      const nodes = [...el.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
+      targets.push({ index, nodes, color, rects, top, bottom });
     }
     // Text that overlaps other measured text would remove part of its background.
     const separate = targets.filter(target => !targets.some(other => other !== target && other.top < target.bottom && other.bottom > target.top && target.rects.some(a => other.rects.some(b => {
@@ -72,15 +73,11 @@ export async function measureTextContrast(page: Page | Frame, findings: Finding[
       group.push(target);
     }
     close();
-    return { required, bands: bands.slice(0, maximumBands), sheets: new Map<Document | ShadowRoot, CSSStyleSheet>() };
-  }, { selectors: pending.map(item => item.selector), required: pending.map(item => item.requiredContrastRatio!), visibility, bandPixels, maximumBands });
+    return { required, painter, bands: bands.slice(0, maximumBands) };
+  }, { selectors: pending.map(item => item.selector), required: pending.map(item => item.requiredContrastRatio!), visibility, painter, bandPixels, maximumBands });
   type Result = { index: number; status: 'passed' | 'failed'; ratio: number; foreground: string; background: string };
   const results: Result[] = [];
-  // Direct captures skip slow compression. Other browsers use the standard screenshot.
-  const session = await page.context().newCDPSession(page).catch(() => null);
-  const capture = async (clip: { x: number; y: number; width: number; height: number }) => session
-    ? (await session.send('Page.captureScreenshot', { clip: { ...clip, scale: 1 }, captureBeyondViewport: true, optimizeForSpeed: true })).data
-    : (await page.screenshot({ clip, fullPage: true })).toString('base64');
+  const capture = await openCapture(page);
   try {
     const clips = await state.evaluate(value => value.bands.map(band => band.clip));
     const start = performance.now();
@@ -88,33 +85,13 @@ export async function measureTextContrast(page: Page | Frame, findings: Finding[
       if (performance.now() - start > timeLimit) break;
       const images: string[] = [];
       for (const paint of ['transparent', 'black', 'white', 'transparent']) {
-        await state.evaluate(async (value, { band, paint }) => {
-          const targets = value.bands[band].targets;
-          const highlight = new Highlight(...targets.flatMap(target => target.ranges));
-          highlight.priority = 2147483647;
-          CSS.highlights.set('lintapple-contrast', highlight);
-          for (const root of new Set(targets.map(target => target.root))) {
-            const sheet = value.sheets.get(root) ?? new CSSStyleSheet();
-            sheet.replaceSync(`::highlight(lintapple-contrast){color:${paint}!important;-webkit-text-fill-color:${paint}!important}`);
-            if (!value.sheets.has(root)) { value.sheets.set(root, sheet); root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]; }
-          }
-          await new Promise(resolve => requestAnimationFrame(resolve));
-        }, { band, paint });
-        images.push(await capture(clip));
+        await state.evaluate((value, { band, paint }) => value.painter.paint(value.bands[band].targets.flatMap(target => target.nodes), paint), { band, paint });
+        images.push(await capture.take(clip));
       }
       results.push(...await state.evaluate(async (value, { band, images }) => {
         const { targets, clip } = value.bands[band];
-        const rasters: Uint8ClampedArray[] = [];
-        let width = 0, height = 0;
-        for (const encoded of images) {
-          const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(encoded), char => char.charCodeAt(0))], { type: 'image/png' }));
-          const canvas = document.createElement('canvas');
-          width = canvas.width = bitmap.width; height = canvas.height = bitmap.height;
-          const context = canvas.getContext('2d', { willReadFrequently: true })!;
-          context.drawImage(bitmap, 0, 0); bitmap.close();
-          rasters.push(context.getImageData(0, 0, width, height).data);
-        }
-        const [hidden, black, white, again] = rasters;
+        const { width, height, pixels } = await value.painter.decode(images);
+        const [hidden, black, white, again] = pixels;
         const luminance = (rgb: number[]) => rgb.map(value => { value /= 255; return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4; }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
         const scaleX = width / clip.width, scaleY = height / clip.height;
         const css = (rgb: number[]) => `#${rgb.map(value => Math.round(value).toString(16).padStart(2, '0')).join('')}`;
@@ -160,12 +137,10 @@ export async function measureTextContrast(page: Page | Frame, findings: Finding[
       }, { band, images }));
     }
   } finally {
-    await state.evaluate(value => {
-      CSS.highlights?.delete('lintapple-contrast');
-      for (const [root, sheet] of value.sheets) root.adoptedStyleSheets = root.adoptedStyleSheets.filter(item => item !== sheet);
-    });
-    await session?.detach();
+    await painter.evaluate(value => value.restore());
+    await capture.close();
     await state.dispose();
+    await painter.dispose();
     await visibility.dispose();
   }
   const measured = new Map(results.map(result => [pending[result.index], result]));
