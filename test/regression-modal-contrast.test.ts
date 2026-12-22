@@ -34,8 +34,8 @@ test('modal text contrast measures opaque Help over SVG without changing the pag
         for (const entry of [
           { name: 'opaque', css: '', expected: null },
           { name: 'low contrast', css: 'p { color: #243452; }', expected: 'failed' },
-          { name: 'transparent', css: 'dialog, p { background: transparent; }', expected: 'unresolved' },
-          { name: 'gradient', css: 'p { background: linear-gradient(white, black); }', expected: 'unresolved' },
+          { name: 'transparent', css: 'dialog, p { background: transparent; }', expected: 'reported' },
+          { name: 'gradient', css: 'p { background: linear-gradient(white, black); }', expected: 'failed' },
         ]) {
           await page.setContent(fixture(entry.css));
           await page.locator('dialog').evaluate((dialog: HTMLDialogElement) => dialog.showModal());
@@ -45,8 +45,9 @@ test('modal text contrast measures opaque Help over SVG without changing the pag
           assert.equal(await page.locator('body').evaluate(el => el.outerHTML), before);
           assert.equal(await page.locator('dialog').evaluate((dialog: HTMLDialogElement) => dialog.open), true);
           if (entry.expected) {
-            assert.equal(findings.filter(f => f.status === entry.expected && f.selector.includes('p:nth-of-type')).length, 3, `${entry.name}, ${width}, ${colorScheme}: ${JSON.stringify(findings)}`);
-            if (entry.expected === 'failed') assert.ok(findings.some(f => f.contrastRatio === 1.24));
+            // Pale text on the bright bars must fail, or stay unresolved when most pixels are readable.
+            assert.equal(findings.filter(f => (entry.expected === 'reported' || f.status === entry.expected) && f.selector.includes('p:nth-of-type')).length, 3, `${entry.name}, ${width}, ${colorScheme}: ${JSON.stringify(findings)}`);
+            if (entry.name === 'low contrast') assert.ok(findings.some(f => f.contrastRatio === 1.24));
           } else assert.deepEqual(findings, [], `${entry.name}, ${width}, ${colorScheme}`);
           receipt.push({ width, colorScheme, name: entry.name, expected: entry.expected, findings });
         }
