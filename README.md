@@ -34,6 +34,7 @@ The JSON report keeps every finding and adds a `summary` with counts by rule and
 A group means the same rule, element, expected value, interaction phase, document, and frame path. Measured values can differ between occurrences.
 Confirmed failures and unresolved checks have separate counts. Unresolved checks require review and still exit with code `1`.
 The CLI writes the active font policy to stderr before the check. A font mismatch means the page differs from that policy.
+Text sizes are layout sizes: the computed font size multiplied by CSS `zoom` and, for SVG text and `foreignObject` content, by the SVG viewport scale. `fontSizes` and `typeRules` use this size. CSS transforms such as `scale()` do not change it, because they often change during animations. A stretched or skewed SVG scale gives an unresolved `font-size` finding.
 Each finding includes the rule, element, measured value, and suggested fix.
 Exit codes: `0` passed, `1` findings, `2` check did not finish.
 
