@@ -70,10 +70,10 @@ jobs:
         run: |
           mkdir -p test-results
           pids=()
-          for shard in 1 2 3; do
-            node dist/scripts/ci-tests.js --shard="$shard/3" > "test-results/ci-tests-$shard.log" 2>&1 &
-            pids+=("$!")
-          done
+          # Keep compiled scripts between the many short Node.js processes.
+          export NODE_COMPILE_CACHE="$RUNNER_TEMP/node-compile-cache"
+          node dist/scripts/ci-tests.js --concurrency=6 > test-results/ci-tests-all.log 2>&1 &
+          pids+=("$!")
           if [[ "$ALL_VERSIONS" != true ]]; then
             mapfile -t versions < "$RUNNER_TEMP/other-node-versions"
             [[ "${#versions[@]}" == 3 ]]
@@ -82,7 +82,7 @@ jobs:
               version=$("$directory/node" --version)
               copy="$RUNNER_TEMP/lintapple-$version"
               cp -a . "$copy"
-              (cd "$copy" && PATH="$directory:$PATH" node dist/scripts/ci-tests.js --node-version) > "test-results/ci-tests-node-$version.log" 2>&1 &
+              (cd "$copy" && PATH="$directory:$PATH" node dist/scripts/ci-tests.js --node-version --concurrency=1) > "test-results/ci-tests-node-$version.log" 2>&1 &
               pids+=("$!")
             done
           fi
