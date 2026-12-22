@@ -324,6 +324,12 @@ The check measures element boxes, including borders and transforms. It works wit
 
 An `icon-size` finding includes the measured width and height and the configured sizes. Icon sizes do not change the minimum control hit area. An 18 px icon can sit inside a larger button.
 
+## Broken images
+
+A visible `img` whose file does not load gives an `image-loading` finding with the image URL. The browser shows a broken-image icon or the alternate text in its place. Lazy images that have not started to load, images without a source, hidden images, and CSS images are not checked.
+
+An `image-distortion` finding means that an `img` box stretches or squashes a photo or other raster image by more than 10%. This often occurs when CSS sets both dimensions without `object-fit`. SVG files, images that are absolutely positioned as a background, images with `alt=""`, images inside `aria-hidden="true"`, and images with an unknown format are not checked.
+
 ## Clipped text
 
 `content-clipping` reports text that an `overflow` or paint clip cuts. Above and below the text, the check measures the painted glyphs. A tight line height can clip the empty space in a line without a finding, but a cut capital, accent, or descender fails. The check uses the full line box for rotated text, vertical writing, underlined text, SVG text, and generated text.

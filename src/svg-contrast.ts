@@ -7,7 +7,8 @@ export async function svgTextContrast(page: Page | Frame): Promise<SvgContrast[]
   const results: SvgContrast[] = [];
   const visibility = await page.evaluateHandle<ReturnType<typeof createVisibility>>(`(${createVisibility.toString()})()`);
   try {
-  for (const svg of await page.$$('svg:not(svg svg)')) {
+  // Most icons have no text. Skip them before any other browser call.
+  for (const svg of await page.$$('svg:not(svg svg):has(text, tspan)')) {
     const targets = await svg.$$('text,tspan');
     const boxes = await Promise.all(targets.map(target => target.boundingBox()));
     const overlaps = (a: number, b: number) => {
@@ -51,8 +52,13 @@ export async function svgTextContrast(page: Page | Frame): Promise<SvgContrast[]
         return { texts, clip };
       }, { targets: group.map(index => targets[index]), visibility });
       try {
-        const info = await snapshot.evaluate(value => ({ clip: value.clip, count: value.texts.length }));
+        const info = await snapshot.evaluate(value => ({ clip: value.clip, count: value.texts.length, reviewed: value.texts.every(text => text.reason) }));
         if (!info.count) continue;
+        // No capture can resolve text that already needs review.
+        if (info.reviewed) {
+          results.push(...await snapshot.evaluate(value => value.texts.map(text => ({ selector: text.selector, required: text.required, status: 'unresolved' as const, reason: text.reason! }))));
+          continue;
+        }
         if (info.clip.width * info.clip.height > 4_000_000 || !info.clip.width || !info.clip.height) throw new Error('SVG capture size needs review');
         // Keep the existing report text for frames, which have no screenshot API.
         if (!('screenshot' in page)) throw new TypeError('page.screenshot is not a function');
