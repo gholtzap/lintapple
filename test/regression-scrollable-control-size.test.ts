@@ -90,7 +90,10 @@ test('CLI reports permanent clips but accepts controls reachable through scrolli
   await mkdir(directory, { recursive: true });
   const config = resolve(directory, 'policy.json');
   await writeFile(config, JSON.stringify({ minControlSize: 44, viewports: [{ width: 390, height: 720 }, { width: 1280, height: 720 }] }));
-  for (const entry of cases.filter(entry => ['vertical fold', 'normal flow fold', 'unreachable top', 'unreachable top with positive overflow', 'permanent clip'].includes(entry.name))) {
+  // The page checks above cover every case at these sizes. The command needs one page that passes and one that fails.
+  const selected = cases.filter(entry => ['vertical fold', 'permanent clip'].includes(entry.name));
+  assert.equal(selected.length, 2);
+  for (const entry of selected) {
     const file = resolve(directory, `${entry.name.replaceAll(' ', '-')}.html`);
     await writeFile(file, fixture(entry));
     let stdout: string;
