@@ -74,7 +74,7 @@ test('packaged product checks alignment, clipping, names, labels, references, an
       const failed = await cli(rule);
       assert.equal(failed.code, 1, `${rule}: ${failed.stderr || failed.stdout}`);
       const report: UrlReport = JSON.parse(failed.stdout);
-      const expected = rule === 'aria-reference' ? ['aria-reference', 'control-state'] : [rule];
+      const expected = [rule];
       assert.deepEqual([...new Set(report.findings.map(finding => finding.rule))].sort(), expected);
       for (const viewport of product.defaultPolicy.viewports) {
         assert.ok(report.findings.some(finding => finding.rule === rule && finding.viewport.width === viewport.width), `${rule}: missing ${viewport.width}px check`);
