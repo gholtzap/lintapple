@@ -1,6 +1,5 @@
-import type { Page, Frame } from 'playwright';
-import { createVisibility } from './visibility.js';
-import { createTextPainter, openCapture } from './capture.js';
+import type { Frame, JSHandle, Page } from 'playwright';
+import { withTextCapture, type Clip, type TextTools } from './capture.js';
 import type { TextOverlap } from './types.js';
 
 // Slow pages stop after this time instead of exceeding the page-check timeout.
@@ -9,16 +8,17 @@ const timeLimit = 3000, maximumPairs = 60;
 // Find text painted on other text. Geometry selects the pairs, and pixels prove that both texts are visible in the same place.
 export async function findTextOverlaps(page: Page | Frame): Promise<TextOverlap[]> {
   // Frames have no screenshot API.
-  if (!('screenshot' in page)) return [];
-  const visibility = await page.evaluateHandle<ReturnType<typeof createVisibility>>(`(${createVisibility.toString()})()`);
-  const painter = await page.evaluateHandle<ReturnType<typeof createTextPainter>>(`(${createTextPainter.toString()})()`);
-  const pairs = await page.evaluateHandle(({ visibility, supported, maximumPairs }) => {
+  return 'screenshot' in page ? withTextCapture(page, (tools, take) => findPairs(page, tools, take)) : [];
+}
+
+async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip: Clip) => Promise<string>): Promise<TextOverlap[]> {
+  const pairs = await tools.evaluateHandle(({ visibility, painter }, maximumPairs) => {
     const { descendants, visible, visuallyHidden, parent, closest } = visibility;
     type Box = { left: number; top: number; right: number; bottom: number };
     type Run = { node: Text; el: HTMLElement; block: Element; line: Box; clip: Box };
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     const pairs: { a: Run; b: Run; clip: { x: number; y: number; width: number; height: number } }[] = [];
-    if (!supported || !context || !document.body) return pairs;
+    if (!painter.supported || !context || !document.body) return pairs;
     const intersect = (a: Box, b: Box): Box => ({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) });
     const area = (box: Box) => box.right - box.left >= 1 && box.bottom - box.top >= 1;
     // Return the area that can show the text, or null for faint, rotated, and hidden text.
@@ -85,54 +85,45 @@ export async function findTextOverlaps(page: Page | Frame): Promise<TextOverlap[
       pairs.push({ a: first, b: first === a ? b : a, clip: { x, y, width: Math.ceil(shared.right + scrollX) + 2 - x, height: Math.ceil(shared.bottom + scrollY) + 2 - y } });
     }
     return pairs;
-  }, { visibility, supported: await painter.evaluate(value => value.supported), maximumPairs });
+  }, maximumPairs);
   const overlaps: TextOverlap[] = [], found: number[] = [];
   try {
     const clips = await pairs.evaluate(value => value.map(pair => pair.clip));
-    if (!clips.length) return overlaps;
-    const capture = await openCapture(page);
-    try {
-      const start = performance.now();
-      for (const [index, clip] of clips.entries()) {
-        if (performance.now() - start > timeLimit) break;
-        // Report two blocks once, even when several of their texts touch.
-        if (found.length && await pairs.evaluate((value, { index, found }) => found.some(other => [value[other].a.block, value[other].b.block].every(block => block === value[index].a.block || block === value[index].b.block)), { index, found })) continue;
-        const take = async (hidden: 'a' | 'b' | null) => {
-          await pairs.evaluate((value, { index, hidden, painter }) => painter.paint(hidden ? [value[index][hidden].node] : [], 'transparent'), { index, hidden, painter });
-          return capture.take(clip);
-        };
-        const measure = (images: string[]) => pairs.evaluate(async (value, { images, painter }) => {
-          const { width, height, pixels } = await painter.decode(images);
-          const [shown, withoutA, withoutB, again] = pixels;
-          const differs = (x: Uint8ClampedArray, y: Uint8ClampedArray, i: number, limit: number) => Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2])) > limit;
-          const hasB = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && differs(shown, withoutB, (y * width + x) * 4, 48);
-          let touching = 0;
-          for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-            const i = (y * width + x) * 4;
-            // Moving content cannot prove a collision.
-            if (again && differs(shown, again, i, 8)) return 0;
-            if (!differs(shown, withoutA, i, 48)) continue;
-            if ([-1, 0, 1].some(dy => [-1, 0, 1].some(dx => hasB(x + dx, y + dy)))) touching++;
-          }
-          return touching / devicePixelRatio ** 2;
-        }, { images, painter });
-        const images = [await take(null), await take('a'), await take('b')];
-        if (await measure(images) < 8) continue;
-        // Transitions and carousels can cross for a moment. A second look must show the same pixels.
-        await page.waitForTimeout(400);
-        const pixels = await measure([...images, await take(null)]);
-        if (pixels < 8) continue;
-        found.push(index);
-        overlaps.push(await pairs.evaluate((value, { index, pixels, visibility }) => ({
-          selector: visibility.selector(value[index].b.el), otherSelector: visibility.selector(value[index].a.el), pixels: Math.round(pixels),
-        }), { index, pixels, visibility }));
-      }
-    } finally {
-      await painter.evaluate(value => value.restore());
-      await capture.close();
+    const start = performance.now();
+    for (const [index, clip] of clips.entries()) {
+      if (performance.now() - start > timeLimit) break;
+      // Report two blocks once, even when several of their texts touch.
+      if (found.length && await pairs.evaluate((value, { index, found }) => found.some(other => [value[other].a.block, value[other].b.block].every(block => block === value[index].a.block || block === value[index].b.block)), { index, found })) continue;
+      const take = async (hidden: 'a' | 'b' | null) => {
+        await pairs.evaluate((value, { index, hidden, tools }) => tools.painter.paint(hidden ? [value[index][hidden].node] : [], 'transparent'), { index, hidden, tools });
+        return capture(clip);
+      };
+      const measure = (images: string[]) => pairs.evaluate(async (value, { images, tools }) => {
+        const { width, height, pixels } = await tools.painter.decode(images);
+        const [shown, withoutA, withoutB, again] = pixels;
+        const differs = (x: Uint8ClampedArray, y: Uint8ClampedArray, i: number, limit: number) => Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2])) > limit;
+        const hasB = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && differs(shown, withoutB, (y * width + x) * 4, 48);
+        let touching = 0;
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 4;
+          // Moving content cannot prove a collision.
+          if (again && differs(shown, again, i, 8)) return 0;
+          if (!differs(shown, withoutA, i, 48)) continue;
+          if ([-1, 0, 1].some(dy => [-1, 0, 1].some(dx => hasB(x + dx, y + dy)))) touching++;
+        }
+        return touching / devicePixelRatio ** 2;
+      }, { images, tools });
+      const images = [await take(null), await take('a'), await take('b')];
+      if (await measure(images) < 8) continue;
+      // Transitions and carousels can cross for a moment. A second look must show the same pixels.
+      await page.waitForTimeout(400);
+      const pixels = await measure([...images, await take(null)]);
+      if (pixels < 8) continue;
+      found.push(index);
+      overlaps.push(await pairs.evaluate((value, { index, pixels, tools }) => ({
+        selector: tools.visibility.selector(value[index].b.el), otherSelector: tools.visibility.selector(value[index].a.el), pixels: Math.round(pixels),
+      }), { index, pixels, tools }));
     }
-  } finally {
-    await pairs.dispose(); await painter.dispose(); await visibility.dispose();
-  }
+  } finally { await pairs.dispose(); }
   return overlaps;
 }
