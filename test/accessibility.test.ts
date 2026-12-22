@@ -150,7 +150,7 @@ test('CLI runs explicit interaction plans and leaves actions untouched without a
   const server = createServer((request, response) => {
     if (request.url === '/action') { actions++; return response.end('Done'); }
     response.setHeader('Content-Type', 'text/html');
-    response.end(shell(`<button id="save" onclick="document.querySelector('#status').textContent='Saved';fetch('/action')">Save</button><p id="status">Ready</p>`));
+    response.end(shell(`<button id="save" onclick="fetch('/action').then(() => document.querySelector('#status').textContent='Saved')">Save</button><p id="status">Ready</p>`));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

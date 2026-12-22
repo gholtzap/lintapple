@@ -12,13 +12,14 @@ import { runInteractions, validateInteractions } from './interactions.js';
 import { createVisibility } from './visibility.js';
 import { scanTooltips } from './tooltip-scan.js';
 import { svgTextContrast } from './svg-contrast.js';
+import { findTextOverlaps } from './text-overlap.js';
 import { measureTextContrast } from './pixel-contrast.js';
 
 // Load the module export without assigning the app's global property.
 const engineSource = axe.source.replace('window.axe = axe;', '');
 if (engineSource === axe.source) throw new Error('The accessibility engine export could not be isolated.');
 
-export const ruleIds = ['font-family', 'font-size', 'copy', 'control-size', 'control-gap', 'control-inset', 'control-content-gap', 'content-inset', 'icon-size', 'image-framing', 'layout-gap', 'layout-separation', 'layout-alignment', 'layout-stability', 'tabular-numbers', 'numeric-alignment', 'nested-radius', 'root-background', 'horizontal-overflow', 'viewport-bounds', 'content-clipping', 'content-overflow', 'text-contrast', 'font-loading', 'image-loading', 'image-distortion', 'accessible-name', 'form-label', 'aria-reference', 'label-consistency', 'control-state', 'keyboard-operation', 'focus-visible', 'focus-obscured', 'dialog-focus', 'icon-button-tooltip', 'native-tooltip-conflict', 'target-size'] as const;
+export const ruleIds = ['font-family', 'font-size', 'copy', 'broken-text', 'control-size', 'control-gap', 'control-inset', 'control-content-gap', 'content-inset', 'icon-size', 'image-framing', 'layout-gap', 'layout-separation', 'layout-alignment', 'layout-stability', 'tabular-numbers', 'numeric-alignment', 'nested-radius', 'root-background', 'horizontal-overflow', 'viewport-bounds', 'content-clipping', 'content-overflow', 'text-overlap', 'text-contrast', 'font-loading', 'image-loading', 'image-distortion', 'accessible-name', 'form-label', 'aria-reference', 'label-consistency', 'control-state', 'keyboard-operation', 'focus-visible', 'focus-obscured', 'dialog-focus', 'icon-button-tooltip', 'native-tooltip-conflict', 'target-size'] as const;
 export const defaultPolicy: Policy = { ...policyDefaults, colorSchemes: policyDefaults.colorSchemes.map(scheme => { if (scheme !== 'light' && scheme !== 'dark') throw new Error('Invalid default color scheme.'); return scheme; }) };
 
 export function validatePolicy(input: unknown = {}): Policy {
@@ -122,6 +123,7 @@ export async function checkPage(page: Page | Frame, input: Partial<Policy> = {},
     await new Promise<number>(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
   const svgContrast = await svgTextContrast(page);
+  const textOverlaps = await findTextOverlaps(page);
   const handles: JSHandle<unknown>[] = [];
   try {
     const contrast = await page.evaluateHandle<AxeEngine>(`(() => { const module = { exports: {} }; const define = undefined; ${engineSource}\n return module.exports; })()`);
@@ -132,7 +134,7 @@ export async function checkPage(page: Page | Frame, input: Partial<Policy> = {},
     handles.push(format);
     const visibility = await page.evaluateHandle<Visibility>(`(${createVisibility.toString()})()`);
     handles.push(visibility);
-    const result = await page.evaluate(audit, { policy, contrast, accessibility, format, visibility, svgContrast, options });
+    const result = await page.evaluate(audit, { policy, contrast, accessibility, format, visibility, svgContrast, textOverlaps, options });
     result.findings = await measureTextContrast(page, result.findings);
     const frame = 'mainFrame' in page ? page.mainFrame() : page;
     const descendants = (parent: Frame): Frame[] => parent.childFrames().flatMap(child => [child, ...descendants(child)]);

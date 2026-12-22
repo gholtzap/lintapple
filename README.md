@@ -196,7 +196,11 @@ Add these attributes for checks that need layout information:
 | `data-ui-radius` | An outer surface with equal corner radii and insets. |
 | `data-ui-radius-inner` | Its direct inner surface. Its radius must equal the outer radius minus the inset. |
 
-Stack and alignment checks do not use visually hidden elements, such as a screen reader label with a 1px clipped box.
+Stack and alignment checks do not use visually hidden elements. These are elements with an empty clip, such as `clip: rect(0, 0, 0, 0)` or `clip-path: inset(100%)`. The clipping check also skips text that a negative `text-indent` of 900px or more moves out of an icon button.
+
+The visual checks also skip positioned content that is at least 900px before the start of the page, such as `left: -9999px`. This is a common way to hide text for screen readers, and a user cannot scroll to it. A closed drawer just outside the viewport still fails, because the check cannot tell it from a layout error.
+
+A skip link can wait outside the viewport until it has focus. The `viewport-bounds` check skips a positioned link to a page fragment, such as `href="#main"`, while the link is fully outside. Check the link again after it receives focus.
 
 A table cell that contains only a number must show its digits at the right content edge. A number is one amount, percentage, or time, such as `1,200`, `($1,200)`, `¥1,200`, `12.5%`, or `10:30`. Dates, version numbers, IP addresses, and phone numbers are not numbers in this check. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
 
@@ -233,6 +237,12 @@ Some text has a background with no single computed color, such as a gradient, an
 
 The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, moving backgrounds, images that have not loaded, covered text, struck-through text, text shadows, strokes, gradient text, filters, blend modes, and opacity. Pseudo-element text and text in child frames also stay `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. It does not change elements, attributes, or styles.
 
+## Text painted on other text
+
+`text-overlap` reports two texts that paint in the same place, such as a label that runs into the value beside it. The check compares page captures with each text hidden, so it reports only text that is visible at the point where the two meet. It gives one finding for each pair of text blocks. One text must reach at least halfway into the other. Descenders that only touch the next line are not reported.
+
+The check does not report tight lines within one text block, text behind an opaque background, or an exact copy of the text in the same place. It does not measure rotated text, SVG text, text below 20% opacity, text that moves, or text in child frames. On slow pages, it stops after about three seconds.
+
 ## Focus indicator checks
 
 A `focus` entry in an interaction plan checks that keyboard focus changes a painted style on the control or on its `::before` and `::after` content. A style change that paints nothing is not an indicator. Examples are a border color on a side with zero width or style `none`, a text color or decoration on a control without text or an inline SVG, and a change between two transparent colors. An outline or an outer box shadow on the control must have part of its ring inside the overflow and paint clips of its ancestors. A partly clipped ring counts as an indicator. Rings on pseudo-elements are not checked against clips. When no indicator is found, the `focus-visible` check is unresolved and needs visual review.
@@ -240,6 +250,8 @@ A `focus` entry in an interaction plan checks that keyboard focus changes a pain
 ## Automatic tooltip checks
 
 A button without a visible text label must have a linked text tooltip. Otherwise the check reports `icon-button-tooltip`. Visible text includes generated `::before` and `::after` text on the button and its descendants. A label must contain a letter or a digit. Icon-font glyphs in the Unicode Private Use Area and symbols, such as `✕`, are not labels.
+
+A button that is at least 96 px wide and 96 px high is a clickable area, such as a card, a video cover, or a drop zone. It does not need a tooltip, but it still needs an accessible name.
 
 CLI and `checkUrl` scans open declared tooltips on hover and keyboard focus. They check the rendered page in each open state and check Escape dismissal and focus retention. While the hover tooltip is open, they resize to the other configured viewports. A tooltip can close on resize; if it stays open, it must fit. Resize findings retain the actual screen size.
 
@@ -339,6 +351,17 @@ An `image-distortion` finding means that an `img` box stretches or squashes a ph
 The check skips text that is inside `aria-hidden="true"` and has no visible part, such as a carousel slide that waits outside its frame. It still reports a slide that shows only part of its text.
 
 When nested containers cut the same text, you get one finding. It gives the largest cut on each edge and names the container that cuts the most.
+
+## Broken text
+
+`broken-text` reports text that a program put on the page by mistake:
+
+- `[object Object]` and `[object Promise]`
+- A failed number with a currency sign, a percent sign, or a separator, such as `$NaN`, `undefined%`, and `NaN:NaN`
+- `Invalid Date` in a `time` element or a table cell
+- Text with the wrong encoding, such as `Weâ€™re`, and the replacement character `�`
+
+The check reads visible text, placeholders, button labels, and field values. It skips code, and it accepts a bare `NaN`, `undefined`, or `null`, which can be a term in documentation.
 
 ## Check full-image previews
 

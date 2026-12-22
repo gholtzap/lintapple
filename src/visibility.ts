@@ -35,13 +35,30 @@ export function createVisibility() {
     }
     return element;
   };
+  // Screen reader styles use several clips that leave no visible area, such as rect(1px, 1px, 1px, 1px) and inset(100%).
+  const emptyClip = (clip: string) => {
+    const [top, right, bottom, left] = clip.match(/^rect\((.*)\)$/)?.[1].split(/,\s*/).map(parseFloat) ?? [];
+    return right <= left || bottom <= top;
+  };
+  const emptyInset = (path: string) => {
+    const values = path.match(/^inset\(([^()]*)\)$/)?.[1].trim().split(/\s+/) ?? [];
+    if (!values.length || values.some(value => !/^(?:[\d.]+%|0px)$/.test(value))) return false;
+    const [top, right = top, bottom = top, left = right] = values.map(parseFloat);
+    return top + bottom >= 100 || left + right >= 100;
+  };
+  // Content placed far before the start of the page is hidden on purpose. A user cannot scroll to it.
+  const parked = (node: HTMLElement, style: CSSStyleDeclaration) => {
+    const distance = 900;
+    if (!(parseFloat(style.left) <= -distance || parseFloat(style.top) <= -distance)) return false;
+    const bounds = node.getBoundingClientRect();
+    return bounds.right + scrollX <= -distance || bounds.bottom + scrollY <= -distance;
+  };
   const visuallyHidden = (el: Element) => {
     for (let node: Element | null = el; node; node = parent(node)) {
       const style = getComputedStyle(node);
-      if (node instanceof HTMLElement && style.display !== 'contents' &&
-          (style.position === 'absolute' || style.position === 'fixed') && style.overflow === 'hidden' &&
-          (style.clip === 'rect(0px, 0px, 0px, 0px)' || style.clipPath === 'inset(50%)') &&
-          node.offsetWidth <= 1 && node.offsetHeight <= 1) return true;
+      if (!(node instanceof HTMLElement) || style.display === 'contents') continue;
+      // Screen reader styles remove the box from the layout. An empty clip on a box that keeps its space can be a mistake.
+      if ((style.position === 'absolute' || style.position === 'fixed') && (emptyInset(style.clipPath) || emptyClip(style.clip) || parked(node, style))) return true;
     }
     return false;
   };

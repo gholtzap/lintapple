@@ -2,7 +2,7 @@ import type { AuditInput, PageReport, Finding, SuppressedFinding, AddFinding, Ru
 type Bounds = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
 interface Clip { element: Element; bounds: Bounds; x: boolean; y: boolean }
 // Runs in the browser. Use one report shape for all design rules.
-export async function audit({ policy, contrast, accessibility, format, visibility, svgContrast = [], options }: AuditInput & { options?: PageCheckOptions }): Promise<Omit<PageReport, 'frameCoverage'>> {
+export async function audit({ policy, contrast, accessibility, format, visibility, svgContrast = [], textOverlaps = [], options }: AuditInput & { options?: PageCheckOptions }): Promise<Omit<PageReport, 'frameCoverage'>> {
   for (const rule of [...policy.typeRules, ...policy.controlSizeRules, ...policy.iconSizeRules, ...policy.exceptions]) document.querySelector(rule.selector);
   for (const rule of policy.controlGapRules) document.querySelector(rule.selector);
   for (const container of policy.controlContainers) document.querySelector(container);
@@ -348,14 +348,22 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const display = getComputedStyle(node as Element).display;
       return display.startsWith('inline') || display === 'contents' ? content : `\n${content}\n`;
     }).join(''));
-    const text = invisibleFormat(generatedText('::before') + content + generatedText('::after')).replace(/\s+/g, ' ').toLowerCase();
+    const text = invisibleFormat(generatedText('::before') + content + generatedText('::after')).replace(/\s+/g, ' ');
     copyText.set(el, text);
     return text;
   };
+  // Use only forms that no author writes on purpose. A bare "NaN" or "undefined" can be a term in documentation.
+  const brokenText = /\[object (?:Object|Promise)\]|[$€£¥]\s?NaN\b|(?<![\w.])(?:NaN|undefined|null)%|\bNaN([/:.-])NaN\b|\ufffd|â€[™œ\u009d“”˜¦¢]/;
   for (const el of allElements.filter(el => hasVisibleContent(el) && !closest(el, 'pre, code, kbd, samp'))) {
+    const text = textOf(el), copy = text.toLowerCase();
+    const inChild = (matches: (text: string) => boolean) => renderedChildNodes(el).some(child => child instanceof Element && matches(textOf(child)));
+    const field = el instanceof HTMLInputElement && ['text', 'search', 'email', 'tel', 'url'].includes(el.type) ? el.value : '';
+    const broken = brokenText.exec(field || text)?.[0] ?? (text.trim() === 'Invalid Date' && closest(el, 'time, td, [role="cell"], [role="gridcell"]') ? 'Invalid Date' : undefined);
+    if (broken && !inChild(text => text.includes(broken)))
+      add('broken-text', el, broken, 'text that people can read', 'Fix the value or the text encoding before it is shown. Show a clear fallback when the value is not available.');
     for (const phrase of policy.bannedCopy) {
       const normalized = invisibleFormat(phrase).replace(/\s+/g, ' ').toLowerCase();
-      if (textOf(el).includes(normalized) && !renderedChildNodes(el).some(child => child instanceof Element && textOf(child).includes(normalized)))
+      if (copy.includes(normalized) && !inChild(text => text.toLowerCase().includes(normalized)))
         add('copy', el, phrase, 'text without prohibited phrases', 'Remove the phrase or use specific text that helps the user.');
     }
   }
@@ -1041,6 +1049,17 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     return result;
   };
+  // A skip link waits outside the viewport until it has focus. After focus, it must fit like other content.
+  const waitingSkipLink = (el: Element) => {
+    const link = closest(el, 'a[href^="#"]');
+    if (!link || link.matches(':focus-within') || (link.getAttribute('href')?.length ?? 0) < 2) return false;
+    let positioned = false;
+    for (let node: Element | null = link; node && !positioned; node = parent(node)) positioned = ['absolute', 'fixed'].includes(styleOf(node).position);
+    const bounds = link.getBoundingClientRect();
+    return positioned && (bounds.right <= viewport.left || bounds.left >= viewport.right || bounds.bottom <= viewport.top);
+  };
+  // A box that is fully outside the viewport moves its content outside too. Report the box, not each child.
+  const outsideEdges = new Map<Element, string[]>();
   for (const el of elements.filter(el => el instanceof HTMLElement || el instanceof SVGSVGElement || el instanceof SVGTextContentElement)) {
     const context = contextFor(el);
     if (imageSelector && el instanceof HTMLImageElement && el.matches(imageSelector) && !visuallyHidden(el))
@@ -1058,7 +1077,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       for (const [edge, distance] of outside(viewport, painted, !scrollX, context.overlay && !scrollY))
         escaped.set(edge, Math.max(escaped.get(edge) ?? 0, -distance));
     }
-    if (escaped.size)
+    for (const ancestor of context.ancestors) if (ancestor !== el) for (const edge of outsideEdges.get(ancestor) ?? []) escaped.delete(edge);
+    if (escaped.size) {
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      const beyond: Record<string, boolean> = { left: right <= viewport.left, right: left >= viewport.right, top: bottom <= viewport.top, bottom: top >= viewport.bottom };
+      outsideEdges.set(el, [...escaped.keys()].filter(edge => beyond[edge]));
+    }
+    if (escaped.size && !visuallyHidden(el) && !waitingSkipLink(el))
       add('viewport-bounds', el, [...escaped].map(([edge, amount]) => `${edge} overflow ${Number(amount.toFixed(2))}px`).join(', '), 'content inside the horizontal viewport; fixed elements and open overlays also fit vertically', 'Use responsive widths and wrapping. Constrain the overlay size and use a local scroll region for long content.');
     const container = closest(el, '[data-ui-content]');
     if (container && rects.length) {
@@ -1082,18 +1107,29 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       return painted.left >= painted.right || painted.top >= painted.bottom;
     })) continue;
     const glyphs = context.clips.some(clip => clip.y && rects.some(rect => outside(clip.bounds, rect, false, true).length)) ? [...textGlyphRects(el), ...(generated ?? [])] : rects;
+    // A large negative indent hides the text of an icon button or an image link on purpose.
+    const shown = parseFloat(styleOf(el).textIndent) > -900 ? glyphs : glyphs.filter(rect => {
+      const painted = clippedRect(rect, context.clips, el, true);
+      return painted.left < painted.right;
+    });
     // Nested containers can cut the same text. Report it once, with the container that cuts the most.
     const cuts = new Map<string, number>();
     let tightest: { element: Element; amount: number } | undefined;
     for (const clip of context.clips) {
       if (!inReportScope(el) && !inReportScope(clip.element)) continue;
-      for (const rect of glyphs) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y'))) {
+      for (const rect of shown) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y'))) {
         cuts.set(edge, Math.max(cuts.get(edge) ?? 0, -distance));
         if (!tightest || -distance > tightest.amount) tightest = { element: clip.element, amount: -distance };
       }
     }
     if (tightest)
       add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
+  }
+  const checked = new Set(elements);
+  for (const { selector, otherSelector, pixels } of textOverlaps) {
+    const el = resolveSelector(selector), other = resolveSelector(otherSelector);
+    if (el && other && (checked.has(el) || checked.has(other)))
+      add('text-overlap', checked.has(el) ? el : other, `text painted on other text in ${pixels} pixels`, 'text that does not touch other text', 'Move the elements apart, let the text wrap, or give the top element an opaque background.', checked.has(el) ? other : el);
   }
   const root = document.documentElement;
   const background = getComputedStyle(root).backgroundColor;
@@ -1151,7 +1187,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     runOnly: ['color-contrast'], iframes: false, elementRef: true,
     resultTypes: ['violations', 'incomplete'],
   });
-  const inScope = new Set(elements);
+  // The page can remove elements while the engine runs. The remaining checks use the elements that are still present.
+  const present = elements.filter(el => el.isConnected);
+  const inScope = new Set(present);
   // WCAG large text uses the rendered size. axe uses the computed size before CSS zoom.
   const requiredContrast = (el: Element, style: CSSStyleDeclaration) => {
     const size = parseFloat(style.fontSize) * ((el as Element & { currentCSSZoom?: number }).currentCSSZoom ?? 1);
@@ -1186,7 +1224,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // Filters such as blur(0) only create a containing block and keep every pixel.
   const identityFilter = (filter: string) => filter === 'none' || (filter.match(/[a-z-]+\([^()]*\)|\S+/g) ?? []).every(part =>
     /^(?:blur\(0(?:px)?\)|hue-rotate\(0(?:deg)?\)|(?:grayscale|invert|sepia)\(0%?\)|(?:brightness|contrast|opacity|saturate)\((?:1|100%)\))$/.test(part));
-  for (const el of elements) {
+  for (const el of present) {
     if (axeReported.has(el) || el instanceof SVGElement || visuallyHidden(el) || el.closest(':disabled, [aria-disabled="true"]')) continue;
     const rects = textRects(el);
     const bounds = el.getBoundingClientRect();
@@ -1222,7 +1260,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   contrast.setup(document);
   try {
     // axe passed this text against 3:1 at its size before CSS zoom.
-    for (const el of elements) {
+    for (const el of present) {
       if (axeReported.has(el) || el instanceof SVGElement || visuallyHidden(el) || el.closest(':disabled, [aria-disabled="true"]')) continue;
       const style = styleOf(el), bounds = el.getBoundingClientRect();
       if (!textRects(el).length || !bounds.width || !bounds.height) continue;
@@ -1239,7 +1277,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         if (ratio < 4.5) reportContrast(el, 'failed', { ...data, contrastRatio: Math.floor(ratio * 100) / 100, fgColor: blended.toHexString(), bgColor: background.toHexString() });
       } catch (error) { reportContrast(el, 'unresolved', data, `zoomed text calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
-    for (const el of elements.filter(el => textRects(el).length && (!el.getBoundingClientRect().width || !el.getBoundingClientRect().height) && !el.closest(':disabled, [aria-disabled="true"]'))) {
+    for (const el of present.filter(el => textRects(el).length && (!el.getBoundingClientRect().width || !el.getBoundingClientRect().height) && !el.closest(':disabled, [aria-disabled="true"]'))) {
       const style = styles.get(el)!;
       const required = requiredContrast(el, style);
       const data = { expectedContrastRatio: `${required}:1` };
@@ -1261,7 +1299,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         }
       }
       // The ancestor background is valid only when no other painted box overlaps the text.
-      if (elements.some(node => node !== el && !node.contains(el) && rects.some(rect => {
+      if (present.some(node => node !== el && !node.contains(el) && rects.some(rect => {
         const bounds = node.getBoundingClientRect();
         return bounds.width > 0 && bounds.height > 0 && bounds.left < rect.right && bounds.right > rect.left && bounds.top < rect.bottom && bounds.bottom > rect.top;
       }))) unsupported = true;
@@ -1281,7 +1319,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       } catch (error) { reportContrast(el, 'unresolved', data, `boxless text calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
     // axe does not check text that pseudo-elements paint.
-    for (const el of elements.filter(el => !visuallyHidden(el) && !(el instanceof SVGElement) && !el.closest(':disabled, [aria-disabled="true"]'))) {
+    for (const el of present.filter(el => !visuallyHidden(el) && !(el instanceof SVGElement) && !el.closest(':disabled, [aria-disabled="true"]'))) {
       const style = styleOf(el);
       const ownColor = style.webkitTextFillColor || style.color;
       const pseudos = [
@@ -1350,7 +1388,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       try { return new contrast.commons.color.Color().parseString(style.backgroundColor).alpha === 1; }
       catch { return false; }
     };
-    for (const el of elements.filter(el => el.matches('input:placeholder-shown, textarea:placeholder-shown') && !el.matches(':disabled') && !el.closest('[aria-disabled="true"]'))) {
+    for (const el of present.filter(el => el.matches('input:placeholder-shown, textarea:placeholder-shown') && !el.matches(':disabled') && !el.closest('[aria-disabled="true"]'))) {
       const style = placeholderStyle(el);
       if (!style) continue;
       const required = requiredContrast(el, style);
@@ -1381,6 +1419,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       } catch (error) { reportContrast(el, 'unresolved', data, `placeholder calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
   } finally { contrast.teardown(); }
-  const accessibilityCoverage = await accessibility({ elements, controls: semanticControls, visible, hasVisibleContent, parent, descendants, generatedTextStyles, add, engine: contrast });
+  const accessibilityCoverage = await accessibility({ elements: present, controls: semanticControls, visible, hasVisibleContent, parent, descendants, generatedTextStyles, add, engine: contrast });
   return { findings, suppressed, accessibilityCoverage, elements: elements.length, controls: semanticControls.length, insetControls, controlContentCoverage, numericElements, alignmentGroups, radiusContracts: elements.filter(el => el.matches('[data-ui-radius]')).length };
 }
