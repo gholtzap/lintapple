@@ -314,6 +314,8 @@ An `icon-size` finding includes the measured width and height and the configured
 
 The check skips text that is inside `aria-hidden="true"` and has no visible part, such as a carousel slide that waits outside its frame. It still reports a slide that shows only part of its text.
 
+When nested containers cut the same text, you get one finding. It gives the largest cut on each edge and names the container that cuts the most.
+
 ## Check full-image previews
 
 Use `fullImageSelectors` to select visible `img` elements that must show the full image.

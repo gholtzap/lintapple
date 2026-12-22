@@ -981,13 +981,18 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       return painted.left >= painted.right || painted.top >= painted.bottom;
     })) continue;
     const glyphs = context.clips.some(clip => clip.y && rects.some(rect => outside(clip.bounds, rect, false, true).length)) ? [...textGlyphRects(el), ...(generated ?? [])] : rects;
+    // Nested containers can cut the same text. Report it once, with the container that cuts the most.
+    const cuts = new Map<string, number>();
+    let tightest: { element: Element; amount: number } | undefined;
     for (const clip of context.clips) {
-      const cut = new Map<string, number>();
-      for (const rect of glyphs) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y')))
-        cut.set(edge, Math.max(cut.get(edge) ?? 0, -distance));
-      if (cut.size)
-        add('content-clipping', el, [...cut].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', clip.element);
+      if (!inReportScope(el) && !inReportScope(clip.element)) continue;
+      for (const rect of glyphs) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y'))) {
+        cuts.set(edge, Math.max(cuts.get(edge) ?? 0, -distance));
+        if (!tightest || -distance > tightest.amount) tightest = { element: clip.element, amount: -distance };
+      }
     }
+    if (tightest)
+      add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
   }
   const root = document.documentElement;
   const background = getComputedStyle(root).backgroundColor;
