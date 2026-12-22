@@ -977,6 +977,15 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   for (const font of document.fonts) {
     if (font.status === 'error') add('font-loading', root, `failed font ${font.family}`, 'all requested font files to load', 'Fix the font URL or font file.');
   }
+  // An image without a source, or a lazy image that has not started, is not a failed image.
+  const failedImages = await Promise.all(elements.filter((el): el is HTMLImageElement => el instanceof HTMLImageElement && el.complete && !el.naturalWidth && !!el.currentSrc && !visuallyHidden(el))
+    .map(async el => { try { await el.decode(); return null; } catch { return el; } }));
+  for (const el of failedImages) {
+    // The app can replace a failed source while the browser decodes it.
+    if (!el?.isConnected || !el.complete || el.naturalWidth) continue;
+    const source = el.currentSrc.length > 200 ? `${el.currentSrc.slice(0, 200)}…` : el.currentSrc;
+    add('image-loading', el, `failed image ${source}`, 'visible images to load', 'Fix the image URL or image file, or show a fallback when the image is not available.');
+  }
   // A single character can be meaningful text, such as a counter or initial.
   contrast.configure({ checks: [{ id: 'color-contrast', options: {
     ignoreUnicode: true, ignoreLength: true, ignorePseudo: false,

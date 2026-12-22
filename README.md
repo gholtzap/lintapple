@@ -310,6 +310,10 @@ The check measures element boxes, including borders and transforms. It works wit
 
 An `icon-size` finding includes the measured width and height and the configured sizes. Icon sizes do not change the minimum control hit area. An 18 px icon can sit inside a larger button.
 
+## Broken images
+
+A visible `img` whose file does not load gives an `image-loading` finding with the image URL. The browser shows a broken-image icon or the alternate text in its place. Lazy images that have not started to load, images without a source, hidden images, and CSS images are not checked.
+
 ## Check full-image previews
 
 Use `fullImageSelectors` to select visible `img` elements that must show the full image.
