@@ -82,16 +82,18 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
     try { await page.waitForFunction(fn, argument, { timeout: plan.timeout }); return true; }
     catch (error) { if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error; return false; }
   };
-  const contentState = async (selector: string, expected: boolean, expectedText?: string) => {
-    // Earlier actions can navigate to a new document.
-    const visibility = await page.evaluateHandle<Visibility>(`(${createVisibility.toString()})()`);
-    try { return await wait(({ selector, expected, expectedText, visibility }) => {
-      const elements = document.querySelectorAll(selector);
-      if (elements.length > 1) throw new Error(`Interaction selector must match at most one element: ${selector}`);
-      return visibility.hasVisibleContent(elements[0]) === expected && (expectedText === undefined || elements[0]?.textContent?.trim() === expectedText);
-    }, { selector, expected, expectedText, visibility }); }
-    finally { await visibility.dispose(); }
+  const matchesContent = (input: { selector: string; expected: boolean; expectedText?: string }, createVisibility: () => Visibility) => {
+    const { selector, expected, expectedText } = input;
+    const elements = document.querySelectorAll(selector);
+    if (elements.length > 1) throw new Error(`Interaction selector must match at most one element: ${selector}`);
+    return createVisibility().hasVisibleContent(elements[0]) === expected &&
+      (expectedText === undefined || elements[0]?.textContent?.trim() === expectedText);
   };
+  // Serialize the visibility helper with the predicate so polling can resume in the next document.
+  const contentPredicate = new Function('input', `return (${matchesContent.toString()})(input, (${createVisibility.toString()}));`) as
+    (input: Parameters<typeof matchesContent>[0]) => boolean;
+  const contentState = (selector: string, expected: boolean, expectedText?: string) =>
+    wait(contentPredicate, { selector, expected, expectedText });
   const shown = (selector: string) => contentState(selector, true);
   const hidden = (selector: string) => contentState(selector, false);
   const focused = (locator: Locator) => locator.evaluate(el => el === document.activeElement);
