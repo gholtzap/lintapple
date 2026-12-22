@@ -63,8 +63,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   if (elements.length > 5000) throw new Error('Page exceeds the 5000 element limit. Check a smaller page or component.');
   const hovered = allElements.findLast(el => el.matches(':hover'));
   let titleOwner: Element | null | undefined = hovered;
+  // Follow the flat tree, as the browser does when it finds the title to show.
   while (titleOwner && !(titleOwner instanceof HTMLElement && titleOwner.hasAttribute('title')))
-    titleOwner = titleOwner.parentElement;
+    titleOwner = parent(titleOwner);
   const title = titleOwner?.getAttribute('title');
   if (title?.trim()) {
     for (let trigger = hovered; trigger; trigger = parent(trigger) ?? undefined) {
