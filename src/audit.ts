@@ -578,6 +578,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       for (const text of labels) {
         const overlap = Math.min(box.bottom, text.bottom) - Math.max(box.top, text.top);
         if (overlap <= Math.min(box.height, text.height) / 2) continue;
+        // A picture that spans the full label is behind it, not beside it.
+        if (text.left >= box.left && text.right <= box.right) continue;
         gap = Math.min(gap, Math.max(text.left - box.right, box.left - text.right));
       }
       if (gap + 0.1 < policy.minControlContentGap)
