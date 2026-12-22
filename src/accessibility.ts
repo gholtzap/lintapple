@@ -1,6 +1,6 @@
 import type { AccessibilityInput, AccessibilityCoverage, RuleId } from './types.js';
 // Runs in the browser with the same scope and report helpers as the layout audit.
-export async function auditAccessibility({ elements, controls, visible, hasVisibleContent, parent, descendants, generatedTextStyles, add, engine }: AccessibilityInput): Promise<AccessibilityCoverage> {
+export async function auditAccessibility({ elements: checkedElements, controls: checkedControls, visible, hasVisibleContent, parent, descendants, generatedTextStyles, add, engine }: AccessibilityInput): Promise<AccessibilityCoverage> {
   const byId = (el: Element, id: string) => (el.getRootNode() as Document | ShadowRoot).getElementById(id);
   const ariaHidden = (el: Element) => {
     for (let node: Element | null = el; node; node = parent(node))
@@ -30,6 +30,8 @@ export async function auditAccessibility({ elements, controls, visible, hasVisib
     rules: Object.fromEntries(Object.keys(rules).map(id => [id, { enabled: true }])),
     resultTypes: ['violations', 'incomplete'],
   });
+  // The page can remove elements while the engine runs. The engine has no data for them.
+  const elements = checkedElements.filter(el => el.isConnected), controls = checkedControls.filter(el => el.isConnected);
   const scope = new Set(elements);
   const reported = new Set<string>();
   for (const [status, results] of [['failed', result.violations], ['unresolved', result.incomplete]] as const) {
