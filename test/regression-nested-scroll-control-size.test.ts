@@ -23,9 +23,11 @@ button{position:absolute;left:${axis === 'X' ? offset : 0}px;top:${axis === 'Y' 
 test('nested scroll controls keep the same size before and after real scrolling and clicks', async () => {
   const browser = await chromium.launch();
   try {
-    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) for (const entry of cases) {
+    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
       const page = await browser.newPage({ viewport: { width, height: 720 }, colorScheme });
-      try {
+      for (const entry of cases) {
+        // A blank document removes the state of the previous case.
+        await page.goto('about:blank');
         await page.setContent(fixture(entry));
         const position = () => page.locator('#outer, #inner').evaluateAll(elements => elements.map(el => [el.scrollLeft, el.scrollTop]));
         const before = await position();
@@ -54,7 +56,8 @@ test('nested scroll controls keep the same size before and after real scrolling 
           await page.getByRole('button', { name: 'Save', exact: true }).click();
           assert.equal(await page.locator('#result').textContent(), 'Saved');
         }
-      } finally { await page.close(); }
+      }
+      await page.close();
     }
   } finally { await browser.close(); }
 });

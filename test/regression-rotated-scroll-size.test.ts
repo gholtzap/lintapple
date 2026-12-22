@@ -21,30 +21,32 @@ button{position:absolute;left:${axis === 'X' ? mode === 'unreachable' ? -60 : 10
 test('button and icon sizes follow rotated scrolling axes and asymmetric borders', async () => {
   const browser = await chromium.launch();
   try {
-    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const)
+    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
+      const page = await browser.newPage({ viewport: { width, height: 720 }, colorScheme });
       for (const axis of ['X', 'Y']) for (const angle of [0, 90, -90, 180, 270]) for (const individual of [false, true]) for (const mode of ['scroll', 'clip', 'unreachable']) {
-        const page = await browser.newPage({ viewport: { width, height: 720 }, colorScheme });
-        try {
-          await page.setContent(fixture(axis, angle, individual, mode));
-          const positions = await page.locator('#scroll').evaluate(el => [el.scrollLeft, el.scrollTop]);
-          const initial = await checkPage(page, policy);
-          assert.deepEqual(await page.locator('#scroll').evaluate(el => [el.scrollLeft, el.scrollTop]), positions);
-          const fails = mode !== 'scroll';
-          for (const rule of ['control-size', 'icon-size'])
-            assert.equal(initial.findings.some(f => f.rule === rule), fails, `${axis}/${angle}/${individual}/${mode}/${width}/${colorScheme}: ${JSON.stringify(initial.findings)}`);
-          if (!fails) {
-            await page.getByRole('button', { name: 'Save', exact: true }).scrollIntoViewIfNeeded();
-            assert.equal(await page.locator('button').evaluate(el => {
-              const rect = el.getBoundingClientRect();
-              return [[rect.left + 1, rect.top + 1], [rect.right - 1, rect.top + 1], [rect.left + 1, rect.bottom - 1], [rect.right - 1, rect.bottom - 1]].every(([x, y]) => document.elementFromPoint(x, y) === el);
-            }), true, 'The browser must expose the full button.');
-            const scrolled = await checkPage(page, policy);
-            assert.ok(!scrolled.findings.some(f => ['control-size', 'icon-size'].includes(f.rule)), JSON.stringify(scrolled.findings));
-            await page.getByRole('button', { name: 'Save', exact: true }).click();
-            assert.equal(await page.getByRole('button').textContent(), 'Saved');
-          }
-        } finally { await page.close(); }
+        // A blank document removes the state of the previous case.
+        await page.goto('about:blank');
+        await page.setContent(fixture(axis, angle, individual, mode));
+        const positions = await page.locator('#scroll').evaluate(el => [el.scrollLeft, el.scrollTop]);
+        const initial = await checkPage(page, policy);
+        assert.deepEqual(await page.locator('#scroll').evaluate(el => [el.scrollLeft, el.scrollTop]), positions);
+        const fails = mode !== 'scroll';
+        for (const rule of ['control-size', 'icon-size'])
+          assert.equal(initial.findings.some(f => f.rule === rule), fails, `${axis}/${angle}/${individual}/${mode}/${width}/${colorScheme}: ${JSON.stringify(initial.findings)}`);
+        if (!fails) {
+          await page.getByRole('button', { name: 'Save', exact: true }).scrollIntoViewIfNeeded();
+          assert.equal(await page.locator('button').evaluate(el => {
+            const rect = el.getBoundingClientRect();
+            return [[rect.left + 1, rect.top + 1], [rect.right - 1, rect.top + 1], [rect.left + 1, rect.bottom - 1], [rect.right - 1, rect.bottom - 1]].every(([x, y]) => document.elementFromPoint(x, y) === el);
+          }), true, 'The browser must expose the full button.');
+          const scrolled = await checkPage(page, policy);
+          assert.ok(!scrolled.findings.some(f => ['control-size', 'icon-size'].includes(f.rule)), JSON.stringify(scrolled.findings));
+          await page.getByRole('button', { name: 'Save', exact: true }).click();
+          assert.equal(await page.getByRole('button').textContent(), 'Saved');
+        }
       }
+      await page.close();
+    }
   } finally { await browser.close(); }
 });
 

@@ -16,15 +16,24 @@ export async function scanTooltips(page: Page, policy: Policy, checkPage: (page:
         path.unshift(`${node.tagName.toLowerCase()}:nth-child(${node.parentElement ? [...node.parentElement.children].indexOf(node) + 1 : 1})`);
       return path.join(' > ');
     };
-    for (const trigger of document.querySelectorAll('[aria-describedby], [data-ui-tooltip], [title]')) {
+    // Search open shadow roots too. ID references resolve in the trigger's own root.
+    const all = visibility.descendants(document);
+    const nameOf = (el: Element) => el.getRootNode() === document ? selector(el) : visibility.selector(el);
+    for (const trigger of all.filter(el => el.matches('[aria-describedby], [data-ui-tooltip], [title]'))) {
       if (!visibility.visible(trigger)) continue;
+      const root = trigger.getRootNode() as Document | ShadowRoot;
       const ids = new Set(`${trigger.getAttribute('aria-describedby') ?? ''} ${trigger.getAttribute('data-ui-tooltip') ?? ''}`.split(/\s+/).filter(Boolean));
       const declared = (trigger.getAttribute('data-ui-tooltip') ?? '').split(/\s+/);
-      const references = [...ids].filter(id => declared.includes(id) || document.getElementById(id)?.matches('[role="tooltip"]'));
-      if (!references.length && trigger.getAttribute('title')?.trim()) unmeasured.push({ selector: selector(trigger), reason: 'Native title tooltips have no DOM box.' });
+      const references = [...ids].filter(id => declared.includes(id) || root.getElementById(id)?.matches('[role="tooltip"]'));
+      if (!references.length && trigger.getAttribute('title')?.trim()) unmeasured.push({ selector: nameOf(trigger), reason: 'Native title tooltips have no DOM box.' });
       for (const id of references) {
-        const tips = document.querySelectorAll(`#${CSS.escape(id)}`);
+        const tips = root.querySelectorAll(`#${CSS.escape(id)}`);
         for (const tip of tips) owned.add(tip);
+        if (root !== document) {
+          // Interaction checks drive elements in the main document only.
+          unmeasured.push({ selector: nameOf(trigger), reason: 'The tooltip trigger is in a shadow root. Interaction checks cannot open it; review it manually.' });
+          continue;
+        }
         if (excluded.some(value => trigger.matches(value))) continue;
         const item = { trigger: selector(trigger), tooltip: `#${CSS.escape(id)}` };
         const reason = tips.length > 1 ? 'The tooltip ID is not unique.' : trigger.matches(':disabled, [aria-disabled="true"]') || trigger.closest('[aria-disabled="true"]') ? 'The tooltip trigger is disabled.' : tooltips.length >= 100 ? 'The 100 tooltip limit was reached.' : null;
@@ -32,8 +41,8 @@ export async function scanTooltips(page: Page, policy: Policy, checkPage: (page:
         else tooltips.push(item);
       }
     }
-    for (const tip of document.querySelectorAll('[role="tooltip"]'))
-      if (!owned.has(tip)) unmeasured.push({ selector: selector(tip), reason: 'No visible trigger has a declared relationship with this tooltip.' });
+    for (const tip of all.filter(el => el.matches('[role="tooltip"]')))
+      if (!owned.has(tip)) unmeasured.push({ selector: nameOf(tip), reason: 'No visible trigger has a declared relationship with this tooltip.' });
     return { tooltips, unmeasured };
   }, { visibility, excluded: (explicit.tooltips ?? []).map(item => item.trigger) }).finally(() => visibility.dispose());
   const coverage: TooltipCoverage = { checked: [], unmeasured: discovery.unmeasured };
