@@ -80,7 +80,11 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
   };
   const wait: Wait = async (fn, argument) => {
     try { await page.waitForFunction(fn, argument, { timeout: plan.timeout }); return true; }
-    catch (error) { if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error; return false; }
+    catch (error) {
+      if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error;
+      // A busy browser can miss the limit although the condition is already true. Check it one last time.
+      return Boolean(await page.evaluate(fn, argument));
+    }
   };
   const matchesContent = (input: { selector: string; expected: boolean; expectedText?: string }, createVisibility: () => Visibility) => {
     const { selector, expected, expectedText } = input;
@@ -281,7 +285,7 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
       if (!waitUntilOpen) return await page.evaluate(linkedTooltip, input);
       let result: import('playwright').JSHandle<string | null>;
       try { result = await page.waitForFunction(linkedTooltip, input, { timeout: plan.timeout }); }
-      catch (error) { if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error; return null; }
+      catch (error) { if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error; return await page.evaluate(linkedTooltip, input); }
       try { return await result.jsonValue(); }
       finally { await result.dispose(); }
     } finally { await visibility.dispose(); }

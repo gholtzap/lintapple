@@ -14,7 +14,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.before);
     document.querySelector(rule.after);
   }
-  const { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles } = visibility;
+  const { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles } = visibility;
   const roots = options?.scope?.map(value => {
     const matches = document.querySelectorAll(value);
     if (matches.length !== 1 || !hasVisibleContent(matches[0]))
@@ -276,11 +276,19 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const placeholder = placeholderStyle(el);
     if (placeholder && !visuallyHidden(el) && !closest(el, 'pre, code, kbd, samp')) checkFont(el, placeholder, '::placeholder');
   }
+  // One amount, percentage, or time. Dates, versions, IP addresses, and phone numbers are identifiers and do not align as numbers.
+  const isNumber = (text: string) => {
+    const value = text.trim().replace(/^\((.*)\)$/s, '$1').trim();
+    const amount = /^[+−–-]?\s*\p{Sc}?\s*[+−–-]?\s*(?:\d{1,3}(?:([,.'’\s])\d{3})(?:\1\d{3})*(?:[.,]\d+)?|\d{1,3}(?:,\d{2})+,\d{3}(?:\.\d+)?|\d*[.,]?\d+)\s*(?:[%‰]|\p{Sc})?$/u;
+    const time = /^[+−–-]?\d+(?::[0-5]\d){1,2}(?:\.\d+)?$/;
+    const address = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+    return (amount.test(value) || time.test(value)) && !address.test(value);
+  };
   let numericElements = 0;
   for (const el of elements) {
     const style = styles.get(el)!;
     // Numeric meaning is explicit for live values. Numeric table cells are inferred.
-    const numericCell = el.matches('td') && /^[+−-]?[\d\s,.:%$€£]+$/.test((el.textContent ?? '').trim()) && /\d/.test(el.textContent ?? '');
+    const numericCell = el.matches('td') && isNumber(el.textContent ?? '');
     if (el.matches('[data-ui-number]') || numericCell) {
       numericElements++;
       const numberStyles = [el, ...descendants(el)].filter(hasVisibleContent).flatMap(node => {
@@ -310,6 +318,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
   }
   const copyText = new Map<Element, string>();
+  // Soft hyphens and zero-width characters do not change the words that people read.
+  const invisibleFormat = (text: string) => text.replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, '');
   const textOf = (el: Element): string => {
     if (copyText.has(el)) return copyText.get(el)!;
     if (el.matches('pre, code, kbd, samp')) return '\0';
@@ -320,7 +330,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (!item) return '';
       return item.style.display.startsWith('inline') || item.style.display === 'contents' ? item.text : `\n${item.text}\n`;
     };
-    const content = (placeholderStyle(el) ? el.getAttribute('placeholder')! : el instanceof HTMLTextAreaElement ? el.value : el.matches('input[type="button"], input[type="submit"], input[type="reset"]') ? (el as HTMLInputElement).value : renderedChildNodes(el).map(node => {
+    // A closed select shows only its chosen option. The option boxes have no size.
+    // A list box paints option labels in a browser shadow tree, so their text nodes have no boxes.
+    const closedSelect = el instanceof HTMLSelectElement && !el.matches('select[multiple], select[size]:not([size="0"]):not([size="1"])');
+    const content = (placeholderStyle(el) ? el.getAttribute('placeholder')! : closedSelect ? el.selectedOptions[0]?.label ?? '' : el instanceof HTMLOptionElement ? (visible(el) ? el.label : '') : el instanceof HTMLTextAreaElement ? el.value : el.matches('input[type="button"], input[type="submit"], input[type="reset"]') ? (el as HTMLInputElement).value : renderedChildNodes(el).map(node => {
       if (node.nodeType === Node.TEXT_NODE) return hasRenderedText(el) ? node.textContent : '';
       if (node.nodeType !== Node.ELEMENT_NODE) return '';
       if ((node as Element).tagName === 'BR') return '\n';
@@ -328,13 +341,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const display = getComputedStyle(node as Element).display;
       return display.startsWith('inline') || display === 'contents' ? content : `\n${content}\n`;
     }).join(''));
-    const text = (generatedText('::before') + content + generatedText('::after')).replace(/\s+/g, ' ').toLowerCase();
+    const text = invisibleFormat(generatedText('::before') + content + generatedText('::after')).replace(/\s+/g, ' ').toLowerCase();
     copyText.set(el, text);
     return text;
   };
   for (const el of allElements.filter(el => hasVisibleContent(el) && !closest(el, 'pre, code, kbd, samp'))) {
     for (const phrase of policy.bannedCopy) {
-      const normalized = phrase.replace(/\s+/g, ' ').toLowerCase();
+      const normalized = invisibleFormat(phrase).replace(/\s+/g, ' ').toLowerCase();
       if (textOf(el).includes(normalized) && !renderedChildNodes(el).some(child => child instanceof Element && textOf(child).includes(normalized)))
         add('copy', el, phrase, 'text without prohibited phrases', 'Remove the phrase or use specific text that helps the user.');
     }
@@ -494,6 +507,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   }
   const outside = (bounds: Bounds, rect: Bounds, x: boolean, y: boolean) => Object.entries(edgeInsets(bounds, rect)).filter(([edge, distance]) => distance < -1 && ((edge === 'left' || edge === 'right') ? x : y));
   const styleOf = (el: Element) => styles.get(el) ?? getComputedStyle(el);
+  // The alpha is the fourth comma-separated value or the value after the slash.
+  const clearColor = (color: string) => {
+    const args = /\(([^()]*)\)$/.exec(color.trim())?.[1];
+    const alpha = args?.includes('/') ? args.split('/')[1].trim() : args?.split(',')[3]?.trim();
+    return color === 'transparent' || alpha !== undefined && (alpha === 'none' || parseFloat(alpha) <= 0);
+  };
   // The viewport uses the overflow of html, or of body when html overflow is visible.
   // That element is the viewport and does not clip or scroll as a box.
   const viewportOverflowElement = (() => {
@@ -751,6 +770,32 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     else reasons.add('The content-inset rule has no matching content.');
     for (const reason of reasons) controlContentCoverage.unmeasured.push({ selector: selector(container), reason });
   }
+  // A label can wrap or grow past a control with a fixed height. Report text that crosses the painted top or bottom edge.
+  for (const control of contentControls) {
+    if (control.matches('input, select')) continue;
+    const box = control.getBoundingClientRect(), style = styleOf(control);
+    const paintsBox = style.backgroundImage !== 'none' || style.boxShadow !== 'none' || !clearColor(style.backgroundColor) ||
+      parseFloat(style.borderTopWidth) > 0 && !clearColor(style.borderTopColor) || parseFloat(style.borderBottomWidth) > 0 && !clearColor(style.borderBottomColor);
+    if (!box.width || !box.height || !paintsBox) continue;
+    const spill = { top: 0, bottom: 0 };
+    for (const node of [control, ...descendants(control)]) {
+      if (visuallyHidden(node) || !hasRenderedText(node, { includeWhitespace: false })) continue;
+      // Badges, popups, and nested controls are placed on purpose. Clipped text belongs to the clipping check.
+      let label = true;
+      for (let owner = node; label && owner !== control; owner = parent(owner)!)
+        label = !contentControls.has(owner) && !['absolute', 'fixed'].includes(styleOf(owner).position) && !owner.matches('[role="tooltip"], [role="listbox"], [role="menu"], [role="dialog"]');
+      if (!label || contextFor(node).clips.some(clip => clip.y && composedContains(control, clip.element))) continue;
+      for (const rect of renderedTextRects(node)) {
+        // Text boxes include empty space above capitals and below the baseline. A quarter of the height always contains glyphs.
+        const space = rect.height / 4;
+        if (box.top - rect.top > space) spill.top = Math.max(spill.top, box.top - rect.top);
+        if (rect.bottom - box.bottom > space) spill.bottom = Math.max(spill.bottom, rect.bottom - box.bottom);
+      }
+    }
+    const edges = Object.entries(spill).filter(([, amount]) => amount > 1);
+    if (edges.length)
+      add('content-overflow', control, edges.map(([edge, amount]) => `${edge} text overflow ${Number(amount.toFixed(2))}px`).join(', '), 'label text inside the painted control', 'Use a minimum height instead of a fixed height, or give the label enough width to stay on one line.');
+  }
   const shapeBounds = (el: Element): Bounds | null => {
     const value = styleOf(el).clipPath;
     if (value === 'none') return null;
@@ -761,8 +806,26 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const inset = [top, right, bottom, left].map((value, index) => parseFloat(value) * (value.endsWith('%') ? (index % 2 ? el.offsetWidth : el.offsetHeight) / 100 : 1));
     return clientBounds(el, 'border-box', inset);
   };
+  // A display: contents element has no box. Its rendered children and text are its boxes.
+  const contentsBoxes = (el: Element): Bounds[] => renderedChildNodes(el).flatMap(node => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (!node.textContent?.trim()) return [];
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+    }
+    if (!(node instanceof Element) || !visible(node)) return [];
+    return styleOf(node).display === 'contents' ? contentsBoxes(node) : [node.getBoundingClientRect()];
+  });
   const reachableSize = (el: Element) => {
-    let { left, right, top, bottom } = el.getBoundingClientRect();
+    let { left, right, top, bottom }: Bounds = el.getBoundingClientRect();
+    let split = false;
+    if (styleOf(el).display === 'contents') {
+      const boxes = contentsBoxes(el);
+      // Several boxes or generated content do not make one measurable hit area.
+      split = boxes.length > 1 || generatedTextStyles(el).length > 0;
+      if (boxes.length === 1) ({ left, right, top, bottom } = boxes[0]);
+    }
     const { ancestors: layoutAncestors, clips } = contextFor(el);
     // Clip paths apply through the rendered ancestry, including outside the containing block.
     const ancestors: Element[] = [];
@@ -803,10 +866,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       maxHeight = Math.min(maxHeight, Math.max(0, bottom - top));
     }
     const unresolved = ancestors.some(node => styleOf(node).clipPath !== 'none' && !shapeBounds(node));
-    return { width: maxWidth, height: maxHeight, unresolved };
+    return { width: maxWidth, height: maxHeight, unresolved, split };
   };
   for (const el of controls) {
     const rect = reachableSize(el);
+    if (rect.split) {
+      add('control-size', el, 'display: contents hit area has several boxes', 'a measurable control hit area', 'Review the control hit area. Give the control its own box to make it measurable.', undefined, { status: 'unresolved' });
+      continue;
+    }
     if (rect.unresolved) add('control-size', el, 'clip-path hit area could not be measured', 'a measurable control hit area', 'Review the clipped control hit area.', undefined, { status: 'unresolved' });
     const minimum = policy.controlSizeRules.find(rule => el.matches(rule.selector) && innerWidth >= (rule.minViewportWidth ?? 1) && innerWidth <= (rule.maxViewportWidth ?? 10000))?.minSize ?? policy.minControlSize;
     if (rect.width + 0.1 < minimum || rect.height + 0.1 < minimum)
@@ -913,6 +980,26 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       return;
     }
   };
+  // Line boxes include empty space above and below the glyphs. A tight line height can clip that space without cutting text.
+  let glyphContext: CanvasRenderingContext2D | null | undefined;
+  const textGlyphRects = (el: Element): Bounds[] => [...el.childNodes].flatMap((node): Bounds[] => {
+    const lines = textNodeRects([node]);
+    const style = styleOf(el), transform = transformFor(el), text = node.textContent ?? '';
+    glyphContext ??= document.createElement('canvas').getContext('2d');
+    if (!lines.length || !glyphContext || !(el instanceof HTMLElement) || style.writingMode !== 'horizontal-tb' || style.textDecorationLine !== 'none' ||
+        !transform.is2D || Math.abs(transform.b) > 1e-8 || Math.abs(transform.c) > 1e-8 || transform.d <= 0) return lines;
+    glyphContext.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const metrics = glyphContext.measureText(style.textTransform === 'none' ? text : text + text.toUpperCase());
+    const height = metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
+    const scale = scaleFor(el).y;
+    return lines.map(line => {
+      // Keep the full line when the measured font does not match the rendered line.
+      if (!(height > 0) || Math.abs(line.height - height * scale) > 2 * scale) return line;
+      const above = Math.max(0, metrics.fontBoundingBoxAscent - metrics.actualBoundingBoxAscent) * scale;
+      const below = Math.max(0, metrics.fontBoundingBoxDescent - metrics.actualBoundingBoxDescent) * scale;
+      return { left: line.left, right: line.right, top: line.top + above, bottom: line.bottom - below };
+    });
+  });
   const clippedRect = (rect: Bounds, clips: Clip[], el: Element, includeSelf: boolean) => {
     const result = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
     for (const clip of clips) {
@@ -974,25 +1061,33 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         add('content-overflow', el, [...overflow].map(([edge, amount]) => `${edge} text overflow ${Number(amount.toFixed(2))}px`).join(', '), 'text inside the nearest data-ui-content container', 'Let text wrap or provide a local scroll region inside the marked container.', container);
     }
     if (!checkClipping) continue;
+    // Hidden from assistive technology and fully clipped: a waiting slide or a repeated copy, not cut-off text.
+    if (closest(el, '[aria-hidden="true"]') && rects.every(rect => {
+      const painted = clippedRect(rect, context.clips, el, true);
+      return painted.left >= painted.right || painted.top >= painted.bottom;
+    })) continue;
+    const glyphs = context.clips.some(clip => clip.y && rects.some(rect => outside(clip.bounds, rect, false, true).length)) ? [...textGlyphRects(el), ...(generated ?? [])] : rects;
     // A large negative indent hides the text of an icon button or an image link on purpose.
-    const shown = parseFloat(styleOf(el).textIndent) > -900 ? rects : rects.filter(rect => {
+    const shown = parseFloat(styleOf(el).textIndent) > -900 ? glyphs : glyphs.filter(rect => {
       const painted = clippedRect(rect, context.clips, el, true);
       return painted.left < painted.right;
     });
+    // Nested containers can cut the same text. Report it once, with the container that cuts the most.
+    const cuts = new Map<string, number>();
+    let tightest: { element: Element; amount: number } | undefined;
     for (const clip of context.clips) {
-      const cut = new Map<string, number>();
-      for (const rect of shown) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y')))
-        cut.set(edge, Math.max(cut.get(edge) ?? 0, -distance));
-      if (cut.size)
-        add('content-clipping', el, [...cut].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', clip.element);
+      if (!inReportScope(el) && !inReportScope(clip.element)) continue;
+      for (const rect of shown) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y'))) {
+        cuts.set(edge, Math.max(cuts.get(edge) ?? 0, -distance));
+        if (!tightest || -distance > tightest.amount) tightest = { element: clip.element, amount: -distance };
+      }
     }
+    if (tightest)
+      add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
   }
   const root = document.documentElement;
   const background = getComputedStyle(root).backgroundColor;
-  // The alpha is the fourth comma-separated value or the value after the slash.
-  const args = /\(([^()]*)\)$/.exec(background.trim())?.[1];
-  const alpha = args?.includes('/') ? args.split('/')[1].trim() : args?.split(',')[3]?.trim();
-  if (background === 'transparent' || alpha !== undefined && (alpha === 'none' || parseFloat(alpha) <= 0))
+  if (clearColor(background))
     add('root-background', root, background, 'an explicit root background color', 'Set the page background on html. Use the active theme color.');
   const overflow = Math.max(root.scrollWidth, document.body?.scrollWidth ?? 0) - root.clientWidth;
   if (overflow > 1) add('horizontal-overflow', root, `${overflow}px of overflow`, 'no page-level horizontal overflow', 'Fix the element that is wider than the page. Use a local scroll region for wide content.');
