@@ -257,6 +257,10 @@ Native select arrows and labels, native input content, CSS images, generated con
 
 Use a DOM icon to make arrow spacing measurable. A matching `contentInsetRules` entry replaces the automatic check for that control and can set component-specific edges and minimums. Existing `content-inset` exceptions also apply to automatic findings.
 
+## Control labels that leave the control
+
+A label can wrap to more lines than a fixed-height button can hold. The text then paints past the top or bottom of the button. This gives a `content-overflow` finding on the control. The check applies to buttons and custom dropdown controls that paint a background, border, or shadow. It does not check clipped labels, badges with absolute positions, or popups inside the control. Clipped labels belong to the `content-clipping` check.
+
 ## Icon and label gaps
 
 Buttons are checked by default for the space between a DOM icon (`svg`, `img`, or `canvas`) and the visible label text on the same line. The default minimum is 4 px. Set `minControlContentGap` in `ui-policy.json` to change it. The value must be a finite, nonnegative number of CSS pixels.
