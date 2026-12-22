@@ -11,14 +11,17 @@ export async function auditCases(id: string, rule: RuleId, cases: { name: string
   const reports: { name: string; width: number; colorScheme: string; report: PageReport }[] = [];
   await mkdir('test-results', { recursive: true });
   try {
-    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) for (const entry of cases) {
+    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
+      // One page keeps the compiled accessibility engine. A blank document between cases removes all page state.
       const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
-      try {
+      for (const entry of cases) {
+        await page.goto('about:blank');
         await page.setContent(entry.html);
         const report = await checkPage(page, entry.policy);
         reports.push({ name: entry.name, width, colorScheme, report });
         assert.deepEqual(report.findings.filter(f => f.rule === rule).map(f => f.status ?? 'failed'), entry.expected, `${id}: ${entry.name}, ${width}px, ${colorScheme}: ${JSON.stringify(report.findings)}`);
-      } finally { await page.close(); }
+      }
+      await page.close();
     }
   } finally {
     await writeFile(`test-results/${id}.json`, JSON.stringify(reports, null, 2));
