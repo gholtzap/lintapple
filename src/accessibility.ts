@@ -118,6 +118,9 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
     const generatedLabel = (el: Element) => [el, ...descendants(el)].some(node => visible(node) && generatedTextStyles(node).some(({ text }) => label(text)));
     for (const el of controls.filter(el => !el.matches(':disabled') && !el.closest('[aria-disabled="true"]'))) {
       if (!engine.commons.dom.isVisibleOnScreen(el) || label(engine.commons.text.visible(el)) || el.matches('input') || generatedLabel(el)) continue;
+      // A clickable card, a video cover, or a drop zone is not an icon button. A tooltip would cover its content.
+      const { width, height } = el.getBoundingClientRect();
+      if (width >= 96 && height >= 96) continue;
       const ids = `${el.getAttribute('aria-describedby') || ''} ${el.getAttribute('data-ui-tooltip') || ''}`.trim().split(/\s+/).filter(Boolean);
       const tooltip = ids.map(id => byId(el, id)).find(node => node?.getAttribute('role') === 'tooltip' && node.textContent?.trim());
       const pending = (el.getAttribute('data-ui-tooltip') ?? '').split(/\s+/).filter(Boolean).some(id => !byId(el, id));
