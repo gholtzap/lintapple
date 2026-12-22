@@ -304,3 +304,13 @@ test('tab panels can show child content without a wrapper box', async () => with
     assert.ok(result.findings.some(f => f.rule === 'control-state'));
   }
 }));
+
+test('a time limit that ends before the browser answers does not fail a correct widget', async () => withPage(async page => {
+  for (let run = 0; run < 5; run++) {
+    await page.setContent(menu());
+    passed(await checkInteractions(page, { timeout: 1, menus: [{ selector: '#menu', open: '#open', steps: [menuStep('ArrowDown', '#m2'), menuStep('End', '#m5')] }] }));
+    await page.setContent(menu({ fault: 'keys' }));
+    const broken = await checkInteractions(page, { timeout: 1, menus: [{ selector: '#menu', open: '#open', steps: [menuStep('ArrowDown', '#m2')] }] });
+    assert.ok(broken.findings.some(f => f.rule === 'keyboard-operation' && f.status === 'failed'), JSON.stringify(broken.findings));
+  }
+}));
