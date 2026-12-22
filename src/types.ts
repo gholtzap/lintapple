@@ -15,6 +15,7 @@ export interface Policy {
   minControlGap: number;
   controlGapRules: { selector: string; minGap: number }[];
   minControlInset: number;
+  minControlContentGap: number;
   controlContainers: string[];
   contentInsetRules: { selector: string; contentSelector: string; insets: Partial<Record<'left' | 'top' | 'right' | 'bottom', number>> }[];
   iconSizeRules: { selector: string; sizes: number[] }[];
@@ -171,5 +172,5 @@ export interface AxeEngine {
   teardown(): void;
   commons: { aria: { getRole(el: Element, options: { fallback: boolean }): string | null }; dom: { isVisibleOnScreen(el: Element): boolean }; text: { visible(el: Element): string; accessibleText(el: Element, context?: { inLabelledByContext?: boolean }): string }; color: { Color: new () => Color; getBackgroundColor(el: Element): Color | null; flattenColors(fg: Color, bg: Color): Color; getContrast(bg: Color, fg: Color): number } };
 }
-export interface AccessibilityInput { elements: Element[]; controls: Element[]; visible: Visibility['visible']; hasVisibleContent: Visibility['hasVisibleContent']; parent: Visibility['parent']; add: AddFinding; engine: AxeEngine }
+export interface AccessibilityInput { elements: Element[]; controls: Element[]; visible: Visibility['visible']; hasVisibleContent: Visibility['hasVisibleContent']; parent: Visibility['parent']; descendants: Visibility['descendants']; generatedTextStyles: Visibility['generatedTextStyles']; add: AddFinding; engine: AxeEngine }
 export interface AuditInput { policy: Policy; contrast: AxeEngine; accessibility: typeof auditAccessibility; format: typeof finding; visibility: Visibility; svgContrast?: SvgContrast[] }
