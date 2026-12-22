@@ -975,6 +975,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         add('content-overflow', el, [...overflow].map(([edge, amount]) => `${edge} text overflow ${Number(amount.toFixed(2))}px`).join(', '), 'text inside the nearest data-ui-content container', 'Let text wrap or provide a local scroll region inside the marked container.', container);
     }
     if (!checkClipping) continue;
+    // Hidden from assistive technology and fully clipped: a waiting slide or a repeated copy, not cut-off text.
+    if (closest(el, '[aria-hidden="true"]') && rects.every(rect => {
+      const painted = clippedRect(rect, context.clips, el, true);
+      return painted.left >= painted.right || painted.top >= painted.bottom;
+    })) continue;
     const glyphs = context.clips.some(clip => clip.y && rects.some(rect => outside(clip.bounds, rect, false, true).length)) ? [...textGlyphRects(el), ...(generated ?? [])] : rects;
     for (const clip of context.clips) {
       const cut = new Map<string, number>();
