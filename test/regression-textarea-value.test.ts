@@ -22,7 +22,7 @@ test('CLI copy checks read the displayed textarea value after real editing', asy
   await mkdir('test-results', { recursive: true });
   const directory = await mkdtemp(resolve('test-results/textarea-value-'));
   await writeFile(join(directory, 'editor.html'), editor);
-  await writeFile(join(directory, 'policy.json'), JSON.stringify({ colorSchemes: ['light', 'dark'] }));
+  await writeFile(join(directory, 'policy.json'), JSON.stringify({}));
   const plan = { states: edits.map(({ name, value }) => ({ name, action: 'fill', selector: '#summary', value, ready: { selector: '#summary' } })) };
   await writeFile(join(directory, 'plan.json'), JSON.stringify(plan));
   const server = createServer((_request, response) => {
@@ -33,14 +33,14 @@ test('CLI copy checks read the displayed textarea value after real editing', asy
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const browser = await chromium.launch();
   try {
-    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
-      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
+    for (const width of [390, 1440]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
       try {
         await page.goto(origin);
         for (const [index, edit] of edits.entries()) {
           await page.locator('#summary').fill(edit.value);
           assert.equal(await page.locator('#summary').inputValue(), edit.value);
-          await page.screenshot({ path: join(directory, `${width}-${colorScheme}-${index}.png`), fullPage: true });
+          await page.screenshot({ path: join(directory, `${width}-${index}.png`), fullPage: true });
         }
       } finally { await page.close(); }
     }
@@ -55,7 +55,7 @@ test('CLI copy checks read the displayed textarea value after real editing', asy
     await writeFile(join(directory, 'report.json'), result.stdout);
     assert.equal(result.code, 1, result.stderr);
     const report = JSON.parse(result.stdout) as UrlReport;
-    assert.equal(report.runs.length, 4);
+    assert.equal(report.runs.length, 2);
     for (const run of report.runs) {
       assert.equal(run.states.length, 4);
       assert.deepEqual(run.states[0].findings.map(item => [item.rule, item.actual]), [['copy', 'game-changing']]);

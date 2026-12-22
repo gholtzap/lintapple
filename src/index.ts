@@ -1,9 +1,10 @@
 import type { Page, Frame, JSHandle } from 'playwright';
-import type { Policy, PageReport, InteractionPlan, InteractionReport, CheckOptions, PageCheckOptions, UrlReport, AxeEngine, Visibility, Finding, SuppressedFinding } from './types.js';
+import type { Policy, PageReport, InteractionPlan, InteractionReport, CheckOptions, PageCheckOptions, UrlReport, PageTools, Finding, SuppressedFinding } from './types.js';
 import policyDefaults from '../ui-policy.json' with { type: 'json' };
 export type * from './types.js';
 import { launchBrowser, waitForPageLayout } from './browser.js';
-import axe from 'axe-core';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { audit } from './audit.js';
 import { auditAccessibility } from './accessibility.js';
 import { finding, summarizeFindings } from './report.js';
@@ -16,9 +17,33 @@ import { findTextOverlaps } from './text-overlap.js';
 import { measureTextContrast } from './pixel-contrast.js';
 
 // Load the module export without assigning the app's global property.
-const engineSource = axe.source.replace('window.axe = axe;', '');
-if (engineSource === axe.source) throw new Error('The accessibility engine export could not be isolated.');
+const engineFile = readFileSync(fileURLToPath(import.meta.resolve('axe-core/axe.min.js')), 'utf8');
+// Keep the engine out of the page's global object.
+const engineSource = engineFile.replace('window.axe=axe', 'void 0');
+if (engineSource === engineFile) throw new Error('The accessibility engine export could not be isolated.');
 const defaultPageTimeout = 15000;
+
+const toolSource = () => `({
+  contrast: (() => { const module = { exports: {} }; const define = undefined; ${engineSource}\n return module.exports; })(),
+  accessibility: (${auditAccessibility.toString()}),
+  format: (${finding.toString()}),
+  createVisibility: (${createVisibility.toString()}),
+  audit: (${audit.toString()})
+})`;
+
+// The tools are large, so keep them in the document for the next check. A navigation removes them.
+const idleTools = new WeakMap<Frame, JSHandle<PageTools>>();
+
+async function takeTools(page: Page | Frame, frame: Frame): Promise<JSHandle<PageTools>> {
+  const idle = idleTools.get(frame);
+  // Checks that overlap must not share an engine, because a run changes its state.
+  idleTools.delete(frame);
+  if (idle) {
+    try { await idle.evaluate(tools => tools.contrast.reset()); return idle; }
+    catch { await idle.dispose(); /* The document was replaced. */ }
+  }
+  return page.evaluateHandle<PageTools>(toolSource());
+}
 
 export const ruleIds = ['font-family', 'font-size', 'copy', 'broken-text', 'control-size', 'control-gap', 'control-inset', 'control-content-gap', 'content-inset', 'icon-size', 'image-framing', 'layout-gap', 'layout-separation', 'layout-alignment', 'layout-stability', 'tabular-numbers', 'numeric-alignment', 'nested-radius', 'root-background', 'horizontal-overflow', 'viewport-bounds', 'content-clipping', 'content-overflow', 'text-overlap', 'text-contrast', 'font-loading', 'image-loading', 'image-distortion', 'accessible-name', 'form-label', 'aria-reference', 'label-consistency', 'control-state', 'keyboard-operation', 'focus-visible', 'focus-obscured', 'dialog-focus', 'icon-button-tooltip', 'native-tooltip-conflict', 'target-size'] as const;
 export const defaultPolicy: Policy = { ...policyDefaults, colorSchemes: policyDefaults.colorSchemes.map(scheme => { if (scheme !== 'light' && scheme !== 'dark') throw new Error('Invalid default color scheme.'); return scheme; }) };
@@ -142,19 +167,14 @@ async function checkDocument(page: Page | Frame, policy: Policy, options: PageCh
 async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckOptions): Promise<PageReport> {
   const svgContrast = await svgTextContrast(page, options.scope);
   const textOverlaps = await findTextOverlaps(page);
-  const handles: JSHandle<unknown>[] = [];
+  const frame = 'mainFrame' in page ? page.mainFrame() : page;
+  const tools = await takeTools(page, frame);
+  let reusable = false;
   try {
-    const contrast = await page.evaluateHandle<AxeEngine>(`(() => { const module = { exports: {} }; const define = undefined; ${engineSource}\n return module.exports; })()`);
-    handles.push(contrast);
-    const accessibility = await page.evaluateHandle<typeof auditAccessibility>(`(${auditAccessibility.toString()})`);
-    handles.push(accessibility);
-    const format = await page.evaluateHandle<typeof finding>(`(${finding.toString()})`);
-    handles.push(format);
-    const visibility = await page.evaluateHandle<Visibility>(`(${createVisibility.toString()})()`);
-    handles.push(visibility);
-    const result = await page.evaluate(audit, { policy, contrast, accessibility, format, visibility, svgContrast, textOverlaps, options });
+    const result = await page.evaluate(({ tools, ...input }) => tools.audit({ ...input, contrast: tools.contrast, accessibility: tools.accessibility, format: tools.format, visibility: tools.createVisibility() }),
+      { tools, policy, svgContrast, textOverlaps, options });
+    reusable = true;
     result.findings = await measureTextContrast(page, result.findings);
-    const frame = 'mainFrame' in page ? page.mainFrame() : page;
     const descendants = (parent: Frame): Frame[] => parent.childFrames().flatMap(child => [child, ...descendants(child)]);
     const path = (frame: Frame): string => {
       const parent = frame.parentFrame();
@@ -163,7 +183,10 @@ async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckO
     const describe = (frame: Frame) => ({ url: frame.url(), name: frame.name(), path: path(frame) });
     return { ...result, ...(options.scope ? { scope: options.scope } : {}), findings: result.findings.map(item => ({ ...item, documentUrl: frame.url(), framePath: path(frame) })), frameCoverage: { checked: describe(frame), omitted: descendants(frame).map(describe) } };
   }
-  finally { await Promise.all(handles.map(handle => handle.dispose())); }
+  finally {
+    if (reusable && !idleTools.has(frame)) idleTools.set(frame, tools);
+    else await tools.dispose();
+  }
 }
 
 export async function checkInteractions(page: Page, plan: Partial<InteractionPlan>, input: Partial<Policy> = {}, { timeout = defaultPageTimeout } = {}): Promise<InteractionReport> {

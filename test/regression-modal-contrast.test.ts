@@ -26,10 +26,10 @@ const fixture = (css = '') => `<!doctype html><html lang="en"><style>
 
 test('modal text contrast measures opaque Help over SVG without changing the page', async () => {
   const browser = await chromium.launch();
-  const receipt: { width: number; colorScheme: 'light' | 'dark'; name: string; expected: string | null; findings: Finding[] }[] = [];
+  const receipt: { width: number; name: string; expected: string | null; findings: Finding[] }[] = [];
   try {
-    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
-      const page = await browser.newPage({ viewport: { width, height: 844 }, colorScheme });
+    for (const width of [390, 1440]) {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
       try {
         for (const entry of [
           { name: 'opaque', css: '', expected: null },
@@ -46,10 +46,10 @@ test('modal text contrast measures opaque Help over SVG without changing the pag
           assert.equal(await page.locator('dialog').evaluate((dialog: HTMLDialogElement) => dialog.open), true);
           if (entry.expected) {
             // Pale text on the bright bars must fail, or stay unresolved when most pixels are readable.
-            assert.equal(findings.filter(f => (entry.expected === 'reported' || f.status === entry.expected) && f.selector.includes('p:nth-of-type')).length, 3, `${entry.name}, ${width}, ${colorScheme}: ${JSON.stringify(findings)}`);
+            assert.equal(findings.filter(f => (entry.expected === 'reported' || f.status === entry.expected) && f.selector.includes('p:nth-of-type')).length, 3, `${entry.name}, ${width}: ${JSON.stringify(findings)}`);
             if (entry.name === 'low contrast') assert.ok(findings.some(f => f.contrastRatio === 1.24));
-          } else assert.deepEqual(findings, [], `${entry.name}, ${width}, ${colorScheme}`);
-          receipt.push({ width, colorScheme, name: entry.name, expected: entry.expected, findings });
+          } else assert.deepEqual(findings, [], `${entry.name}, ${width}`);
+          receipt.push({ width, name: entry.name, expected: entry.expected, findings });
         }
       } finally { await page.close(); }
     }

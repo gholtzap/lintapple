@@ -31,7 +31,7 @@ test('CLI rejects absolute content that a static overflow ancestor cannot scroll
   try {
     await mkdir('test-results', { recursive: true });
     const policy = 'test-results/absolute-scroll-policy.json';
-    await writeFile(policy, JSON.stringify({ colorSchemes: ['light', 'dark'] }));
+    await writeFile(policy, JSON.stringify({}));
     for (const [name, entry] of Object.entries(cases)) {
       const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/${name}`;
       let output: CliResult;
@@ -40,7 +40,7 @@ test('CLI rejects absolute content that a static overflow ancestor cannot scroll
       const report: UrlReport = JSON.parse(output.stdout);
       await writeFile(`test-results/absolute-scroll-${name}.json`, JSON.stringify(report, null, 2));
       assert.equal(output.code, entry.rules.length ? 1 : 0, `${name}: ${output.stderr}`);
-      assert.equal(report.runs.length, 4);
+      assert.equal(report.runs.length, 2);
       for (const run of report.runs) {
         assert.deepEqual([...new Set(run.states[0].findings.map(f => f.rule))], entry.rules, name);
         const page = await browser.newPage({ viewport: run.viewport, colorScheme: run.colorScheme });

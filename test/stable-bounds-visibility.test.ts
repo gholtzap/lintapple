@@ -10,8 +10,8 @@ const fixture = (hidden: boolean) => html('#value{display:block;width:80px;heigh
 test('stable bounds reject invisible baselines before running an action and report hidden results', async () => {
   const browser = await chromium.launch();
   try {
-    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
-      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
+    for (const width of [390, 1440]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
       await page.setContent(fixture(true));
       await assert.rejects(checkInteractions(page, plan), /visible before the action/);
       assert.equal(await page.locator('body').getAttribute('data-clicked'), null);

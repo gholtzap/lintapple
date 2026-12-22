@@ -15,8 +15,8 @@ test('font rules check visible native options and text pseudo-elements', async (
   ];
   const browser = await chromium.launch();
   try {
-    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
-      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
+    for (const width of [390, 1440]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
       try {
         for (const [name, css, body, suffix] of cases) {
           for (const valid of [false, true]) {

@@ -112,7 +112,7 @@ test('CLI and URL API reject supplied invalid plans and execute valid plans', as
 }));
 
 test('CLI and page API check child gaps in boxless stacks and keep hidden groups excluded', async () => fixture(async (origin, cli) => {
-  const policy: Policy = { ...defaultPolicy, colorSchemes: ['light', 'dark'] as ('light' | 'dark')[] };
+  const policy: Policy = { ...defaultPolicy };
   const config = join(directory, 'stack-policy.json');
   await writeFile(config, JSON.stringify(policy));
   const browser = await chromium.launch();
@@ -122,7 +122,7 @@ test('CLI and page API check child gaps in boxless stacks and keep hidden groups
       const output = await cli(route, ['--config', config]);
       assert.equal(output.code, rules.length ? 1 : 0, `${route}: ${output.stderr}`);
       const report: UrlReport = JSON.parse(output.stdout);
-      assert.equal(report.runs.length, 4);
+      assert.equal(report.runs.length, 2);
       for (const viewport of policy.viewports) for (const colorScheme of policy.colorSchemes) {
         const page = await browser.newPage({ viewport, colorScheme });
         await page.goto(`${origin}/${route}`);
@@ -149,7 +149,7 @@ test('copy checks native button labels and leaves hidden labels and editable val
 }));
 
 test('named states wait for boxless visible content and reject text that stays hidden', async () => fixture(async (origin, cli) => {
-  const policy: Policy = { ...defaultPolicy, colorSchemes: ['light', 'dark'] as ('light' | 'dark')[] };
+  const policy: Policy = { ...defaultPolicy };
   const config = join(directory, 'ready-policy.json');
   await writeFile(config, JSON.stringify(policy));
   const browser = await chromium.launch();

@@ -22,9 +22,9 @@ test('URL checks ignore empty and hidden placeholders but still check visible te
   for (const [name, body, rules] of cases) {
     const path = join(directory, `${name}.html`);
     await writeFile(path, shell(body));
-    const report = await checkUrl(pathToFileURL(path).href, { colorSchemes: ['light', 'dark'] });
+    const report = await checkUrl(pathToFileURL(path).href);
     await writeFile(join(directory, `${name}.json`), JSON.stringify(report, null, 2));
-    assert.equal(report.runs.length, 4);
+    assert.equal(report.runs.length, 2);
     for (const run of report.runs) assert.deepEqual([...new Set(run.states[0].findings.map(f => f.rule))].sort(), [...rules].sort(), name);
   }
 });

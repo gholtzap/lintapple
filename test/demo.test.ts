@@ -14,22 +14,25 @@ test('demo examples report expected errors, fixes pass, and all routes and contr
   if (server) await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = process.env.LINTAPPLE_ORIGIN || `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
   const browser = await chromium.launch();
-  const page = await browser.newPage({ reducedMotion: 'reduce' });
-  const examples: (PageReport & {rule: string; state: string; theme: string; viewport: {width: number; height: number}; interaction?: string})[] = [];
-  const shellChecks: (PageReport & { name: string })[] = [];
+  type Example = PageReport & {rule: string; state: string; theme: string; viewport: {width: number; height: number}; interaction?: string};
+  type ShellCheck = PageReport & { name: string };
+  const examples: Example[] = [];
+  const shellChecks: ShellCheck[] = [];
   const consoleErrors: string[] = [];
-  page.on('pageerror', error => consoleErrors.push(error.message));
-  const clean = async (name: string) => {
-    const report = await checkPage(page, policy);
-    shellChecks.push({ name, ...report });
-    await mkdir(new URL('../../test-results/', import.meta.url), { recursive: true });
-    await writeFile(new URL('../../test-results/demo-ui.json', import.meta.url), JSON.stringify(shellChecks, null, 2));
-    assert.deepEqual(report.findings, [], `${name}: ${JSON.stringify(report.findings)}`);
-    assert.doesNotMatch(await page.locator('main').innerText(), /\b(?:\d+ findings?|No findings)\b/);
+  const openPage = async (viewport = { width: 1280, height: 720 }) => {
+    const page = await browser.newPage({ viewport, reducedMotion: 'reduce' });
+    page.on('pageerror', error => consoleErrors.push(error.message));
+    const clean = async (name: string) => {
+      const report = await checkPage(page, policy);
+      shellChecks.push({ name, ...report });
+      assert.deepEqual(report.findings, [], `${name}: ${JSON.stringify(report.findings)}`);
+      assert.doesNotMatch(await page.locator('main').innerText(), /\b(?:\d+ findings?|No findings)\b/);
+    };
+    return { page, clean };
   };
   try {
-    for (const viewport of [{ width: 248, height: 180 }, { width: 330, height: 200 }, ...defaultPolicy.viewports]) {
-      await page.setViewportSize(viewport);
+    const checkSpecimens = async (viewport: { width: number; height: number }) => {
+      const { page } = await openPage(viewport);
       for (const theme of ['light', 'dark'] as const) for (const rule of rules) for (const state of ['before', 'after']) {
         await page.goto(`${origin}/demo/specimen.html?rule=${rule.id}&state=${state}&theme=${theme}`);
         await page.locator('body[data-ready="true"]').waitFor();
@@ -80,10 +83,10 @@ test('demo examples report expected errors, fixes pass, and all routes and contr
           }
         }
       }
-    }
-    await writeFile(new URL('../../test-results/demo-specimens.json', import.meta.url), JSON.stringify(examples, null, 2));
-    for (const viewport of [...defaultPolicy.viewports, { width: 768, height: 900 }]) {
-      await page.setViewportSize(viewport);
+      await page.close();
+    };
+    const checkGallery = async (viewport: { width: number; height: number }) => {
+      const { page, clean } = await openPage(viewport);
       await page.goto(`${origin}/demo/`);
       await page.locator('body[data-ready="true"]').waitFor();
       await page.getByRole('heading', { name: 'About', level: 1, exact: true }).waitFor();
@@ -272,7 +275,14 @@ test('demo examples report expected errors, fixes pass, and all routes and contr
         await clean(`Index focus, ${theme}, ${viewport.width}px`);
         await page.locator('[data-rule] [data-state="before"]').evaluateAll(buttons => buttons.forEach(button => (button as HTMLElement).click()));
       }
-    }
+      await page.close();
+    };
+    // Each viewport has its own page, so the groups do not wait for each other.
+    await Promise.all([
+      ...[{ width: 248, height: 180 }, { width: 330, height: 200 }, ...defaultPolicy.viewports].map(checkSpecimens),
+      ...[...defaultPolicy.viewports, { width: 768, height: 900 }].map(checkGallery),
+    ]);
+    const { page, clean } = await openPage({ width: 768, height: 900 });
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto(`${origin}/demo/`);
     await page.locator('body[data-ready="true"]').waitFor();
@@ -329,6 +339,9 @@ test('demo examples report expected errors, fixes pass, and all routes and contr
     await writeFile(new URL(process.env.LINTAPPLE_ORIGIN ? '../../test-results/production-matrix.json' : '../../test-results/demo-matrix.json', import.meta.url), `${JSON.stringify({ command: process.env.LINTAPPLE_ORIGIN ? 'Production package and browser verification' : 'npm run demo:check', origin, policy: 'ui-policy.json', examples }, null, 2)}\n`);
     console.log(`Checked ${examples.length} specimen states and ${shellChecks.length} page states. All after states pass. Before states match the expected results.`);
   } finally {
+    await mkdir(new URL('../../test-results/', import.meta.url), { recursive: true });
+    await writeFile(new URL('../../test-results/demo-ui.json', import.meta.url), JSON.stringify(shellChecks, null, 2));
+    await writeFile(new URL('../../test-results/demo-specimens.json', import.meta.url), JSON.stringify(examples, null, 2));
     await browser.close();
     if (server) await new Promise<void>((resolve, reject: (reason?: unknown) => void) => server.close(error => error ? reject(error) : resolve()));
   }
