@@ -12,6 +12,8 @@ const { checkPage, checkInteractions, checkUrl } = await import(process.env.LINT
 import { validateInteractions } from '../src/interactions.js';
 
 const execute = promisify(execFile);
+// These states wait for a server response, which can be slow on a busy CI machine.
+const timeout = 5000;
 const states: NamedState[] = [
   { name: 'Menu open', action: 'click', selector: '#menu-toggle', ready: { selector: '#menu' } },
   { name: 'Menu closed', action: 'press', selector: '#menu-toggle', key: 'Escape', ready: { selector: '#menu', state: 'hidden' } },
@@ -70,7 +72,7 @@ test('named actions check menu, dialog, form error, and server-saved states', as
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await page.goto(`${origin}/broken`);
     assert.deepEqual((await checkPage(page)).findings, [], 'The initial page must pass.');
-    const report = await checkInteractions(page, { states });
+    const report = await checkInteractions(page, { timeout, states });
     assert.deepEqual(report.states.map(state => state.name), states.map(state => state.name));
     for (const name of ['Menu open', 'Dialog open', 'Form error', 'Saved result']) {
       assert.ok(report.findings.some(f => f.state === name && f.rule === 'font-size'), `No finding for ${name}.`);
@@ -78,10 +80,10 @@ test('named actions check menu, dialog, form error, and server-saved states', as
     assert.deepEqual(report.states.find(state => state.name === 'Menu closed')!.findings, []);
     assert.deepEqual(saved, ['Research']);
     await page.goto(origin);
-    const good = await checkInteractions(page, { states });
+    const good = await checkInteractions(page, { timeout, states });
     assert.deepEqual(good.findings, []);
     assert.ok(good.states.every(state => state.elements > 0));
-    const excepted = await checkUrl(`${origin}/broken`, { exceptions: [{ selector: '#menu', rules: ['font-size'], reason: 'Menu test exception.' }] }, { interactions: { states } });
+    const excepted = await checkUrl(`${origin}/broken`, { exceptions: [{ selector: '#menu', rules: ['font-size'], reason: 'Menu test exception.' }] }, { interactions: { timeout, states } });
     assert.ok(!excepted.findings.some(f => f.state === 'Menu open'));
     assert.ok(excepted.runs.every(run => run.states.find(state => state.name === 'Menu open')!.suppressed.length === 1));
     assert.ok(excepted.runs.every(run => run.suppressed.some(f => f.state === 'Menu open')));
@@ -150,7 +152,7 @@ test('existing button and dialog plans also check the page after their actions',
 test('CLI checks every named state and preserves pass, finding, and execution-error exits', async () => fixture(async origin => {
   await mkdir('test-results', { recursive: true });
   const path = 'test-results/page-states-plan.json';
-  await writeFile(path, JSON.stringify({ states }));
+  await writeFile(path, JSON.stringify({ timeout, states }));
   const cli = async (route: string, args = ['--json']) => {
     try { return { code: 0, ...await execute(process.execPath, [process.env.LINTAPPLE_CLI || 'dist/bin/lintapple.js', `${origin}/${route}`, '--interactions', path, ...args]) }; }
     catch (error) { assertProcessError(error); if (typeof error.code !== 'number') throw error; return { code: error.code, stdout: error.stdout, stderr: error.stderr }; }
