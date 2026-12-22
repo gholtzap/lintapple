@@ -19,3 +19,10 @@ Keep elements and text within the horizontal viewport. Fixed elements and open d
 Keep normal text contrast at or above 4.5:1 and large text contrast at or above 3:1. Unresolved contrast findings require review; they are not passes. Check placeholders and color changes on hover and focus.
 
 The checker cannot prove visual quality, correct wording, or test coverage. State which routes and states you checked.
+
+## CI on GitHub or the Mac mini
+
+- The full CI system for this repository must run on GitHub and on Gavin's Mac mini. There must be no gaps: every workflow, job, check, and platform target must run on either host with the same result.
+- Do not add a CI job, step, check, secret, or dependency that only one host can run. When you change CI, prove it runs on both hosts, or report which host you could not test.
+- Switch a repository's CI host with `~/mini-ci/ci-host github --repo <owner>/<repo>` or `~/mini-ci/ci-host mini --repo <owner>/<repo>`.
+- If a GitHub billing problem or spending limit stops CI, switch this repository's CI to the Mac mini. If GitHub Actions cannot run at all, push to the git server hosted on the Mac mini and run the full CI there. Never skip or bypass CI because of a billing problem.

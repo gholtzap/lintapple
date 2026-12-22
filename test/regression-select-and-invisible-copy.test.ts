@@ -6,6 +6,8 @@ test('copy checks the shown option of a closed select', () => auditCases('select
   { name: 'closed select', html: html('', '<label>Pick <select><option>Click here</option></select></label>'), expected: ['failed'], policy },
   { name: 'closed select with a chosen option', html: html('', '<label>Pick <select><option>Other</option><option selected>Click here</option></select></label>'), expected: ['failed'], policy },
   { name: 'closed select with a hidden option', html: html('', '<label>Pick <select><option>Other</option><option>Click here</option></select></label>'), expected: [], policy },
+  { name: 'closed select with an option label', html: html('', '<label>Pick <select><option label="Click here">Other</option></select></label>'), expected: ['failed'], policy },
+  { name: 'closed select with text replaced by a label', html: html('', '<label>Pick <select><option label="Other">Click here</option></select></label>'), expected: [], policy },
   { name: 'list box', html: html('', '<label>Pick <select size="3"><option>Click here</option><option>Other</option></select></label>'), expected: ['failed'], policy },
   { name: 'hidden select', html: html('', '<label>Pick <select hidden><option>Click here</option></select></label>'), expected: [], policy },
 ]));

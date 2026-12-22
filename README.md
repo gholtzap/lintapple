@@ -8,7 +8,7 @@ It should be impossible for AI to make a bad UI.
 
 [npm](https://www.npmjs.com/package/lintapple) · [Demo](https://lintapple.vercel.app/)
 
-Page checks include open shadow roots. Finding selectors use Playwright's `>> :scope >` path to name elements inside them. Native CSS selectors in policies still follow each root's CSS scope. Closed shadow roots are not accessible to the checker.
+Page checks include open shadow roots. Finding selectors use Playwright's `>> :scope >` path to name elements inside them. Native CSS selectors in policies still follow each root's CSS scope. Action groups, button containers, content containers, and clipping areas use the rendered tree: slotted elements and shadow content belong to the groups and containers around their hosts. Closed shadow roots are not accessible to the checker.
 
 ## Install
 
@@ -114,7 +114,7 @@ Text and JSON reports list checked files, enabled rules, the ESLint config, sele
 
 Suggestions are unverified and are never applied. Check the result in the browser before accepting a replacement. For example, replacing `text-[14px]` with `text-product-body` can change line height. A `rem` value also depends on the app's root font size. ESLint ignores and inline suppressions apply.
 
-Exit codes: `0` means the enabled rules passed on the listed files; `1` means findings, including warnings; `2` means the check could not finish. Parser errors, missing setup, and a scan with no files that have design rules are not passes. Files listed as skipped have no design-check coverage. Configuration and startup errors go to stderr, including with `--json`.
+Exit codes: `0` means the enabled rules passed on the listed files; `1` means findings, including warnings; `2` means the check could not finish. Parser errors, missing setup, inline comments that name an unknown rule, and a scan with no files that have design rules are not passes. Files listed as skipped have no design-check coverage. This includes files that ESLint ignores. ESLint's notice for an ignored file is not a finding. Configuration and startup errors go to stderr, including with `--json`.
 
 For Vue, use the existing `vue-eslint-parser` setup and enable the component rule in ESLint:
 
@@ -191,6 +191,8 @@ Add these attributes for checks that need layout information:
 | `data-ui-radius` | An outer surface with equal corner radii and insets. |
 | `data-ui-radius-inner` | Its direct inner surface. Its radius must equal the outer radius minus the inset. |
 
+Stack and alignment checks do not use visually hidden elements, such as a screen reader label with a 1px clipped box.
+
 A table cell that contains only a number must show its digits at the right content edge. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
 
 The `tabular-numbers` check applies to `data-ui-number` values and numeric table cells. It measures the digits 0 to 9 in the font, font features, and letter spacing that paint each number. Equal widths pass, also without `font-variant-numeric: tabular-nums`. Different widths fail, also with that declaration, for example when the font has no tabular figures. The result applies to the fonts in the checked browser. A system font can have different digit widths on a different platform.
@@ -220,6 +222,8 @@ The first rule that matches a group supplies its alignment and item selectors. N
 
 ## Automatic tooltip checks
 
+A button without a visible text label must have a linked text tooltip. Otherwise the check reports `icon-button-tooltip`. Visible text includes generated `::before` and `::after` text on the button and its descendants. A label must contain a letter or a digit. Icon-font glyphs in the Unicode Private Use Area and symbols, such as `✕`, are not labels.
+
 CLI and `checkUrl` scans open declared tooltips on hover and keyboard focus. They check the rendered page in each open state and check Escape dismissal and focus retention. While the hover tooltip is open, they resize to the other configured viewports. A tooltip can close on resize; if it stays open, it must fit. Resize findings retain the actual screen size.
 
 Triggers are discovered through `aria-describedby` references to existing `role="tooltip"` elements, or through `data-ui-tooltip` IDs. A `data-ui-tooltip` target can be created when the tooltip opens. Scans use hover, Tab, and Escape; they do not click triggers or submit forms. Explicit tooltip plans take priority for their triggers. Automatic discovery runs after the supplied interaction plan, on the resulting page state.
@@ -246,6 +250,16 @@ Native select arrows and labels, native input content, CSS images, generated con
 
 Use a DOM icon to make arrow spacing measurable. A matching `contentInsetRules` entry replaces the automatic check for that control and can set component-specific edges and minimums. Existing `content-inset` exceptions also apply to automatic findings.
 
+## Icon and label gaps
+
+Buttons are checked by default for the space between a DOM icon (`svg`, `img`, or `canvas`) and the visible label text on the same line. The default minimum is 4 px. Set `minControlContentGap` in `ui-policy.json` to change it. The value must be a finite, nonnegative number of CSS pixels.
+
+The check measures from the rendered icon box to the painted label glyphs, with a 0.1 px tolerance. A space character between the icon and the label counts as part of the gap. Leading icons, trailing icons, right-to-left layouts, negative margins, transforms, and open shadow roots affect the measurement. An icon that overlaps the label gives a negative gap.
+
+Icon-only buttons, hidden icons, and visually hidden labels are not checked. An icon above or below its label is not checked. CSS images and generated content are not measured.
+
+A `control-content-gap` finding names the button, the icon as the related element, the measured gap, and the minimum.
+
 ## Custom content insets
 
 Use `contentInsetRules` in `ui-policy.json` to check the space between a component's inner edges and selected content. The default list is empty. Controls still receive the automatic check described above.
@@ -264,7 +278,7 @@ Use `contentInsetRules` in `ui-policy.json` to check the space between a compone
 
 The first rule whose `selector` matches a container applies. `contentSelector` selects descendant element boxes. A nested container that matches the same selector owns its own content. Hidden content and selectors with no visible matches are skipped. Raw text nodes and pseudo-elements are not measured; wrap text in an element if it needs this check.
 
-Choose physical edges from `left`, `top`, `right`, and `bottom`. Values must be finite, nonnegative CSS pixel minimums. Omitted edges are not checked. The rule measures rendered distances from inside the border, with a 0.1 px tolerance. Borders do not count as padding. Transforms and absolute positions affect the measurement.
+Choose physical edges from `left`, `top`, `right`, and `bottom`. Values must be finite, nonnegative CSS pixel minimums. Omitted edges are not checked. The rule measures rendered distances from inside the border, with a 0.1 px tolerance. Borders do not count as padding. Transforms and absolute positions affect the measurement. In a container that scrolls, the check measures from the edges of the full scroll area, so the scroll position does not change the result. The browser rounds the scroll size to whole pixels, so a scrolling axis has a 0.5 px larger tolerance. The `control-inset` check uses the same measurement.
 
 A `content-inset` finding names the content element, its container, the failing edge, the measured distance, and the configured minimum. This rule does not change the existing `control-inset` check.
 
@@ -297,7 +311,9 @@ The check uses the loaded image dimensions, the content box, `object-fit`, and
 `object-position`. It checks for image content outside a rectangular overflow
 or paint clip on the image or an ancestor. A finding identifies the edge,
 the cut in CSS pixels, and the clipping ancestor when applicable. A cut of 1 px
-or less is within tolerance.
+or less is within tolerance. The browser applies the overflow of `html`, or of
+`body` when `html` overflow is visible, to the viewport. That overflow does not
+crop images or clip text, because the viewport can scroll.
 
 Check the preview after the image loads. Unavailable image dimensions, masks,
 clip paths, mixed overflow modes on an image, and transforms that prevent
