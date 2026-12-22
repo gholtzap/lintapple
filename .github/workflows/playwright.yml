@@ -78,10 +78,13 @@ jobs:
             mapfile -t versions < "$RUNNER_TEMP/other-node-versions"
             [[ "${#versions[@]}" == 3 ]]
             for directory in "${versions[@]}"; do
-              # Each version writes to its own copy of the checkout.
+              # Each version writes its results to its own copy of the checkout.
               version=$("$directory/node" --version)
               copy="$RUNNER_TEMP/lintapple-$version"
-              cp -a . "$copy"
+              mkdir "$copy"
+              # The installed packages are only read, so the copies share them to save memory.
+              tar --create --exclude=./node_modules --exclude=./.git . | tar --extract --directory "$copy"
+              ln -s "$PWD/node_modules" "$copy/node_modules"
               (cd "$copy" && PATH="$directory:$PATH" node dist/scripts/ci-tests.js --node-version --concurrency=1) > "test-results/ci-tests-node-$version.log" 2>&1 &
               pids+=("$!")
             done
