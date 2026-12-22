@@ -36,7 +36,7 @@ test('zero-size clipping boxes produce findings instead of stopping the CLI or p
   try {
     await mkdir('test-results', { recursive: true });
     const policy = 'test-results/zero-size-policy.json';
-    await writeFile(policy, JSON.stringify({ colorSchemes: ['light', 'dark'] as ('light' | 'dark')[] }));
+    await writeFile(policy, JSON.stringify({}));
     for (const [name] of Object.entries(cases)) {
       const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/${name}`;
       const clipped = !['empty', 'good'].includes(name);
@@ -45,7 +45,7 @@ test('zero-size clipping boxes produce findings instead of stopping the CLI or p
       catch (error) { assertProcessError(error); if (typeof error.code !== 'number') throw error; output = { code: error.code, stdout: error.stdout, stderr: error.stderr }; }
       assert.equal(output.code, clipped ? 1 : 0, `${name}: ${output.stderr}`);
       const report: UrlReport = JSON.parse(output.stdout);
-      assert.equal(report.runs.length, 4);
+      assert.equal(report.runs.length, 2);
       for (const run of report.runs) {
         const page = await browser.newPage({ viewport: run.viewport, colorScheme: run.colorScheme });
         try {

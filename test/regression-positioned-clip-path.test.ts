@@ -3,33 +3,36 @@ import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { checkPage, defaultPolicy } from '../src/index.js';
+import { showCase } from './audit-cases.js';
 import { clipCases, positionedClipFixture } from './fixtures/positioned-clip-path.js';
 
 test('positioned controls retain ancestor clip paths while escaping overflow clips', async () => {
   const browser = await chromium.launch();
   const receipts: unknown[] = [];
   try {
-    for (const viewport of defaultPolicy.viewports) for (const colorScheme of defaultPolicy.colorSchemes) for (const entry of clipCases) {
+    for (const viewport of defaultPolicy.viewports) for (const colorScheme of defaultPolicy.colorSchemes) {
       const context = await browser.newContext({ viewport, colorScheme, deviceScaleFactor: 1 });
       try {
         const page = await context.newPage();
-        await page.setContent(positionedClipFixture(entry));
-        await page.evaluate(() => document.fonts.ready);
-        // Browser hit testing is independent of the checker's clip geometry.
-        const hitWidth = await page.locator('#save').evaluate(button => {
-          const rect = button.getBoundingClientRect();
-          let hits = 0;
-          for (let x = rect.left + 0.5; x < rect.right; x++)
-            if (document.elementFromPoint(x, rect.top + rect.height / 2) === button) hits++;
-          return hits;
-        });
-        if (entry.hitWidth !== undefined) assert.equal(hitWidth, entry.hitWidth, `${entry.name}: browser hit width`);
-        const report = await checkPage(page);
-        receipts.push({ name: entry.name, viewport, colorScheme, hitWidth, report });
-        assert.deepEqual(report.findings.filter(f => f.rule === 'control-size').map(f => f.status ?? 'failed'), entry.expected ? [entry.expected] : [], entry.name);
-        if (entry.expected === null && entry.hitWidth === 128) {
-          await page.locator('#save').click();
-          assert.equal(await page.locator('#name').textContent(), 'Changes saved');
+        for (const entry of clipCases) {
+          await showCase(page, positionedClipFixture(entry));
+          await page.evaluate(() => document.fonts.ready);
+          // Browser hit testing is independent of the checker's clip geometry.
+          const hitWidth = await page.locator('#save').evaluate(button => {
+            const rect = button.getBoundingClientRect();
+            let hits = 0;
+            for (let x = rect.left + 0.5; x < rect.right; x++)
+              if (document.elementFromPoint(x, rect.top + rect.height / 2) === button) hits++;
+            return hits;
+          });
+          if (entry.hitWidth !== undefined) assert.equal(hitWidth, entry.hitWidth, `${entry.name}: browser hit width`);
+          const report = await checkPage(page);
+          receipts.push({ name: entry.name, viewport, colorScheme, hitWidth, report });
+          assert.deepEqual(report.findings.filter(f => f.rule === 'control-size').map(f => f.status ?? 'failed'), entry.expected ? [entry.expected] : [], entry.name);
+          if (entry.expected === null && entry.hitWidth === 128) {
+            await page.locator('#save').click();
+            assert.equal(await page.locator('#name').textContent(), 'Changes saved');
+          }
         }
       } finally { await context.close(); }
     }

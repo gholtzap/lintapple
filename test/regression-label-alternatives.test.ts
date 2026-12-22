@@ -27,10 +27,10 @@ test('URL checks accept image labels and reject fields without a programmatic la
   for (const [name, entry] of Object.entries(cases)) {
     const path = join(directory, `${name}.html`);
     await writeFile(path, shell(entry.body));
-    const policy: Partial<Policy> = { colorSchemes: ['light', 'dark'], ...entry.policy };
+    const policy: Partial<Policy> = { ...entry.policy };
     const report = await checkUrl(pathToFileURL(path).href, policy);
     await writeFile(join(directory, `${name}.json`), JSON.stringify(report, null, 2));
-    assert.equal(report.runs.length, 4);
+    assert.equal(report.runs.length, 2);
     for (const run of report.runs) {
       assert.deepEqual([...new Set(run.states[0].findings.map(f => f.rule))].sort(), [...entry.rules].sort(), name);
 

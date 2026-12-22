@@ -1,10 +1,23 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { chromium } from 'playwright';
+import { chromium, type Page } from 'playwright';
 import { checkPage } from '../src/index.js';
 import type { PageReport, Policy, RuleId, Status } from '../src/types.js';
 
 export const html = (css: string, body: string) => `<!doctype html><html lang="en"><title>Rule regression</title><style>html{background:white;color:#111;font:16px/24px system-ui}body{margin:24px}p{margin:0}button,input,textarea,select{font:inherit;color:#111;background:white}${css}</style><body>${body}</body></html>`;
+
+const usesColorScheme = /color-scheme|light-dark\(/i;
+const keepsState = /<(?:script|iframe|object|embed)\b|http-equiv|\bon[a-z]+\s*=/i;
+const activePages = new WeakSet<Page>();
+
+// Show the next case in the same page, which keeps the compiled accessibility engine.
+// New content replaces a static document. A navigation also removes scripts, timers, and security policies.
+export async function showCase(page: Page, html: string) {
+  if (activePages.has(page)) await page.goto('about:blank');
+  if (keepsState.test(html)) activePages.add(page);
+  else activePages.delete(page);
+  await page.setContent(html);
+}
 
 export async function auditCases(id: string, rule: RuleId, cases: { name: string; html: string; expected: Status[]; policy?: Partial<Policy> }[]) {
   const browser = await chromium.launch();
@@ -12,11 +25,12 @@ export async function auditCases(id: string, rule: RuleId, cases: { name: string
   await mkdir('test-results', { recursive: true });
   try {
     for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
-      // One page keeps the compiled accessibility engine. A blank document between cases removes all page state.
+      // A page that does not refer to a color scheme renders the same in both.
+      const selected = colorScheme === 'light' ? cases : cases.filter(entry => usesColorScheme.test(entry.html));
+      if (!selected.length) continue;
       const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
-      for (const entry of cases) {
-        await page.goto('about:blank');
-        await page.setContent(entry.html);
+      for (const entry of selected) {
+        await showCase(page, entry.html);
         const report = await checkPage(page, entry.policy);
         reports.push({ name: entry.name, width, colorScheme, report });
         assert.deepEqual(report.findings.filter(f => f.rule === rule).map(f => f.status ?? 'failed'), entry.expected, `${id}: ${entry.name}, ${width}px, ${colorScheme}: ${JSON.stringify(report.findings)}`);

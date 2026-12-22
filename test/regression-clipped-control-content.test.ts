@@ -15,10 +15,10 @@ ${css}`, `<button class="control" type="button">${content}</button>`);
 
 test('automatic content insets report clipped labels as unmeasured and still detect bad visible spacing', async () => {
   const browser = await chromium.launch();
-  const reports: { name: string; width: number; colorScheme: string; report: PageReport }[] = [];
+  const reports: { name: string; width: number; report: PageReport }[] = [];
   try {
-    for (const width of [320, 390, 1440]) for (const colorScheme of ['dark', 'light'] as const) {
-      const page = await browser.newPage({ viewport: { width, height: 844 }, colorScheme });
+    for (const width of [320, 390, 1440]) {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
       for (const entry of [
         { name: 'padded ellipsis label', html: fixture(), insets: 0, clipped: true },
         { name: 'overflow clip label', html: fixture('.label{overflow:clip}'), insets: 0, clipped: true },
@@ -33,8 +33,8 @@ test('automatic content insets report clipped labels as unmeasured and still det
       ]) {
         await page.setContent(entry.html);
         const report = await checkPage(page, { fontSizes: [12, 13, 14, 16, 18, 24], typeRules: [] });
-        reports.push({ name: entry.name, width, colorScheme, report });
-        assert.equal(report.findings.filter(f => f.rule === 'content-inset').length, entry.insets, `${entry.name}: ${width}/${colorScheme}`);
+        reports.push({ name: entry.name, width, report });
+        assert.equal(report.findings.filter(f => f.rule === 'content-inset').length, entry.insets, `${entry.name}: ${width}`);
         assert.equal(report.controlContentCoverage.unmeasured.some(item => item.reason === 'Clipped control content needs visual review.'), entry.clipped, `${entry.name}: clipping coverage`);
         assert.equal(report.findings.some(f => f.rule === 'content-clipping'), entry.clipped, `${entry.name}: clipping detection remains active`);
       }
