@@ -27,7 +27,7 @@ const bad = good.replace('</style>', `${digitFonts}.number { font-family: "Propo
   .replace('min-height: 40px; padding: 8px 16px', 'height: 14px; padding: 0')
   .replace('gap: 8px', 'gap: 0px').replace('font-variant-numeric: tabular-nums', 'font-variant-numeric: normal')
   .replace('border-radius: 12px', 'border-radius: 20px')
-  .replace('</body>', '<p>Unlock your potential</p><section data-ui-stack><p style="margin:0">First component</p><p style="margin:0">Second component</p></section><div style="width:2000px;height:1px"></div></body>');
+  .replace('</body>', '<p>Unlock your potential</p><p style="filter:brightness(4)">Filtered text</p><section data-ui-stack><p style="margin:0">First component</p><p style="margin:0">Second component</p></section><div style="width:2000px;height:1px"></div></body>');
 const edge = good.replace('</style>', `${digitFonts}td { font-family: "Proportional Digits"; }</style>`).replace('font-size: 24px', 'font-size: 12px').replace('class="actions"', 'class="actions" data-ui-actions')
   .replace('<h1>Project</h1>', '<h1><span>Project</span></h1>')
   .replace('<button>Save</button><button>Cancel</button>', '<div><button>Save</button></div><div><button>Cancel</button></div>')

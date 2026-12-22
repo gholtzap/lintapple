@@ -225,6 +225,12 @@ Use `alignmentRules` to check alignment in existing groups. Each rule selects a 
 
 The first rule that matches a group supplies its alignment and item selectors. Nested groups own their items. Groups can still use `data-ui-align` and `data-ui-align-item` without a policy rule.
 
+## Text contrast over images and gradients
+
+Some text has a background with no single computed color, such as a gradient, an image, a pseudo-element, or an overlapping layer. For this text, the page check captures the pixels under the glyphs and compares them with the text color. Text passes when 98% of its glyph pixels meet the required ratio. It fails when 25% or more are below it, both under and beside the glyphs. The finding gives the colors at that point.
+
+The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, moving backgrounds, images that have not loaded, covered text, struck-through text, text shadows, strokes, gradient text, filters, blend modes, and opacity. Pseudo-element text and text in child frames also stay `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. It does not change elements, attributes, or styles.
+
 ## Focus indicator checks
 
 A `focus` entry in an interaction plan checks that keyboard focus changes a painted style on the control or on its `::before` and `::after` content. A style change that paints nothing is not an indicator. Examples are a border color on a side with zero width or style `none`, a text color or decoration on a control without text or an inline SVG, and a change between two transparent colors. An outline or an outer box shadow on the control must have part of its ring inside the overflow and paint clips of its ancestors. A partly clipped ring counts as an indicator. Rings on pseudo-elements are not checked against clips. When no indicator is found, the `focus-visible` check is unresolved and needs visual review.
