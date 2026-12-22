@@ -45,9 +45,11 @@ test('control size distinguishes scrollable controls from unreachable and perman
   const receipts: unknown[] = [];
   await mkdir('test-results/scrollable-control-size', { recursive: true });
   try {
-    for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as const) for (const entry of cases) {
+    for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as const) {
       const page = await browser.newPage({ viewport: { width, height: 720 }, colorScheme });
-      try {
+      for (const entry of cases) {
+        // A blank document removes the state of the previous case.
+        await page.goto('about:blank');
         await page.setContent(fixture(entry));
         const beforeInitial = await page.locator('#scroll').evaluate(el => [el.scrollLeft, el.scrollTop]);
         const initial = await checkPage(page, { minControlSize: 44 });
@@ -76,7 +78,8 @@ test('control size distinguishes scrollable controls from unreachable and perman
         assert.equal(reachable, !entry.fails, `Browser reachability: ${entry.name}`);
         for (const [state, report] of [['initial', initial], ['scrolled', scrolled]] as const)
           assert.equal(report.findings.some(f => f.rule === 'control-size'), entry.fails, `${entry.name}/${width}/${colorScheme}/${state}: ${JSON.stringify(report.findings)}`);
-      } finally { await page.close(); }
+      }
+      await page.close();
     }
   } finally {
     await writeFile('test-results/scrollable-control-size/browser.json', JSON.stringify(receipts, null, 2));

@@ -34,8 +34,11 @@ The JSON report keeps every finding and adds a `summary` with counts by rule and
 A group means the same rule, element, expected value, interaction phase, document, and frame path. Measured values can differ between occurrences.
 Confirmed failures and unresolved checks have separate counts. Unresolved checks require review and still exit with code `1`.
 The CLI writes the active font policy to stderr before the check. A font mismatch means the page differs from that policy.
+Text sizes are layout sizes: the computed font size multiplied by CSS `zoom` and, for SVG text and `foreignObject` content, by the SVG viewport scale. `fontSizes` and `typeRules` use this size. CSS transforms such as `scale()` do not change it, because they often change during animations. A stretched or skewed SVG scale gives an unresolved `font-size` finding.
 Each finding includes the rule, element, measured value, and suggested fix.
 Exit codes: `0` passed, `1` findings, `2` check did not finish.
+
+The `font-family` check reads the font stack of each text element. The first family must be approved. The check then finds the first family in the stack that can render: a generic family such as `sans-serif` or `system-ui`, `-apple-system`, `BlinkMacSystemFont`, a loaded `@font-face` font, or an installed font. That family must also be approved. For example, with `"fonts": ["Inter"]`, `font-family: Inter, Arial` fails when Inter is not loaded or installed, because the text renders in Arial. A stack such as `"SF Pro Text", system-ui` passes on a platform without SF Pro when `system-ui` is approved. A font that is still loading gives an unresolved finding. The check uses the fonts of the checked browser, so install or load the approved fonts on CI machines.
 
 To check another URL or save a JSON report:
 
@@ -222,6 +225,10 @@ Use `alignmentRules` to check alignment in existing groups. Each rule selects a 
 
 The first rule that matches a group supplies its alignment and item selectors. Nested groups own their items. Groups can still use `data-ui-align` and `data-ui-align-item` without a policy rule.
 
+## Focus indicator checks
+
+A `focus` entry in an interaction plan checks that keyboard focus changes a painted style on the control or on its `::before` and `::after` content. A style change that paints nothing is not an indicator. Examples are a border color on a side with zero width or style `none`, a text color or decoration on a control without text or an inline SVG, and a change between two transparent colors. An outline or an outer box shadow on the control must have part of its ring inside the overflow and paint clips of its ancestors. A partly clipped ring counts as an indicator. Rings on pseudo-elements are not checked against clips. When no indicator is found, the `focus-visible` check is unresolved and needs visual review.
+
 ## Automatic tooltip checks
 
 A button without a visible text label must have a linked text tooltip. Otherwise the check reports `icon-button-tooltip`. Visible text includes generated `::before` and `::after` text on the button and its descendants. A label must contain a letter or a digit. Icon-font glyphs in the Unicode Private Use Area and symbols, such as `✕`, are not labels.
@@ -230,7 +237,7 @@ CLI and `checkUrl` scans open declared tooltips on hover and keyboard focus. The
 
 Triggers are discovered through `aria-describedby` references to existing `role="tooltip"` elements, or through `data-ui-tooltip` IDs. A `data-ui-tooltip` target can be created when the tooltip opens. Scans use hover, Tab, and Escape; they do not click triggers or submit forms. Explicit tooltip plans take priority for their triggers. Automatic discovery runs after the supplied interaction plan, on the resulting page state.
 
-`accessibilityCoverage.tooltips` lists automatically checked triggers and unmeasured cases. Native `title` tooltips, disabled or unreachable triggers, duplicate IDs, and tooltip elements without a visible declared trigger are reported as unmeasured. Scans check at most 100 declared tooltip relationships per page. These coverage limits alone do not change the exit code. An already-open tooltip has an unresolved opening check and exits with code `1`. Tooltips that fail to open on hover or focus, or fail to close on Escape, produce findings.
+`accessibilityCoverage.tooltips` lists automatically checked triggers and unmeasured cases. Native `title` tooltips, disabled or unreachable triggers, triggers in open shadow roots, duplicate IDs, and tooltip elements without a visible declared trigger are reported as unmeasured. Tooltip IDs resolve in the trigger's own document or shadow root. Scans check at most 100 declared tooltip relationships per page. These coverage limits alone do not change the exit code. An already-open tooltip has an unresolved opening check and exits with code `1`. Tooltips that fail to open on hover or focus, or fail to close on Escape, produce findings.
 
 If a trigger adds `aria-describedby` only while its tooltip is open, select the trigger in an explicit interaction plan and omit the tooltip selector.
 
@@ -242,7 +249,7 @@ The scan follows `aria-describedby` after hover and keyboard focus. Each opening
 
 Use this plan with `checkInteractions`, `checkUrl`, or the CLI `--interactions` option. `checkPage` and `expectUI` remain passive. Open the tooltip in your test before calling them. Child frames still need separate checks.
 
-While the pointer is over a trigger, an open custom tooltip and an active HTML `title` produce a `native-tooltip-conflict` finding. The check reads the title on the hovered element or its nearest ancestor with a title. An explicit empty `title` stops inheritance. For a custom hover label without `role="tooltip"`, set `data-ui-tooltip` to the label ID and call `checkPage` or `expectUI` while the label is open.
+While the pointer is over a trigger, an open custom tooltip and an active HTML `title` produce a `native-tooltip-conflict` finding. The check reads the title on the hovered element or its nearest ancestor with a title. Like the browser, it follows slots and shadow hosts to find that ancestor. An explicit empty `title` stops inheritance. For a custom hover label without `role="tooltip"`, set `data-ui-tooltip` to the label ID and call `checkPage` or `expectUI` while the label is open.
 
 ## Control content insets
 
