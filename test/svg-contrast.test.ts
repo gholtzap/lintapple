@@ -67,3 +67,52 @@ test('SVG checks in a frame keep the existing unresolved report and restore the 
     assert.equal(await frame.content(), before);
   } finally { await browser.close(); }
 });
+
+test('scoped SVG sampling keeps outside paint in the page and captures only scoped text', async () => {
+  const browser = await chromium.launch({ channel: process.env.LINTAPPLE_BROWSER_CHANNEL || undefined });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<!doctype html><html lang="en"><title>Scope chart</title>
+      <style>html{background:white;color:#222;font:16px system-ui}body{margin:24px}svg{display:block}</style>
+      <svg width="200" height="40">
+        <rect width="200" height="40" fill="white"/>
+        <text id="unselected" x="4" y="25" fill="#aaa">Outside</text>
+        <text id="selected" x="100" y="25" fill="#aaa">Selected</text>
+      </svg>
+      <svg width="130" height="40"><text id="outside-chart" x="4" y="25" fill="#aaa">Outside chart</text></svg>
+      <section id="portal"><x-chart id="chart"></x-chart></section>
+      <script>
+        document.querySelector('x-chart').attachShadow({mode:'open'}).innerHTML =
+          '<svg width="130" height="40"><text id="label" x="4" y="25" fill="#aaa">Portal label</text></svg>';
+      </script>
+    </html>`);
+
+    const screenshot = page.screenshot.bind(page);
+    let captures = 0;
+    let outsideTextPainted = false;
+    page.screenshot = async options => {
+      captures++;
+      outsideTextPainted ||= await page.locator('#unselected').evaluate(el => el.hasAttribute('style'));
+      return screenshot(options);
+    };
+
+    const contrastKeys = (report: Awaited<ReturnType<typeof checkPage>>) => report.findings
+      .filter(finding => finding.rule === 'text-contrast' && finding.status === 'failed')
+      .map(finding => finding.elementKey);
+    const full = await checkPage(page, {}, { identityAttribute: 'data-testid' });
+    assert.deepEqual(contrastKeys(full), ['[id=unselected]', '[id=selected]', '[id=outside-chart]', '[id=chart] >> [id=label]']);
+    assert.equal(outsideTextPainted, true);
+
+    captures = 0;
+    outsideTextPainted = false;
+    const scoped = await checkPage(page, {}, { scope: ['#selected', '#portal'] });
+    assert.deepEqual(contrastKeys(scoped), ['[id=selected]', '[id=chart] >> [id=label]']);
+    assert.equal(scoped.elements, full.elements);
+    assert.equal(captures, 8);
+    assert.equal(outsideTextPainted, false);
+
+    captures = 0;
+    await assert.rejects(checkPage(page, {}, { scope: ['#unmatched'] }), /Page scope/);
+    assert.equal(captures, 0);
+  } finally { await browser.close(); }
+});

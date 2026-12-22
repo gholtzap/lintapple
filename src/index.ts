@@ -140,7 +140,7 @@ async function checkDocument(page: Page | Frame, policy: Policy, options: PageCh
 }
 
 async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckOptions): Promise<PageReport> {
-  const svgContrast = await svgTextContrast(page);
+  const svgContrast = await svgTextContrast(page, options.scope);
   const textOverlaps = await findTextOverlaps(page);
   const handles: JSHandle<unknown>[] = [];
   try {
