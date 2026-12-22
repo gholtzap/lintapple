@@ -986,6 +986,33 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const source = el.currentSrc.length > 200 ? `${el.currentSrc.slice(0, 200)}…` : el.currentSrc;
     add('image-loading', el, `failed image ${source}`, 'visible images to load', 'Fix the image URL or image file, or show a fallback when the image is not available.');
   }
+  // SVG files keep their proportions in any box. An unknown format is not checked.
+  const raster = (source: string) => {
+    const type = (performance.getEntriesByName(source)[0] as (PerformanceEntry & { contentType?: string }) | undefined)?.contentType || /^data:([^;,]+)/.exec(source)?.[1];
+    return type ? type.startsWith('image/') && !type.includes('svg') : !/svg/i.test(source) && /\b(?:avif|gif|jpe?g|png|webp)\b/i.test(source);
+  };
+  // A positioned image, or a positioned wrapper that holds only the image, usually paints a background.
+  const backdrop = (el: Element) => {
+    for (let node: Element | null = el; node; node = parent(node)) {
+      if (['absolute', 'fixed'].includes(styleOf(node).position)) return true;
+      const wrapper = parent(node);
+      if (!wrapper || renderedChildNodes(wrapper).some(child => child !== node && (child instanceof Element ? visible(child) : child.nodeType === Node.TEXT_NODE && !!child.textContent?.trim()))) return false;
+    }
+    return false;
+  };
+  for (const el of elements) {
+    if (!(el instanceof HTMLImageElement) || !el.complete || el.naturalWidth < 8 || el.naturalHeight < 8) continue;
+    const style = styleOf(el);
+    // Empty alternate text and aria-hidden mark decoration, such as a gradient that can stretch.
+    if (style.objectFit !== 'fill' || el.getAttribute('alt') === '' ||
+        closest(el, '[aria-hidden="true"]') || el.matches('[role="presentation"], [role="none"]') || visuallyHidden(el) || !raster(el.currentSrc) || backdrop(el)) continue;
+    const width = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const height = el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    if (width < 16 || height < 16) continue;
+    const stretch = width / height / (el.naturalWidth / el.naturalHeight);
+    if (Math.max(stretch, 1 / stretch) > 1.1)
+      add('image-distortion', el, `${Math.round(width)}x${Math.round(height)}px box for a ${el.naturalWidth}x${el.naturalHeight} image`, 'image proportions within 10% of the source', 'Set one dimension to auto, or use object-fit: cover or contain.');
+  }
   // A single character can be meaningful text, such as a counter or initial.
   contrast.configure({ checks: [{ id: 'color-contrast', options: {
     ignoreUnicode: true, ignoreLength: true, ignorePseudo: false,
