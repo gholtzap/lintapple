@@ -2,13 +2,18 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 
 const argument = process.argv[2];
+const nodeOnly = argument === '--node-version';
 const match = argument?.match(/^--shard=(\d+)\/(\d+)$/);
-if (process.argv.length > 3 || (argument && !match)) throw new Error('Use --shard=index/count.');
+if (process.argv.length > 3 || (argument && !match && !nodeOnly)) throw new Error('Use --shard=index/count or --node-version.');
 const index = match ? Number(match[1]) : 1;
 const count = match ? Number(match[2]) : 1;
+// These tests start Node.js, npm, or the installed package. The other tests check pages in Chromium, which does not change with Node.js.
+const nodeTests = ['browser-setup', 'build-assets', 'cli-errors', 'playwright-integration', 'project-setup', 'source-cli'].map(name => `${name}.test.js`);
 // A previous build can leave tests that have no source on the current branch.
-const files = readdirSync('test').filter(name => name.endsWith('.test.ts'))
+const all = readdirSync('test').filter(name => name.endsWith('.test.ts'))
   .map(name => name.replace(/\.ts$/, '.js')).sort();
+if (nodeOnly && nodeTests.some(file => !all.includes(file))) throw new Error('A Node.js version test is missing.');
+const files = nodeOnly ? nodeTests : all;
 const missing = files.filter(file => !existsSync(`dist/test/${file}`));
 if (missing.length) throw new Error(`Missing compiled tests. Run npm run build. Missing files are ${missing.join(', ')}.`);
 if (!Number.isInteger(index) || index < 1 || count < 1 || index > count || count > files.length) throw new Error('Shard index and count must select a nonempty test group.');

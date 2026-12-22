@@ -3,7 +3,9 @@ on:
   push:
     branches: [main]
     tags: ['**']
+  # Closing a pull request starts a run with no work, which cancels its queued checks.
   pull_request:
+    types: [opened, synchronize, reopened, closed]
   workflow_dispatch:
     inputs:
       origin:
@@ -17,15 +19,37 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ui:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     env:
       LINTAPPLE_ORIGIN: ${{ github.event.inputs.origin }}
+      ALL_VERSIONS: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false
       matrix:
-        node: ['22.0.0', '22', '24', '26']
+        # Release tags and manual runs repeat the full suite on every supported version.
+        # Other runs use one version, then repeat the tests that depend on Node.js on the rest.
+        node: ${{ fromJSON((startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && '["22.0.0", "22", "24", "26"]' || '["24"]') }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        if: env.ALL_VERSIONS != 'true'
+        with:
+          node-version: '22.0.0'
+      - if: env.ALL_VERSIONS != 'true'
+        run: dirname "$(command -v node)" >> "$RUNNER_TEMP/other-node-versions"
+      - uses: actions/setup-node@v4
+        if: env.ALL_VERSIONS != 'true'
+        with:
+          node-version: '22'
+      - if: env.ALL_VERSIONS != 'true'
+        run: dirname "$(command -v node)" >> "$RUNNER_TEMP/other-node-versions"
+      - uses: actions/setup-node@v4
+        if: env.ALL_VERSIONS != 'true'
+        with:
+          node-version: '26'
+      - if: env.ALL_VERSIONS != 'true'
+        run: dirname "$(command -v node)" >> "$RUNNER_TEMP/other-node-versions"
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
@@ -41,7 +65,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Check types and build once
         run: bun run --parallel --no-exit-on-error typecheck build
-      - name: Run duration-balanced shards on the same runner
+      - name: Run every test, and the Node.js tests on the other versions
         shell: bash
         run: |
           mkdir -p test-results
@@ -50,6 +74,18 @@ jobs:
             node dist/scripts/ci-tests.js --shard="$shard/3" > "test-results/ci-tests-$shard.log" 2>&1 &
             pids+=("$!")
           done
+          if [[ "$ALL_VERSIONS" != true ]]; then
+            mapfile -t versions < "$RUNNER_TEMP/other-node-versions"
+            [[ "${#versions[@]}" == 3 ]]
+            for directory in "${versions[@]}"; do
+              # Each version writes to its own copy of the checkout.
+              version=$("$directory/node" --version)
+              copy="$RUNNER_TEMP/lintapple-$version"
+              cp -a . "$copy"
+              (cd "$copy" && PATH="$directory:$PATH" node dist/scripts/ci-tests.js --node-version) > "test-results/ci-tests-node-$version.log" 2>&1 &
+              pids+=("$!")
+            done
+          fi
           result=0
           for pid in "${pids[@]}"; do
             wait "$pid" || result=1
