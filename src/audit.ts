@@ -14,7 +14,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.before);
     document.querySelector(rule.after);
   }
-  const { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles } = visibility;
+  const { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles } = visibility;
   const roots = options?.scope?.map(value => {
     const matches = document.querySelectorAll(value);
     if (matches.length !== 1 || !hasVisibleContent(matches[0]))
@@ -940,6 +940,26 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       return;
     }
   };
+  // Line boxes include empty space above and below the glyphs. A tight line height can clip that space without cutting text.
+  let glyphContext: CanvasRenderingContext2D | null | undefined;
+  const textGlyphRects = (el: Element): Bounds[] => [...el.childNodes].flatMap((node): Bounds[] => {
+    const lines = textNodeRects([node]);
+    const style = styleOf(el), transform = transformFor(el), text = node.textContent ?? '';
+    glyphContext ??= document.createElement('canvas').getContext('2d');
+    if (!lines.length || !glyphContext || !(el instanceof HTMLElement) || style.writingMode !== 'horizontal-tb' || style.textDecorationLine !== 'none' ||
+        !transform.is2D || Math.abs(transform.b) > 1e-8 || Math.abs(transform.c) > 1e-8 || transform.d <= 0) return lines;
+    glyphContext.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const metrics = glyphContext.measureText(style.textTransform === 'none' ? text : text + text.toUpperCase());
+    const height = metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
+    const scale = scaleFor(el).y;
+    return lines.map(line => {
+      // Keep the full line when the measured font does not match the rendered line.
+      if (!(height > 0) || Math.abs(line.height - height * scale) > 2 * scale) return line;
+      const above = Math.max(0, metrics.fontBoundingBoxAscent - metrics.actualBoundingBoxAscent) * scale;
+      const below = Math.max(0, metrics.fontBoundingBoxDescent - metrics.actualBoundingBoxDescent) * scale;
+      return { left: line.left, right: line.right, top: line.top + above, bottom: line.bottom - below };
+    });
+  });
   const clippedRect = (rect: Bounds, clips: Clip[], el: Element, includeSelf: boolean) => {
     const result = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
     for (const clip of clips) {
@@ -984,13 +1004,24 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         add('content-overflow', el, [...overflow].map(([edge, amount]) => `${edge} text overflow ${Number(amount.toFixed(2))}px`).join(', '), 'text inside the nearest data-ui-content container', 'Let text wrap or provide a local scroll region inside the marked container.', container);
     }
     if (!checkClipping) continue;
+    // Hidden from assistive technology and fully clipped: a waiting slide or a repeated copy, not cut-off text.
+    if (closest(el, '[aria-hidden="true"]') && rects.every(rect => {
+      const painted = clippedRect(rect, context.clips, el, true);
+      return painted.left >= painted.right || painted.top >= painted.bottom;
+    })) continue;
+    const glyphs = context.clips.some(clip => clip.y && rects.some(rect => outside(clip.bounds, rect, false, true).length)) ? [...textGlyphRects(el), ...(generated ?? [])] : rects;
+    // Nested containers can cut the same text. Report it once, with the container that cuts the most.
+    const cuts = new Map<string, number>();
+    let tightest: { element: Element; amount: number } | undefined;
     for (const clip of context.clips) {
-      const cut = new Map<string, number>();
-      for (const rect of rects) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y')))
-        cut.set(edge, Math.max(cut.get(edge) ?? 0, -distance));
-      if (cut.size)
-        add('content-clipping', el, [...cut].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', clip.element);
+      if (!inReportScope(el) && !inReportScope(clip.element)) continue;
+      for (const rect of glyphs) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y'))) {
+        cuts.set(edge, Math.max(cuts.get(edge) ?? 0, -distance));
+        if (!tightest || -distance > tightest.amount) tightest = { element: clip.element, amount: -distance };
+      }
     }
+    if (tightest)
+      add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
   }
   const root = document.documentElement;
   const background = getComputedStyle(root).backgroundColor;

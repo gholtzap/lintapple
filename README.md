@@ -312,6 +312,14 @@ The check measures element boxes, including borders and transforms. It works wit
 
 An `icon-size` finding includes the measured width and height and the configured sizes. Icon sizes do not change the minimum control hit area. An 18 px icon can sit inside a larger button.
 
+## Clipped text
+
+`content-clipping` reports text that an `overflow` or paint clip cuts. Above and below the text, the check measures the painted glyphs. A tight line height can clip the empty space in a line without a finding, but a cut capital, accent, or descender fails. The check uses the full line box for rotated text, vertical writing, underlined text, SVG text, and generated text.
+
+The check skips text that is inside `aria-hidden="true"` and has no visible part, such as a carousel slide that waits outside its frame. It still reports a slide that shows only part of its text.
+
+When nested containers cut the same text, you get one finding. It gives the largest cut on each edge and names the container that cuts the most.
+
 ## Check full-image previews
 
 Use `fullImageSelectors` to select visible `img` elements that must show the full image.
