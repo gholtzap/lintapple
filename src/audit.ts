@@ -931,6 +931,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const bounds = link.getBoundingClientRect();
     return positioned && (bounds.right <= viewport.left || bounds.left >= viewport.right || bounds.bottom <= viewport.top);
   };
+  // A box that is fully outside the viewport moves its content outside too. Report the box, not each child.
+  const outsideEdges = new Map<Element, string[]>();
   for (const el of elements.filter(el => el instanceof HTMLElement || el instanceof SVGSVGElement || el instanceof SVGTextContentElement)) {
     const context = contextFor(el);
     if (imageSelector && el instanceof HTMLImageElement && el.matches(imageSelector) && !visuallyHidden(el))
@@ -947,6 +949,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (painted.left >= painted.right || painted.top >= painted.bottom) continue;
       for (const [edge, distance] of outside(viewport, painted, !scrollX, context.overlay && !scrollY))
         escaped.set(edge, Math.max(escaped.get(edge) ?? 0, -distance));
+    }
+    for (const ancestor of context.ancestors) if (ancestor !== el) for (const edge of outsideEdges.get(ancestor) ?? []) escaped.delete(edge);
+    if (escaped.size) {
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      const beyond: Record<string, boolean> = { left: right <= viewport.left, right: left >= viewport.right, top: bottom <= viewport.top, bottom: top >= viewport.bottom };
+      outsideEdges.set(el, [...escaped.keys()].filter(edge => beyond[edge]));
     }
     if (escaped.size && !visuallyHidden(el) && !waitingSkipLink(el))
       add('viewport-bounds', el, [...escaped].map(([edge, amount]) => `${edge} overflow ${Number(amount.toFixed(2))}px`).join(', '), 'content inside the horizontal viewport; fixed elements and open overlays also fit vertically', 'Use responsive widths and wrapping. Constrain the overlay size and use a local scroll region for long content.');
