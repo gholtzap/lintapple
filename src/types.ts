@@ -39,6 +39,7 @@ export type Status = 'passed' | 'failed' | 'unresolved';
 export interface PageCheckOptions {
   scope?: readonly string[];
   identityAttribute?: `data-${string}`;
+  readyTimeout?: number;
 }
 export interface FindingDetails {
   elementKey?: string;
