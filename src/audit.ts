@@ -948,7 +948,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       for (const [edge, distance] of outside(viewport, painted, !scrollX, context.overlay && !scrollY))
         escaped.set(edge, Math.max(escaped.get(edge) ?? 0, -distance));
     }
-    if (escaped.size && !waitingSkipLink(el))
+    if (escaped.size && !visuallyHidden(el) && !waitingSkipLink(el))
       add('viewport-bounds', el, [...escaped].map(([edge, amount]) => `${edge} overflow ${Number(amount.toFixed(2))}px`).join(', '), 'content inside the horizontal viewport; fixed elements and open overlays also fit vertically', 'Use responsive widths and wrapping. Constrain the overlay size and use a local scroll region for long content.');
     const container = closest(el, '[data-ui-content]');
     if (container && rects.length) {

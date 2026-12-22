@@ -46,11 +46,19 @@ export function createVisibility() {
     const [top, right = top, bottom = top, left = right] = values.map(parseFloat);
     return top + bottom >= 100 || left + right >= 100;
   };
+  // Content placed far before the start of the page is hidden on purpose. A user cannot scroll to it.
+  const parked = (node: HTMLElement, style: CSSStyleDeclaration) => {
+    const distance = 900;
+    if (!(parseFloat(style.left) <= -distance || parseFloat(style.top) <= -distance)) return false;
+    const bounds = node.getBoundingClientRect();
+    return bounds.right + scrollX <= -distance || bounds.bottom + scrollY <= -distance;
+  };
   const visuallyHidden = (el: Element) => {
     for (let node: Element | null = el; node; node = parent(node)) {
       const style = getComputedStyle(node);
-      if (node instanceof HTMLElement && style.display !== 'contents' &&
-          (style.position === 'absolute' || style.position === 'fixed') && style.overflow === 'hidden' &&
+      if (!(node instanceof HTMLElement) || style.display === 'contents' || style.position !== 'absolute' && style.position !== 'fixed') continue;
+      if (parked(node, style)) return true;
+      if (style.overflow === 'hidden' &&
           (emptyClip(style.clip) || emptyInset(style.clipPath)) &&
           node.offsetWidth <= 1 && node.offsetHeight <= 1) return true;
     }

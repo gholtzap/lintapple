@@ -18,10 +18,24 @@ const link = (css: string, attributes = 'href="#main"') => html(`.skip{${css}}`,
 test('viewport-bounds skips a skip link that waits outside the viewport', () => auditCases('skip-link', 'viewport-bounds', [
   { name: 'left of the page', html: link('position:absolute;left:-9999px'), expected: [] },
   { name: 'above and left of the page', html: link('position:fixed;top:-60px;left:-60px'), expected: [] },
-  { name: 'inside a positioned list', html: html('.skips{position:absolute;left:-9999px}', '<div class="skips"><a href="#main">Skip to content</a></div><main id="main">Orders</main>'), expected: ['failed'] },
+  { name: 'inside a positioned list', html: html('.skips{position:absolute;left:-400px}', '<div class="skips"><a href="#main">Skip to content</a></div><main id="main">Orders</main>'), expected: ['failed'] },
   { name: 'partly outside', html: link('position:absolute;left:-20px'), expected: ['failed'] },
-  { name: 'link to another page', html: link('position:absolute;left:-9999px', 'href="/orders"'), expected: ['failed'] },
-  { name: 'empty fragment', html: link('position:absolute;left:-9999px', 'href="#"'), expected: ['failed'] },
+  { name: 'link to another page', html: link('position:absolute;left:-400px', 'href="/orders"'), expected: ['failed'] },
+  { name: 'empty fragment', html: link('position:absolute;left:-400px', 'href="#"'), expected: ['failed'] },
+]));
+
+const parked = (css: string, text = 'Your order was updated') => html(`.parked{${css}}`, `<p>Orders</p><div class="parked"><p>${text}</p><button>Open</button></div>`);
+test('viewport-bounds skips content that is parked far before the page', () => auditCases('parked-text', 'viewport-bounds', [
+  { name: 'left of the page', html: parked('position:absolute;left:-9999px'), expected: [] },
+  { name: 'above the page', html: parked('position:fixed;top:-9999px'), expected: [] },
+  { name: 'closed drawer beside the page', html: html('', '<div style="position:fixed;top:0;left:-300px;width:300px;height:80px"></div>'), expected: ['failed'] },
+  { name: 'wide box that reaches the page', html: html('', '<div style="position:absolute;left:-1000px;width:1100px;height:80px"></div>'), expected: ['failed'] },
+  { name: 'far below the page', html: html('', '<div style="position:fixed;top:9999px;width:80px;height:80px"></div>'), expected: ['failed'] },
+]));
+
+test('font-size skips parked text but checks it after it moves into view', () => auditCases('parked-font', 'font-size', [
+  { name: 'parked', html: html('.parked{position:absolute;left:-9999px;font-size:17px}', '<div class="parked">Your order was updated</div>'), expected: [] },
+  { name: 'in view', html: html('.parked{position:absolute;left:0;font-size:17px}', '<div class="parked">Your order was updated</div>'), expected: ['failed'] },
 ]));
 
 test('viewport-bounds checks a skip link after it receives focus', async () => {

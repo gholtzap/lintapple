@@ -196,6 +196,8 @@ Add these attributes for checks that need layout information:
 
 Stack and alignment checks do not use visually hidden elements, such as a screen reader label with a 1px clipped box.
 
+The visual checks also skip positioned content that is at least 900px before the start of the page, such as `left: -9999px`. This is a common way to hide text for screen readers, and a user cannot scroll to it. A closed drawer just outside the viewport still fails, because the check cannot tell it from a layout error.
+
 A skip link can wait outside the viewport until it has focus. The `viewport-bounds` check skips a positioned link to a page fragment, such as `href="#main"`, while the link is fully outside. Check the link again after it receives focus.
 
 A table cell that contains only a number must show its digits at the right content edge. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
