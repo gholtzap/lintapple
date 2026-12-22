@@ -276,11 +276,19 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const placeholder = placeholderStyle(el);
     if (placeholder && !visuallyHidden(el) && !closest(el, 'pre, code, kbd, samp')) checkFont(el, placeholder, '::placeholder');
   }
+  // One amount, percentage, or time. Dates, versions, IP addresses, and phone numbers are identifiers and do not align as numbers.
+  const isNumber = (text: string) => {
+    const value = text.trim().replace(/^\((.*)\)$/s, '$1').trim();
+    const amount = /^[+−–-]?\s*\p{Sc}?\s*[+−–-]?\s*(?:\d{1,3}(?:([,.'’\s])\d{3})(?:\1\d{3})*(?:[.,]\d+)?|\d{1,3}(?:,\d{2})+,\d{3}(?:\.\d+)?|\d*[.,]?\d+)\s*(?:[%‰]|\p{Sc})?$/u;
+    const time = /^[+−–-]?\d+(?::[0-5]\d){1,2}(?:\.\d+)?$/;
+    const address = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+    return (amount.test(value) || time.test(value)) && !address.test(value);
+  };
   let numericElements = 0;
   for (const el of elements) {
     const style = styles.get(el)!;
     // Numeric meaning is explicit for live values. Numeric table cells are inferred.
-    const numericCell = el.matches('td') && /^[+−-]?[\d\s,.:%$€£]+$/.test((el.textContent ?? '').trim()) && /\d/.test(el.textContent ?? '');
+    const numericCell = el.matches('td') && isNumber(el.textContent ?? '');
     if (el.matches('[data-ui-number]') || numericCell) {
       numericElements++;
       const numberStyles = [el, ...descendants(el)].filter(hasVisibleContent).flatMap(node => {
