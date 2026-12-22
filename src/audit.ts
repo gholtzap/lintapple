@@ -14,7 +14,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.before);
     document.querySelector(rule.after);
   }
-  const { visuallyHidden, parent, descendants, selector, resolveSelector, textRects, generatedTextRects, visible, hasVisibleContent, generatedTextStyles } = visibility;
+  const { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles } = visibility;
   const roots = options?.scope?.map(value => {
     const matches = document.querySelectorAll(value);
     if (matches.length !== 1 || !hasVisibleContent(matches[0]))
@@ -86,6 +86,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       break;
     }
   }
+  // DOM elements that paint an icon box. CSS images and generated content are not included.
+  const domIcons = 'svg, img, canvas';
   const styles = new Map(elements.map(el => [el, getComputedStyle(el)]));
   let semanticControls: Element[];
   let dropdownControls: Element[];
@@ -107,16 +109,17 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const select = el.closest('select');
       groupLabel = !!select && !(getComputedStyle(select).appearance === 'base-select' && el.querySelector(':scope > legend'));
     }
-    return textRects(el).length > 0 || el.matches('textarea, select') || groupLabel ||
+    // Include direct shadow-root text while preserving light-DOM and native-control ownership.
+    return textRects(el).length > 0 || !!el.shadowRoot && hasRenderedText(el, { includeWhitespace: false }) || el.matches('textarea, select') || groupLabel ||
       el instanceof HTMLOptionElement && el.text.trim().length > 0 && !!el.closest('select')?.matches('select[multiple], select[size]:not([size="0"]):not([size="1"])') ||
       el instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'color'].includes(el.type) && !loadedImages.has(el);
   };
   const checkFontSize = (el: Element, style: CSSStyleDeclaration, pseudo = '') => {
     const size = parseFloat(style.fontSize);
-    const tooltip = el.closest('[role="tooltip"]');
+    const tooltip = closest(el, '[role="tooltip"]');
     const sizes = policy.typeRules.find(rule => {
-      const role = el.closest(rule.selector);
-      return role && (!tooltip || tooltip.contains(role));
+      const role = closest(el, rule.selector);
+      return role && (!tooltip || composedContains(tooltip, role));
     })?.sizes ?? policy.fontSizes;
     if (!sizes.some(allowed => Math.abs(size - allowed) < 0.1))
       add('font-size', el, `${size}px`, `one of ${sizes.join(', ')}px`, 'Use a configured size for this text role.', undefined, { selector: `${selector(el)}${pseudo}` });
@@ -133,50 +136,108 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const style = getComputedStyle(el, '::placeholder');
     return style.display !== 'none' && style.visibility === 'visible' && parseFloat(style.opacity) > 0 && parseFloat(style.fontSize) > 0 ? style : null;
   };
+  const hasTextMarker = (el: Element, style: CSSStyleDeclaration) => {
+    if (style.display !== 'list-item') return false;
+    const marker = getComputedStyle(el, '::marker');
+    return !['none', 'normal', '""'].includes(marker.content) || marker.content === 'normal' && style.listStyleImage === 'none' && /^(decimal|lower-|upper-)/.test(style.listStyleType);
+  };
   const textPseudos = (el: Element) => {
     const pseudos: string[] = [];
     if (el.matches('input[type="file"]')) pseudos.push('::file-selector-button');
     const style = styles.get(el)!;
-    if (style.display === 'list-item') {
-      const marker = getComputedStyle(el, '::marker');
-      if (!['none', 'normal', '""'].includes(marker.content) || marker.content === 'normal' && style.listStyleImage === 'none' && /^(decimal|lower-|upper-)/.test(style.listStyleType)) pseudos.push('::marker');
-    }
+    if (hasTextMarker(el, style)) pseudos.push('::marker');
     if (['block', 'list-item', 'inline-block', 'flow-root', 'table-cell', 'table-caption'].includes(style.display)) pseudos.push('::first-letter', '::first-line');
     return pseudos.flatMap(pseudo => {
       const style = getComputedStyle(el, pseudo);
       if (['::first-letter', '::first-line'].includes(pseudo)) {
         if (style.fontFamily === styles.get(el)!.fontFamily && style.fontSize === styles.get(el)!.fontSize) return [];
-        if (![el, ...el.querySelectorAll('*')].some(node => visible(node) && textRects(node).length > 0)) return [];
+        if (![el, ...descendants(el)].some(node => visible(node) && (textRects(node).length > 0 || hasRenderedText(node, { includeWhitespace: false })))) return [];
       }
       return style.display !== 'none' && style.visibility === 'visible' && parseFloat(style.opacity) > 0 && parseFloat(style.fontSize) > 0 ? [{ pseudo, style }] : [];
     });
   };
-  const hasTabularNumbers = (style: CSSStyleDeclaration) => {
-    const feature = style.fontFeatureSettings.match(/['"]tnum['"](?:\s+(\d+|on|off))?(?=\s*,|$)/)?.[1];
-    return /['"]tnum['"]/.test(style.fontFeatureSettings) ? feature !== 'off' && feature !== '0' : style.fontVariantNumeric.split(/\s+/).includes('tabular-nums');
+  // Measure digits 0 to 9 with the font, features, and spacing that paint the number.
+  const digitWidths = (host: Element, style: CSSStyleDeclaration) => {
+    const attribute = 'data-lintapple-digits';
+    const span = document.createElement('span');
+    span.setAttribute(attribute, '');
+    for (const property of style) if (property.startsWith('font') || property === 'letter-spacing') span.style.setProperty(property, style.getPropertyValue(property), 'important');
+    for (const [property, value] of [['position', 'absolute'], ['display', 'inline'], ['white-space', 'pre'], ['text-transform', 'none'], ['visibility', 'hidden']])
+      span.style.setProperty(property, value, 'important');
+    const root = host.getRootNode() as Document | ShadowRoot;
+    const sheets = [...root.adoptedStyleSheets];
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`[${attribute}]::before,[${attribute}]::after{content:none!important}`);
+    try {
+      root.adoptedStyleSheets = [...sheets, sheet];
+      (host.shadowRoot ?? host).append(span);
+      return [...'0123456789'].map(digit => { span.textContent = digit; return span.getBoundingClientRect().width; });
+    } finally {
+      span.remove();
+      root.adoptedStyleSheets = sheets;
+    }
   };
+  const rightAligned = (style: CSSStyleDeclaration) => ['right', '-webkit-right', style.direction === 'rtl' ? 'start' : 'end'].includes(style.textAlign);
+  // Measure where the digits paint. Without free space in the cell, use the declared alignment of the blocks that hold the digits.
+  const numericAlignment = (cell: Element, style: CSSStyleDeclaration): { gap: number } | { declared: string } => {
+    const { left, right } = clientBounds(cell, 'content-box');
+    const owners = [cell, ...descendants(cell)].filter(node => hasRenderedText(node, { includeWhitespace: false }));
+    const lines: { top: number; bottom: number; start: number; end: number }[] = [];
+    for (const rect of owners.flatMap(renderedTextRects).sort((a, b) => a.top - b.top)) {
+      const line = lines.find(line => Math.min(line.bottom, rect.bottom) - Math.max(line.top, rect.top) > Math.min(line.bottom - line.top, rect.height) / 2);
+      if (line) Object.assign(line, { start: Math.min(line.start, rect.left), end: Math.max(line.end, rect.right) });
+      else lines.push({ top: rect.top, bottom: rect.bottom, start: rect.left, end: rect.right });
+    }
+    const measured = lines.filter(line => right - left - (line.end - line.start) > 1);
+    if (measured.length) return { gap: measured.reduce((gap, line) => Math.abs(right - line.end) > Math.abs(gap) ? right - line.end : gap, 0) };
+    const blocks = owners.map(node => {
+      let block = node;
+      while (block !== cell && /^inline|^contents$/.test(getComputedStyle(block).display)) block = parent(block)!;
+      return getComputedStyle(block);
+    });
+    const declared = (blocks.length ? blocks : [style]).find(block => !rightAligned(block));
+    return declared ? { declared: declared.textAlign } : { gap: 0 };
+  };
+  for (const el of allElements.filter(hasVisibleContent)) {
+    const style = styles.get(el) ?? getComputedStyle(el);
+    styles.set(el, style);
+    if (!visuallyHidden(el) && isText(el) && !closest(el, 'pre, code, kbd, samp')) checkFont(el, style);
+    if (!visuallyHidden(el) && !closest(el, 'pre, code, kbd, samp'))
+      for (const { pseudo, style: textStyle } of [...generatedTextStyles(el), ...textPseudos(el)]) checkFont(el, textStyle, pseudo);
+    const placeholder = placeholderStyle(el);
+    if (placeholder && !visuallyHidden(el) && !closest(el, 'pre, code, kbd, samp')) checkFont(el, placeholder, '::placeholder');
+  }
   let numericElements = 0;
   for (const el of elements) {
     const style = styles.get(el)!;
-    if (!visuallyHidden(el) && isText(el) && !el.closest('pre, code, kbd, samp')) checkFont(el, style);
-    if (!visuallyHidden(el) && !el.closest('pre, code, kbd, samp'))
-      for (const { pseudo, style: textStyle } of [...generatedTextStyles(el), ...textPseudos(el)]) checkFont(el, textStyle, pseudo);
-    const placeholder = placeholderStyle(el);
-    if (placeholder && !visuallyHidden(el) && !el.closest('pre, code, kbd, samp')) checkFont(el, placeholder, '::placeholder');
     // Numeric meaning is explicit for live values. Numeric table cells are inferred.
     const numericCell = el.matches('td') && /^[+−-]?[\d\s,.:%$€£]+$/.test((el.textContent ?? '').trim()) && /\d/.test(el.textContent ?? '');
     if (el.matches('[data-ui-number]') || numericCell) {
       numericElements++;
-      const numberStyles = [el, ...el.querySelectorAll('*')].filter(visible).flatMap(node => {
-        const own = textRects(node).length && [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && /\d/.test(child.textContent ?? '')) ? [styles.get(node)!] : [];
-        return [...own, ...generatedTextStyles(node).filter(item => /\d/.test(item.text)).map(item => item.style)];
+      const numberStyles = [el, ...descendants(el)].filter(hasVisibleContent).flatMap(node => {
+        const ownDigits = textRects(node).length && [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && /\d/.test(child.textContent ?? ''));
+        const shadowDigits = node.shadowRoot && renderedTextRects(node).length && renderedChildNodes(node).some(child => child.nodeType === Node.TEXT_NODE && /\d/.test(child.textContent ?? ''));
+        const own = ownDigits || shadowDigits ? [{ host: node, style: styles.get(node)! }] : [];
+        return [...own, ...generatedTextStyles(node).filter(item => /\d/.test(item.text)).map(item => ({ host: node, style: item.style }))];
       });
-      if (!numberStyles.length) numberStyles.push(style);
-      const proportional = numberStyles.find(textStyle => !hasTabularNumbers(textStyle));
-      if (proportional)
-        add('tabular-numbers', el, proportional.fontVariantNumeric, 'tabular digits', 'Set font-variant-numeric: tabular-nums. Use a font that supports tabular figures.');
-      if (numericCell && style.textAlign !== 'right' && style.textAlign !== (style.direction === 'rtl' ? 'start' : 'end'))
-        add('numeric-alignment', el, style.textAlign, 'right-aligned numeric table cells', 'Set text-align: right on the numeric column.');
+      if (!numberStyles.length) numberStyles.push({ host: el, style });
+      for (const { host, style: textStyle } of numberStyles) {
+        const widths = digitWidths(host, textStyle);
+        const [min, max] = [Math.min(...widths), Math.max(...widths)];
+        if (!(max > 0)) {
+          add('tabular-numbers', el, 'digit widths could not be measured', 'tabular digits', 'Review the digit widths of this number.', undefined, { status: 'unresolved' });
+          break;
+        }
+        if (max - min > Math.max(0.05, max * 0.01)) {
+          add('tabular-numbers', el, `${textStyle.fontVariantNumeric} digits ${Number(min.toFixed(2))} to ${Number(max.toFixed(2))}px wide in ${textStyle.fontFamily}`, 'tabular digits', 'Set font-variant-numeric: tabular-nums. Use a font that supports tabular figures.');
+          break;
+        }
+      }
+      if (numericCell) {
+        const alignment = numericAlignment(el, style);
+        if ('declared' in alignment || Math.abs(alignment.gap) > 1)
+          add('numeric-alignment', el, 'declared' in alignment ? alignment.declared : `digits end ${Number(Math.abs(alignment.gap).toFixed(2))}px ${alignment.gap < 0 ? 'after' : 'before'} the right content edge`, 'right-aligned numeric table cells', 'Set text-align: right on the numeric column. Remove offsets that move the digits away from the right content edge.');
+      }
     }
   }
   const copyText = new Map<Element, string>();
@@ -190,8 +251,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (!item) return '';
       return item.style.display.startsWith('inline') || item.style.display === 'contents' ? item.text : `\n${item.text}\n`;
     };
-    const content = (placeholderStyle(el) ? el.getAttribute('placeholder')! : el instanceof HTMLTextAreaElement ? el.value : el.matches('input[type="button"], input[type="submit"], input[type="reset"]') ? (el as HTMLInputElement).value : [...el.childNodes].map(node => {
-      if (node.nodeType === Node.TEXT_NODE) return visible(el) ? node.textContent : '';
+    const content = (placeholderStyle(el) ? el.getAttribute('placeholder')! : el instanceof HTMLTextAreaElement ? el.value : el.matches('input[type="button"], input[type="submit"], input[type="reset"]') ? (el as HTMLInputElement).value : renderedChildNodes(el).map(node => {
+      if (node.nodeType === Node.TEXT_NODE) return hasRenderedText(el) ? node.textContent : '';
       if (node.nodeType !== Node.ELEMENT_NODE) return '';
       if ((node as Element).tagName === 'BR') return '\n';
       const content = textOf(node as Element);
@@ -202,17 +263,17 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     copyText.set(el, text);
     return text;
   };
-  for (const el of elements.filter(el => !el.closest('pre, code, kbd, samp'))) {
+  for (const el of allElements.filter(el => hasVisibleContent(el) && !closest(el, 'pre, code, kbd, samp'))) {
     for (const phrase of policy.bannedCopy) {
       const normalized = phrase.replace(/\s+/g, ' ').toLowerCase();
-      if (textOf(el).includes(normalized) && ![...el.children].some(child => textOf(child).includes(normalized)))
+      if (textOf(el).includes(normalized) && !renderedChildNodes(el).some(child => child instanceof Element && textOf(child).includes(normalized)))
         add('copy', el, phrase, 'text without prohibited phrases', 'Remove the phrase or use specific text that helps the user.');
     }
   }
   const groups = new Map<Node, Element[]>();
   const actionGroups = ['[data-ui-actions]', ...policy.controlGapRules.map(rule => rule.selector)].join(', ');
   for (const el of controls) {
-    const group = el.closest(actionGroups) ?? el.parentElement ?? el.getRootNode();
+    const group = closest(el, actionGroups) ?? el.parentElement ?? el.getRootNode();
     const list = groups.get(group) ?? [];
     list.push(el); groups.set(group, list);
   }
@@ -231,8 +292,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const rule = owner instanceof Element ? policy.controlGapRules.find(rule => owner.matches(rule.selector)) : undefined;
     checkGap(group, 'control-gap', rule?.minGap ?? policy.minControlGap);
   }
+  // Visually hidden children have no visual position in the stack.
   const layoutChildren = (el: Element): Element[] => [...el.children].flatMap(child =>
-    getComputedStyle(child).display === 'contents' ? layoutChildren(child) : visible(child) ? [child] : []);
+    getComputedStyle(child).display === 'contents' ? layoutChildren(child) : visible(child) && !visuallyHidden(child) ? [child] : []);
   for (const el of allElements.filter(el => el.matches('[data-ui-stack]')).filter(hasVisibleContent))
     checkGap(layoutChildren(el), 'layout-gap', policy.minLayoutGap);
   for (const rule of policy.layoutSeparationRules) {
@@ -271,7 +333,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         rule ? 'Select at least two items in the alignment rule.' : 'Set data-ui-align and mark the elements that must align with data-ui-align-item.');
       continue;
     }
-    const targets = items.filter(visible);
+    const targets = items.filter(el => visible(el) && !visuallyHidden(el));
     if (targets.length < 2) continue;
     alignmentGroups++;
     const rtl = getComputedStyle(group).direction === 'rtl';
@@ -292,7 +354,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     right: outer.right - inner.right,
     bottom: outer.bottom - inner.bottom,
   });
-  const transformFor = (container: Element) => {
+  function transformFor(container: Element) {
     let transform = new DOMMatrix();
     for (let node: Element | null = container; node; node = parent(node)) {
       const style = getComputedStyle(node);
@@ -304,8 +366,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       transform = matrix.multiply(transform);
     }
     return transform;
-  };
-  const scaleFor = (container: Element) => {
+  }
+  function scaleFor(container: Element) {
     const bounds = container.getBoundingClientRect();
     const style = styles.get(container) ?? getComputedStyle(container);
     const length = (axis: 'width' | 'height') => {
@@ -316,9 +378,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const height = length('height') || (container as HTMLElement).offsetHeight;
     const transform = transformFor(container);
     return { x: width ? bounds.width / width : Math.hypot(transform.a, transform.b), y: height ? bounds.height / height : Math.hypot(transform.c, transform.d) };
-  };
+  }
   // One client-box primitive for control insets and text clipping.
-  const clientBounds = (container: Element, box: 'padding-box' | 'content-box' | 'border-box' = 'padding-box', inset = [0, 0, 0, 0]) => {
+  function clientBounds(container: Element, box: 'padding-box' | 'content-box' | 'border-box' = 'padding-box', inset = [0, 0, 0, 0]) {
     const bounds = container.getBoundingClientRect();
     // Client dimensions use rounded layout pixels, so their scale uses offset dimensions.
     const scaleX = (container as HTMLElement).offsetWidth ? bounds.width / (container as HTMLElement).offsetWidth : container instanceof SVGSVGElement ? scaleFor(container).x : 1;
@@ -360,26 +422,211 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     };
     if (!Object.values(result).every(Number.isFinite)) throw new Error('A clipping or control container must have a measurable HTML box.');
     return result;
+  }
+  const outside = (bounds: Bounds, rect: Bounds, x: boolean, y: boolean) => Object.entries(edgeInsets(bounds, rect)).filter(([edge, distance]) => distance < -1 && ((edge === 'left' || edge === 'right') ? x : y));
+  const styleOf = (el: Element) => styles.get(el) ?? getComputedStyle(el);
+  // The viewport uses the overflow of html, or of body when html overflow is visible.
+  // That element is the viewport and does not clip or scroll as a box.
+  const viewportOverflowElement = (() => {
+    const root = document.documentElement, body = document.body, rootStyle = styleOf(root);
+    const contained = (style: CSSStyleDeclaration) => style.contain !== 'none' || style.contentVisibility !== 'visible';
+    if (!body || rootStyle.overflowX !== 'visible' || rootStyle.overflowY !== 'visible' || contained(rootStyle) || contained(styleOf(body)) || styleOf(body).display === 'none') return root;
+    return body;
+  })();
+  const scrolls = (node: Element, axis: 'X' | 'Y') => node !== viewportOverflowElement && node.clientWidth > 0 && node.clientHeight > 0 && !['inline', 'contents'].includes(styleOf(node).display) && /^(auto|scroll)$/.test(styleOf(node)[`overflow${axis}`]);
+  // The visual distance that content can move from its current position when a scroll container scrolls.
+  const scrollShift = (node: Element, bounds = clientBounds(node), transform = transformFor(node)) => {
+    const style = styleOf(node), scrollX = scrolls(node, 'X'), scrollY = scrolls(node, 'Y');
+    const vertical = style.writingMode !== 'horizontal-tb';
+    let reverseX = vertical ? style.writingMode.endsWith('-rl') : style.direction === 'rtl';
+    let reverseY = vertical && ((style.direction === 'rtl') !== (style.writingMode === 'sideways-lr'));
+    if (style.display.includes('flex')) {
+      const mainX = style.flexDirection.startsWith('row') !== vertical;
+      if (style.flexDirection.endsWith('reverse')) {
+        if (mainX) reverseX = !reverseX; else reverseY = !reverseY;
+      }
+      if (style.flexWrap === 'wrap-reverse') {
+        if (mainX) reverseY = !reverseY; else reverseX = !reverseX;
+      }
+    }
+    const rangeX = scrollX ? node.scrollWidth - node.clientWidth : 0, rangeY = scrollY ? node.scrollHeight - node.clientHeight : 0;
+    const startX = scrollX ? node.scrollLeft : 0, startY = scrollY ? node.scrollTop : 0;
+    const minX = startX - (reverseX ? 0 : rangeX), maxX = startX + (reverseX ? rangeX : 0);
+    const minY = startY - (reverseY ? 0 : rangeY), maxY = startY + (reverseY ? rangeY : 0);
+    const projectedWidth = Math.abs(transform.a) * node.clientWidth + Math.abs(transform.c) * node.clientHeight;
+    const projectedHeight = Math.abs(transform.b) * node.clientWidth + Math.abs(transform.d) * node.clientHeight;
+    const zoomX = projectedWidth ? (bounds.right - bounds.left) / projectedWidth : 1;
+    const zoomY = projectedHeight ? (bounds.bottom - bounds.top) / projectedHeight : 1;
+    return {
+      left: (Math.min(transform.a * minX, transform.a * maxX) + Math.min(transform.c * minY, transform.c * maxY)) * zoomX,
+      right: (Math.max(transform.a * minX, transform.a * maxX) + Math.max(transform.c * minY, transform.c * maxY)) * zoomX,
+      top: (Math.min(transform.b * minX, transform.b * maxX) + Math.min(transform.d * minY, transform.d * maxY)) * zoomY,
+      bottom: (Math.max(transform.b * minX, transform.b * maxX) + Math.max(transform.d * minY, transform.d * maxY)) * zoomY,
+    };
+  };
+  // Inside a scroll container, measure insets against the full scrollable area.
+  // Then the result does not depend on the current scroll position.
+  // The browser rounds the scroll size to whole pixels, so a scrolling axis allows 0.5px more.
+  const insetBounds = (container: Element) => {
+    const bounds = clientBounds(container), x = scrolls(container, 'X'), y = scrolls(container, 'Y');
+    const tolerance = { left: x ? 0.5 : 0, right: x ? 0.5 : 0, top: y ? 0.5 : 0, bottom: y ? 0.5 : 0 };
+    if (!x && !y) return { bounds, tolerance };
+    const shift = scrollShift(container, bounds);
+    return { bounds: { left: bounds.left - shift.right, right: bounds.right - shift.left, top: bounds.top - shift.bottom, bottom: bounds.bottom - shift.top }, tolerance };
   };
   let insetControls = 0;
   for (const el of controls) {
-    const container = parent(el)?.closest(policy.controlContainers.join(', '));
+    const container = closest(parent(el), policy.controlContainers.join(', '));
     if (!container || !visible(container)) continue;
     insetControls++;
-    const innerBounds = clientBounds(container);
-    for (const [edge, distance] of Object.entries(edgeInsets(innerBounds, el.getBoundingClientRect()))) {
-      if (distance + 0.1 < policy.minControlInset)
+    const { bounds: innerBounds, tolerance } = insetBounds(container);
+    for (const [edge, distance] of Object.entries(edgeInsets(innerBounds, el.getBoundingClientRect())) as [keyof Bounds, number][]) {
+      if (distance + 0.1 + tolerance[edge] < policy.minControlInset)
         add('control-inset', el, `${edge} inset ${Number(distance.toFixed(2))}px`, `at least ${policy.minControlInset}px from the container's inner ${edge} edge`, 'Add container padding or correct the button position. Check absolute offsets, transforms, and negative margins.', container);
     }
   }
+  // Measure from the icon box to the painted label glyphs on the same line.
+  // Leading and trailing spaces are not glyphs, so a real space character counts as part of the gap.
+  const glyphRects = (node: Node) => {
+    const text = node.textContent ?? '';
+    const start = text.search(/\S/);
+    if (start < 0) return [];
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, text.trimEnd().length);
+    return [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+  };
+  for (const el of controls) {
+    const content = [el, ...descendants(el)];
+    const insideIcon = (node: Element) => { const icon = closest(node, domIcons); return !!icon && composedContains(el, icon); };
+    const icons = content.filter(node => node !== el && node.matches(domIcons) && !(parent(node) && insideIcon(parent(node)!)) && visible(node) && !visuallyHidden(node));
+    if (!icons.length) continue;
+    const labels = content.filter(node => !insideIcon(node) && !visuallyHidden(node) && hasRenderedText(node, { includeWhitespace: false }))
+      .flatMap(node => renderedChildNodes(node).filter(child => child.nodeType === Node.TEXT_NODE).flatMap(glyphRects));
+    for (const icon of icons) {
+      const box = icon.getBoundingClientRect();
+      let gap = Infinity;
+      for (const text of labels) {
+        const overlap = Math.min(box.bottom, text.bottom) - Math.max(box.top, text.top);
+        if (overlap <= Math.min(box.height, text.height) / 2) continue;
+        gap = Math.min(gap, Math.max(text.left - box.right, box.left - text.right));
+      }
+      if (gap + 0.1 < policy.minControlContentGap)
+        add('control-content-gap', el, `${Number(gap.toFixed(2))}px`, `a gap of at least ${policy.minControlContentGap}px between the icon and the label`, 'Add a gap between the icon and the label. Check flex gap overrides, negative margins, and transforms.', icon);
+    }
+  }
   const checkContentInsets = (container: Element, content: Element, rects: Bounds[], insets: Partial<Record<'left' | 'top' | 'right' | 'bottom', number>>) => {
-    const bounds = clientBounds(container);
+    const { bounds, tolerance } = insetBounds(container);
     for (const edge of ['left', 'top', 'right', 'bottom'] as const) {
       const minimum = insets[edge];
       const distance = Math.min(...rects.map(rect => edgeInsets(bounds, rect)[edge]));
-      if (minimum !== undefined && distance + 0.1 < minimum)
+      if (minimum !== undefined && distance + 0.1 + tolerance[edge] < minimum)
         add('content-inset', content, `${edge} inset ${Number(distance.toFixed(2))}px`, `at least ${minimum}px from the container's inner ${edge} edge`, 'Add content padding or correct the content position. Borders do not count as padding.', container);
     }
+  };
+  for (const outer of elements.filter(el => el.matches('[data-ui-radius]'))) {
+    const inner = [...outer.children].find(el => el.matches('[data-ui-radius-inner]') && visible(el));
+    if (!inner) { add('nested-radius', outer, 'no visible direct inner element', 'a direct child with data-ui-radius-inner', 'Mark the inner surface or remove the radius contract.'); continue; }
+    const a = outer.getBoundingClientRect(), b = inner.getBoundingClientRect();
+    const insets = Object.values(edgeInsets(a, b));
+    const corners: (keyof CSSStyleDeclaration)[] = ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius'];
+    const outerValues = corners.map(key => String(styles.get(outer)![key]));
+    const innerValues = corners.map(key => String(getComputedStyle(inner)[key]));
+    const outerScale = scaleFor(outer), innerScale = scaleFor(inner);
+    const round = [outer, inner].every(el => ['top-left', 'top-right', 'bottom-right', 'bottom-left'].every(corner => {
+      const shape = getComputedStyle(el).getPropertyValue(`corner-${corner}-shape`);
+      return !shape || shape === 'round' || shape === 'superellipse(1)';
+    }));
+    if (!round || [outerScale, innerScale].some(scale => !Number.isFinite(scale.x) || !Number.isFinite(scale.y) || Math.abs(scale.x - scale.y) > 0.01) || insets.some(n => n < 0 || Math.abs(n - insets[0]) > 1) || [...outerValues, ...innerValues].some(n => !/^\d+(?:\.\d+)?px$/.test(n)) || new Set(outerValues).size !== 1 || new Set(innerValues).size !== 1) {
+      add('nested-radius', outer, 'unequal insets or unsupported corner shapes', 'equal insets and circular pixel radii', 'Use this contract only for concentric, equally inset surfaces. Use a reasoned exception for other shapes.');
+      continue;
+    }
+    const outerRadius = Math.min(parseFloat(outerValues[0]) * outerScale.x, a.width / 2, a.height / 2);
+    const innerRadius = Math.min(parseFloat(innerValues[0]) * innerScale.x, b.width / 2, b.height / 2);
+    const expected = Math.max(0, outerRadius - insets[0]);
+    if (Math.abs(innerRadius - expected) > 1)
+      add('nested-radius', inner, innerValues[0], `${Number((expected / innerScale.x).toFixed(2))}px inner radius`, 'Set the inner radius to max(0px, outer radius minus the inset). The inset includes the border.');
+  }
+  const scrollsWithin = (ancestors: Element[], clip: Pick<Clip, 'element' | 'bounds'>, axis: 'X' | 'Y') => {
+    for (const node of ancestors) {
+      if (node === clip.element || !composedContains(clip.element, node)) break;
+      if (!scrolls(node, axis)) continue;
+      const bounds = node.getBoundingClientRect();
+      const edges: (keyof Bounds)[] = axis === 'X' ? ['left', 'right'] : ['top', 'bottom'];
+      if (bounds[edges[0]] >= clip.bounds[edges[0]] - 1 && bounds[edges[1]] <= clip.bounds[edges[1]] + 1) return true;
+    }
+    return false;
+  };
+  const viewport = { left: 0, top: 0, right: document.documentElement.clientWidth, bottom: document.documentElement.clientHeight };
+  const containsPaint = (style: CSSStyleDeclaration) => /(?:^|\s)(paint|strict|content)(?:\s|$)/.test(style.contain);
+  const overflowClipBounds = (el: Element) => {
+    const value = styleOf(el).overflowClipMargin;
+    const reference = value.includes('content-box') ? 'content-box' : value.includes('border-box') ? 'border-box' : 'padding-box';
+    const margin = parseFloat(value.match(/[\d.]+px/)?.[0] ?? '0');
+    const bounds = clientBounds(el, reference), scale = scaleFor(el);
+    return {
+      left: bounds.left - margin * scale.x,
+      right: bounds.right + margin * scale.x,
+      top: bounds.top - margin * scale.y,
+      bottom: bounds.bottom + margin * scale.y,
+    };
+  };
+  // offsetParent is retargeted across shadow roots and ignores transforms, so walk the flat tree.
+  const containingBlockOf = (el: Element, position: string): Element | null => {
+    for (let node = parent(el); node; node = parent(node)) {
+      const style = styleOf(node);
+      if (style.display === 'contents') continue;
+      if (position === 'absolute' && style.position !== 'static') return node;
+      if (style.transform !== 'none' || style.translate !== 'none' || style.rotate !== 'none' || style.scale !== 'none' ||
+          style.perspective !== 'none' || style.filter !== 'none' || style.backdropFilter !== 'none' ||
+          /(?:^|\s)(layout|paint|strict|content)(?:\s|$)/.test(style.contain) || /(?:^|,\s*)(transform|translate|rotate|scale|perspective|filter|backdrop-filter|contain)(?:,|$)/.test(style.willChange) ||
+          ['size', 'inline-size'].includes(style.containerType)) return node;
+    }
+    return null;
+  };
+  const contextFor = (el: Element) => {
+    const ancestors: Element[] = [];
+    let containingBlock: Element | null = null;
+    let overlay = false;
+    for (let node: Element | null = el; node; node = parent(node)) {
+      overlay ||= styleOf(node).position === 'fixed' || node.matches('dialog[open], [role="dialog"], [role="alertdialog"], [role="tooltip"], [data-ui-overlay]');
+      // Overflow below an absolute box's containing block cannot clip that box.
+      if (containingBlock && node !== containingBlock) continue;
+      ancestors.push(node);
+      const position: string = styleOf(node).position;
+      const block: Element | null = ['absolute', 'fixed'].includes(position) ? containingBlockOf(node, position) : null;
+      // Only a viewport-fixed box escapes all ancestor clips.
+      if (position === 'fixed' && !block) break;
+      containingBlock = ['absolute', 'fixed'].includes(position) ? block ?? document.documentElement : null;
+    }
+    const clips = ancestors.filter(node => node instanceof SVGSVGElement || node instanceof HTMLElement && !['inline', 'contents'].includes(styleOf(node).display)).map(node => {
+      const style = styleOf(node);
+      const paint = containsPaint(style);
+      const viewportX = node === viewportOverflowElement ? 'visible' : style.overflowX;
+      const viewportY = node === viewportOverflowElement ? 'visible' : style.overflowY;
+      const overflowX = paint && viewportX === 'visible' ? 'clip' : viewportX;
+      const overflowY = paint && viewportY === 'visible' ? 'clip' : viewportY;
+      return { element: node, overflowX, overflowY, x: /^(hidden|clip)$/.test(overflowX) || /^(auto|scroll)$/.test(overflowX) && !scrolls(node, 'X'), y: /^(hidden|clip)$/.test(overflowY) || /^(auto|scroll)$/.test(overflowY) && !scrolls(node, 'Y') };
+    }).filter(clip => clip.x || clip.y).map(clip => {
+      const base = clientBounds(clip.element);
+      const x = clip.overflowX === 'clip', y = clip.overflowY === 'clip';
+      const expanded = x || y ? overflowClipBounds(clip.element) : base;
+      return { ...clip, bounds: {
+        left: x ? expanded.left : base.left,
+        right: x ? expanded.right : base.right,
+        top: y ? expanded.top : base.top,
+        bottom: y ? expanded.bottom : base.bottom,
+      } };
+    });
+    return {
+      ancestors,
+      clips,
+      overlay,
+      boxScrollX: ancestors.slice(1).some(node => scrolls(node, 'X') && node !== document.body && node !== document.documentElement),
+      boxScrollY: ancestors.slice(1).some(node => scrolls(node, 'Y') && node !== document.body && node !== document.documentElement),
+      textScrollX: ancestors.some(node => scrolls(node, 'X') && node !== document.body && node !== document.documentElement),
+      textScrollY: ancestors.some(node => scrolls(node, 'Y') && node !== document.body && node !== document.documentElement),
+    };
   };
   const controlContentCoverage: PageReport['controlContentCoverage'] = { checked: 0, unmeasured: [] };
   const contentControls = new Set([...controls, ...dropdownControls.filter(el => !visuallyHidden(el))]);
@@ -408,15 +655,16 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         while (owner && owner !== container && !contentControls.has(owner)) owner = owner.parentElement;
         if (el !== container && owner !== container) continue;
         if (el.closest('svg') && !el.matches('svg')) continue;
+        const rects = el.matches(domIcons) ? [el.getBoundingClientRect()] : textRects(el);
         const style = getComputedStyle(el);
-        let clipped = false;
+        // Text ranges include the hidden tail of an ellipsized label.
+        let clipped = contextFor(el).clips.some(clip => rects.some(rect => outside(clip.bounds, rect, clip.x, clip.y).length > 0));
         for (let node: Element | null = el; node; node = parent(node)) {
           const item = getComputedStyle(node);
           if (item.clip !== 'auto' || item.clipPath !== 'none') { clipped = true; break; }
           if (node === container) break;
         }
         if (clipped) { reasons.add('Clipped control content needs visual review.'); continue; }
-        const rects = el.matches('svg, img, canvas') ? [el.getBoundingClientRect()] : textRects(el);
         if (rects.length) {
           checkContentInsets(container, el, rects, { left: 8, right: 8 });
           measured = true;
@@ -432,97 +680,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     else reasons.add('The content-inset rule has no matching content.');
     for (const reason of reasons) controlContentCoverage.unmeasured.push({ selector: selector(container), reason });
   }
-  for (const outer of elements.filter(el => el.matches('[data-ui-radius]'))) {
-    const inner = [...outer.children].find(el => el.matches('[data-ui-radius-inner]') && visible(el));
-    if (!inner) { add('nested-radius', outer, 'no visible direct inner element', 'a direct child with data-ui-radius-inner', 'Mark the inner surface or remove the radius contract.'); continue; }
-    const a = outer.getBoundingClientRect(), b = inner.getBoundingClientRect();
-    const insets = Object.values(edgeInsets(a, b));
-    const corners: (keyof CSSStyleDeclaration)[] = ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius'];
-    const outerValues = corners.map(key => String(styles.get(outer)![key]));
-    const innerValues = corners.map(key => String(getComputedStyle(inner)[key]));
-    const outerScale = scaleFor(outer), innerScale = scaleFor(inner);
-    const round = [outer, inner].every(el => ['top-left', 'top-right', 'bottom-right', 'bottom-left'].every(corner => {
-      const shape = getComputedStyle(el).getPropertyValue(`corner-${corner}-shape`);
-      return !shape || shape === 'round' || shape === 'superellipse(1)';
-    }));
-    if (!round || [outerScale, innerScale].some(scale => !Number.isFinite(scale.x) || !Number.isFinite(scale.y) || Math.abs(scale.x - scale.y) > 0.01) || insets.some(n => n < 0 || Math.abs(n - insets[0]) > 1) || [...outerValues, ...innerValues].some(n => !/^\d+(?:\.\d+)?px$/.test(n)) || new Set(outerValues).size !== 1 || new Set(innerValues).size !== 1) {
-      add('nested-radius', outer, 'unequal insets or unsupported corner shapes', 'equal insets and circular pixel radii', 'Use this contract only for concentric, equally inset surfaces. Use a reasoned exception for other shapes.');
-      continue;
-    }
-    const outerRadius = Math.min(parseFloat(outerValues[0]) * outerScale.x, a.width / 2, a.height / 2);
-    const innerRadius = Math.min(parseFloat(innerValues[0]) * innerScale.x, b.width / 2, b.height / 2);
-    const expected = Math.max(0, outerRadius - insets[0]);
-    if (Math.abs(innerRadius - expected) > 1)
-      add('nested-radius', inner, innerValues[0], `${Number((expected / innerScale.x).toFixed(2))}px inner radius`, 'Set the inner radius to max(0px, outer radius minus the inset). The inset includes the border.');
-  }
-  const styleOf = (el: Element) => styles.get(el) ?? getComputedStyle(el);
-  const scrolls = (node: Element, axis: 'X' | 'Y') => node.clientWidth > 0 && node.clientHeight > 0 && !['inline', 'contents'].includes(styleOf(node).display) && /^(auto|scroll)$/.test(styleOf(node)[`overflow${axis}`]);
-  const scrollsWithin = (ancestors: Element[], clip: Pick<Clip, 'element' | 'bounds'>, axis: 'X' | 'Y') => {
-    for (const node of ancestors) {
-      if (node === clip.element || !clip.element.contains(node)) break;
-      if (!scrolls(node, axis)) continue;
-      const bounds = node.getBoundingClientRect();
-      const edges: (keyof Bounds)[] = axis === 'X' ? ['left', 'right'] : ['top', 'bottom'];
-      if (bounds[edges[0]] >= clip.bounds[edges[0]] - 1 && bounds[edges[1]] <= clip.bounds[edges[1]] + 1) return true;
-    }
-    return false;
-  };
-  const viewport = { left: 0, top: 0, right: document.documentElement.clientWidth, bottom: document.documentElement.clientHeight };
-  const containsPaint = (style: CSSStyleDeclaration) => /(?:^|\s)(paint|strict|content)(?:\s|$)/.test(style.contain);
-  const overflowClipBounds = (el: Element) => {
-    const value = styleOf(el).overflowClipMargin;
-    const reference = value.includes('content-box') ? 'content-box' : value.includes('border-box') ? 'border-box' : 'padding-box';
-    const margin = parseFloat(value.match(/[\d.]+px/)?.[0] ?? '0');
-    const bounds = clientBounds(el, reference), scale = scaleFor(el);
-    return {
-      left: bounds.left - margin * scale.x,
-      right: bounds.right + margin * scale.x,
-      top: bounds.top - margin * scale.y,
-      bottom: bounds.bottom + margin * scale.y,
-    };
-  };
-  const contextFor = (el: Element) => {
-    const ancestors: Element[] = [];
-    let containingBlock: Element | null = null;
-    let overlay = false;
-    for (let node: Element | null = el; node; node = parent(node)) {
-      overlay ||= styleOf(node).position === 'fixed' || node.matches('dialog[open], [role="dialog"], [role="alertdialog"], [role="tooltip"], [data-ui-overlay]');
-      // Overflow below an absolute box's containing block cannot clip that box.
-      if (containingBlock && node !== containingBlock) continue;
-      ancestors.push(node);
-      const position: string = styleOf(node).position;
-      const offsetParent: Element | null = (node as HTMLElement).offsetParent;
-      // Only a viewport-fixed box escapes all ancestor clips.
-      if (position === 'fixed' && !offsetParent) break;
-      containingBlock = ['absolute', 'fixed'].includes(position) ? offsetParent ?? document.documentElement : null;
-    }
-    const clips = ancestors.filter(node => node instanceof SVGSVGElement || node instanceof HTMLElement && !['inline', 'contents'].includes(styleOf(node).display)).map(node => {
-      const style = styleOf(node);
-      const paint = containsPaint(style);
-      const overflowX = paint && style.overflowX === 'visible' ? 'clip' : style.overflowX;
-      const overflowY = paint && style.overflowY === 'visible' ? 'clip' : style.overflowY;
-      return { element: node, overflowX, overflowY, x: /^(hidden|clip)$/.test(overflowX) || /^(auto|scroll)$/.test(overflowX) && !scrolls(node, 'X'), y: /^(hidden|clip)$/.test(overflowY) || /^(auto|scroll)$/.test(overflowY) && !scrolls(node, 'Y') };
-    }).filter(clip => clip.x || clip.y).map(clip => {
-      const base = clientBounds(clip.element);
-      const x = clip.overflowX === 'clip', y = clip.overflowY === 'clip';
-      const expanded = x || y ? overflowClipBounds(clip.element) : base;
-      return { ...clip, bounds: {
-        left: x ? expanded.left : base.left,
-        right: x ? expanded.right : base.right,
-        top: y ? expanded.top : base.top,
-        bottom: y ? expanded.bottom : base.bottom,
-      } };
-    });
-    return {
-      ancestors,
-      clips,
-      overlay,
-      boxScrollX: ancestors.slice(1).some(node => scrolls(node, 'X') && node !== document.body && node !== document.documentElement),
-      boxScrollY: ancestors.slice(1).some(node => scrolls(node, 'Y') && node !== document.body && node !== document.documentElement),
-      textScrollX: ancestors.some(node => scrolls(node, 'X') && node !== document.body && node !== document.documentElement),
-      textScrollY: ancestors.some(node => scrolls(node, 'Y') && node !== document.body && node !== document.documentElement),
-    };
-  };
   const shapeBounds = (el: Element): Bounds | null => {
     const value = styleOf(el).clipPath;
     if (value === 'none') return null;
@@ -535,7 +692,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   };
   const reachableSize = (el: Element) => {
     let { left, right, top, bottom } = el.getBoundingClientRect();
-    const { ancestors, clips } = contextFor(el);
+    const { ancestors: layoutAncestors, clips } = contextFor(el);
+    // Clip paths apply through the rendered ancestry, including outside the containing block.
+    const ancestors: Element[] = [];
+    for (let node: Element | null = el; node; node = parent(node)) {
+      ancestors.push(node);
+      // Top-layer boxes escape the clips of their DOM ancestors.
+      if (node.matches(':modal, :popover-open, :fullscreen')) break;
+    }
     const ownShape = shapeBounds(el);
     if (ownShape) {
       left = Math.max(left, ownShape.left); right = Math.min(right, ownShape.right);
@@ -544,34 +708,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     let maxWidth = Math.max(0, right - left), maxHeight = Math.max(0, bottom - top);
     // Carry reachable positions out through nested scrollports without scrolling the app.
     for (const node of ancestors.slice(1)) {
-      const scrollX = scrolls(node, 'X'), scrollY = scrolls(node, 'Y');
+      const scrollX = layoutAncestors.includes(node) && scrolls(node, 'X'), scrollY = layoutAncestors.includes(node) && scrolls(node, 'Y');
       const clip = clips.find(clip => clip.element === node), shape = shapeBounds(node);
       if (!scrollX && !scrollY && !clip && !shape) continue;
-      const style = styleOf(node), bounds = clientBounds(node), transform = transformFor(node);
-      const vertical = style.writingMode !== 'horizontal-tb';
-      let reverseX = vertical ? style.writingMode.endsWith('-rl') : style.direction === 'rtl';
-      let reverseY = vertical && ((style.direction === 'rtl') !== (style.writingMode === 'sideways-lr'));
-      if (style.display.includes('flex')) {
-        const mainX = style.flexDirection.startsWith('row') !== vertical;
-        if (style.flexDirection.endsWith('reverse')) {
-          if (mainX) reverseX = !reverseX; else reverseY = !reverseY;
-        }
-        if (style.flexWrap === 'wrap-reverse') {
-          if (mainX) reverseY = !reverseY; else reverseX = !reverseX;
-        }
+      const bounds = clientBounds(node), transform = transformFor(node);
+      if (scrollX || scrollY) {
+        const shift = scrollShift(node, bounds, transform);
+        left += shift.left; right += shift.right; top += shift.top; bottom += shift.bottom;
       }
-      const rangeX = scrollX ? node.scrollWidth - node.clientWidth : 0, rangeY = scrollY ? node.scrollHeight - node.clientHeight : 0;
-      const startX = scrollX ? node.scrollLeft : 0, startY = scrollY ? node.scrollTop : 0;
-      const minX = startX - (reverseX ? 0 : rangeX), maxX = startX + (reverseX ? rangeX : 0);
-      const minY = startY - (reverseY ? 0 : rangeY), maxY = startY + (reverseY ? rangeY : 0);
-      const projectedWidth = Math.abs(transform.a) * node.clientWidth + Math.abs(transform.c) * node.clientHeight;
-      const projectedHeight = Math.abs(transform.b) * node.clientWidth + Math.abs(transform.d) * node.clientHeight;
-      const zoomX = projectedWidth ? (bounds.right - bounds.left) / projectedWidth : 1;
-      const zoomY = projectedHeight ? (bounds.bottom - bounds.top) / projectedHeight : 1;
-      left += (Math.min(transform.a * minX, transform.a * maxX) + Math.min(transform.c * minY, transform.c * maxY)) * zoomX;
-      right += (Math.max(transform.a * minX, transform.a * maxX) + Math.max(transform.c * minY, transform.c * maxY)) * zoomX;
-      top += (Math.min(transform.b * minX, transform.b * maxX) + Math.min(transform.d * minY, transform.d * maxY)) * zoomY;
-      bottom += (Math.max(transform.b * minX, transform.b * maxX) + Math.max(transform.d * minY, transform.d * maxY)) * zoomY;
       const swapped = Math.abs(transform.a) < 1e-8 && Math.abs(transform.d) < 1e-8;
       if (scrollX || scrollY) {
         left = Math.max(left, bounds.left); right = Math.min(right, bounds.right);
@@ -605,7 +749,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (!rule.sizes.some(size => Math.abs(rect.width - size) <= 0.1 && Math.abs(rect.height - size) <= 0.1))
       add('icon-size', el, `${Number(rect.width.toFixed(2))} × ${Number(rect.height.toFixed(2))}px`, `a square icon of one of ${rule.sizes.join(', ')}px`, 'Use an allowed icon size. Check the rendered width, height, borders, and transforms.');
   }
-  const outside = (bounds: Bounds, rect: Bounds, x: boolean, y: boolean) => Object.entries(edgeInsets(bounds, rect)).filter(([edge, distance]) => distance < -1 && ((edge === 'left' || edge === 'right') ? x : y));
   const imageSelector = policy.fullImageSelectors.join(', ');
   const checkFullImage = (el: HTMLImageElement, context: ReturnType<typeof contextFor>) => {
     const expected = 'the full image inside its frame';
@@ -702,7 +845,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const clippedRect = (rect: Bounds, clips: Clip[], el: Element, includeSelf: boolean) => {
     const result = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
     for (const clip of clips) {
-      if ((!includeSelf && clip.element === el) || clip.element === document.body || clip.element === document.documentElement) continue;
+      if ((!includeSelf && clip.element === el) || clip.element === viewportOverflowElement) continue;
       if (clip.x) { result.left = Math.max(result.left, clip.bounds.left); result.right = Math.min(result.right, clip.bounds.right); }
       if (clip.y) { result.top = Math.max(result.top, clip.bounds.top); result.bottom = Math.min(result.bottom, clip.bounds.bottom); }
     }
@@ -727,7 +870,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     if (escaped.size)
       add('viewport-bounds', el, [...escaped].map(([edge, amount]) => `${edge} overflow ${Number(amount.toFixed(2))}px`).join(', '), 'content inside the horizontal viewport; fixed elements and open overlays also fit vertically', 'Use responsive widths and wrapping. Constrain the overlay size and use a local scroll region for long content.');
-    const container = el.closest('[data-ui-content]');
+    const container = closest(el, '[data-ui-content]');
     if (container && rects.length) {
       const contract = { element: container, bounds: clientBounds(container) };
       const overflow = new Map<string, number>();
@@ -753,7 +896,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   }
   const root = document.documentElement;
   const background = getComputedStyle(root).backgroundColor;
-  if (background === 'transparent' || /(?:,\s*0\s*\)|\/\s*0(?:%|\s*\)))/.test(background))
+  // The alpha is the fourth comma-separated value or the value after the slash.
+  const args = /\(([^()]*)\)$/.exec(background.trim())?.[1];
+  const alpha = args?.includes('/') ? args.split('/')[1].trim() : args?.split(',')[3]?.trim();
+  if (background === 'transparent' || alpha !== undefined && (alpha === 'none' || parseFloat(alpha) <= 0))
     add('root-background', root, background, 'an explicit root background color', 'Set the page background on html. Use the active theme color.');
   const overflow = Math.max(root.scrollWidth, document.body?.scrollWidth ?? 0) - root.clientWidth;
   if (overflow > 1) add('horizontal-overflow', root, `${overflow}px of overflow`, 'no page-level horizontal overflow', 'Fix the element that is wider than the page. Use a local scroll region for wide content.');
@@ -772,16 +918,18 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     resultTypes: ['violations', 'incomplete'],
   });
   const inScope = new Set(elements);
-  const reportContrast = (el: Element, status: 'failed' | 'unresolved', data: ContrastData, reason?: string) => {
+  const reportContrast = (el: Element, status: 'failed' | 'unresolved', data: ContrastData, reason?: string, pseudo?: string) => {
     const required = parseFloat(data.expectedContrastRatio ?? '');
     const actual = status === 'failed' ? `${data.contrastRatio}:1 text contrast (foreground ${data.fgColor}, background ${data.bgColor})` : `contrast could not be measured: ${reason ?? 'background or text needs review'}`;
     add('text-contrast', el, actual, Number.isFinite(required) ? `text contrast of at least ${required}:1` : 'a measurable WCAG AA text contrast ratio',
       status === 'failed' ? 'Increase the contrast between the text and its background. Check text color, opacity, and background layers.' : 'Use a measurable background or review the text and background. Record a scoped exception with a reason after review.',
-      null, { status, ...(Number.isFinite(required) ? { requiredContrastRatio: required } : {}), ...(status === 'failed' ? { contrastRatio: data.contrastRatio, foreground: data.fgColor, background: data.bgColor } : {}) });
+      null, { status, ...(pseudo ? { selector: `${selector(el)}${pseudo}` } : {}), ...(Number.isFinite(required) ? { requiredContrastRatio: required } : {}), ...(status === 'failed' ? { contrastRatio: data.contrastRatio, foreground: data.fgColor, background: data.bgColor } : {}) });
   };
+  const axeReported = new Set<Element>();
   for (const [status, results] of [['failed', contrastResult.violations], ['unresolved', contrastResult.incomplete]] as const) {
     for (const result of results) for (const node of result.nodes) {
       const el = node.element;
+      axeReported.add(el);
       if (!inScope.has(el) || !visible(el) || el.closest('button:disabled, [aria-disabled="true"]')) continue;
       if (el.matches('input:placeholder-shown, textarea:placeholder-shown') && el.getAttribute('placeholder')?.trim()) continue;
       if (svgContrast.some(result => resolveSelector(result.selector) === el)) continue;
@@ -789,6 +937,35 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const data = check?.data ?? {};
       reportContrast(el, status, data, check?.message ?? node.failureSummary);
     }
+  }
+  // axe measures text colors before filters and blend modes repaint them.
+  // Filters such as blur(0) only create a containing block and keep every pixel.
+  const identityFilter = (filter: string) => filter === 'none' || (filter.match(/[a-z-]+\([^()]*\)|\S+/g) ?? []).every(part =>
+    /^(?:blur\(0(?:px)?\)|hue-rotate\(0(?:deg)?\)|(?:grayscale|invert|sepia)\(0%?\)|(?:brightness|contrast|opacity|saturate)\((?:1|100%)\))$/.test(part));
+  for (const el of elements) {
+    if (axeReported.has(el) || el instanceof SVGElement || visuallyHidden(el) || el.closest(':disabled, [aria-disabled="true"]')) continue;
+    const rects = textRects(el);
+    const bounds = el.getBoundingClientRect();
+    if (!rects.length || !bounds.width || !bounds.height) continue;
+    // An opaque background at or below an effect hides what the effect paints behind it.
+    let covered = false, repainted = false;
+    for (let node: Element | null = el; node && !repainted; node = parent(node)) {
+      const nodeStyle = styleOf(node);
+      if (nodeStyle.mixBlendMode !== 'normal') repainted = true;
+      if (nodeStyle.display !== 'contents' && !covered && nodeStyle.backgroundImage === 'none') {
+        const box = node.getBoundingClientRect();
+        try {
+          covered = new contrast.commons.color.Color().parseString(nodeStyle.backgroundColor).alpha === 1 &&
+            rects.every(rect => !outside(box, rect, true, true).length);
+        } catch { /* An unparsed color does not cover the text. */ }
+      }
+      if (!identityFilter(nodeStyle.filter) && !(covered && /^(?:drop-shadow\([^()]*(?:\([^()]*\)[^()]*)*\)\s*)+$/.test(nodeStyle.filter))) repainted = true;
+      if (nodeStyle.backdropFilter !== 'none' && !covered) repainted = true;
+    }
+    if (!repainted) continue;
+    const style = styleOf(el);
+    const required = parseFloat(style.fontSize) >= 24 || (parseFloat(style.fontWeight) >= 700 && parseFloat(style.fontSize) >= 56 / 3) ? 3 : 4.5;
+    reportContrast(el, 'unresolved', { expectedContrastRatio: `${required}:1` }, 'filters or blend modes change the painted text and background colors');
   }
   for (const result of svgContrast) {
     if (result.status === 'passed') continue;
@@ -841,6 +1018,60 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         if (ratio < required) reportContrast(el, 'failed', { ...data, contrastRatio: Math.floor(ratio * 100) / 100, fgColor: blended.toHexString(), bgColor: background.toHexString() });
       } catch (error) { reportContrast(el, 'unresolved', data, `boxless text calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
+    // axe does not check text that pseudo-elements paint.
+    for (const el of elements.filter(el => !visuallyHidden(el) && !(el instanceof SVGElement) && !el.closest(':disabled, [aria-disabled="true"]'))) {
+      const style = styleOf(el);
+      const ownColor = style.webkitTextFillColor || style.color;
+      const pseudos = [
+        // Private-use characters are icon font glyphs, not text.
+        ...generatedTextStyles(el).filter(({ text }) => !/^[\s\uE000-\uF8FF\u{F0000}-\u{10FFFD}]*$/u.test(text)).map(({ pseudo, style }) => ({ pseudo, style })),
+        ...(hasTextMarker(el, style) ? [{ pseudo: '::marker', style: getComputedStyle(el, '::marker') }] : []),
+        ...(['block', 'list-item', 'inline-block', 'flow-root', 'table-cell', 'table-caption'].includes(style.display) && textRects(el).length ? ['::first-letter', '::first-line'] : [])
+          .map(pseudo => ({ pseudo, style: getComputedStyle(el, pseudo) }))
+          .filter(({ style }) => (style.webkitTextFillColor || style.color) !== ownColor),
+      ].filter(({ style }) => style.display !== 'none' && style.visibility === 'visible' && parseFloat(style.opacity) > 0 && parseFloat(style.fontSize) > 0);
+      if (!pseudos.length) continue;
+      let effects = false;
+      for (let node: Element | null = el; node; node = parent(node)) {
+        const nodeStyle = styleOf(node);
+        if ((nodeStyle.display !== 'contents' && parseFloat(nodeStyle.opacity) !== 1) || !identityFilter(nodeStyle.filter) || nodeStyle.backdropFilter !== 'none' || nodeStyle.mixBlendMode !== 'normal') effects = true;
+      }
+      for (const { pseudo, style: textStyle } of pseudos) {
+        const size = parseFloat(textStyle.fontSize), bold = parseFloat(textStyle.fontWeight) >= 700;
+        const required = size >= 24 || (bold && size >= 56 / 3) ? 3 : 4.5;
+        const data = { expectedContrastRatio: `${required}:1` };
+        if (effects || textStyle.textShadow !== 'none' || parseFloat(textStyle.webkitTextStrokeWidth) > 0 || textStyle.filter !== 'none' || textStyle.mixBlendMode !== 'normal' || textStyle.backgroundClip === 'text') {
+          reportContrast(el, 'unresolved', data, 'pseudo-element text effects or opacity need review', pseudo);
+          continue;
+        }
+        try {
+          const color = contrast.commons.color;
+          if (textStyle.backgroundImage !== 'none') { reportContrast(el, 'unresolved', data, 'pseudo-element background image needs review', pseudo); continue; }
+          // Generated text paints on its own background, then on the element background.
+          const own = new color.Color().parseString(textStyle.backgroundColor);
+          let background = own.alpha === 1 && pseudo !== '::first-line' && pseudo !== '::first-letter' ? own : null;
+          if (!background) {
+            if (['absolute', 'fixed'].includes(textStyle.position)) { reportContrast(el, 'unresolved', data, 'positioned pseudo-element background needs review', pseudo); continue; }
+            // A boxless element paints its generated text on its parent box.
+            let box: Element | null = el;
+            while (box && styleOf(box).display === 'contents') box = parent(box);
+            let base = box && color.getBackgroundColor(box);
+            if (!base && box === document.body && styleOf(document.documentElement).backgroundImage === 'none') {
+              base = new color.Color().parseString(styleOf(document.documentElement).backgroundColor);
+              if (base.alpha !== 1) base = null;
+            }
+            if (!base) { reportContrast(el, 'unresolved', data, 'pseudo-element background needs review', pseudo); continue; }
+            background = own.alpha > 0 ? color.flattenColors(own, base) : base;
+          }
+          const foreground = new color.Color().parseString(textStyle.webkitTextFillColor || textStyle.color);
+          if (pseudo === '::before' || pseudo === '::after') foreground.alpha *= parseFloat(textStyle.opacity);
+          const blended = color.flattenColors(foreground, background);
+          const ratio = color.getContrast(background, blended);
+          if (!Number.isFinite(ratio)) { reportContrast(el, 'unresolved', data, 'pseudo-element text color could not be parsed', pseudo); continue; }
+          if (ratio < required) reportContrast(el, 'failed', { ...data, contrastRatio: Math.floor(ratio * 100) / 100, fgColor: blended.toHexString(), bgColor: background.toHexString() }, undefined, pseudo);
+        } catch (error) { reportContrast(el, 'unresolved', data, `pseudo-element contrast calculation failed: ${error instanceof Error ? error.message : String(error)}`, pseudo); }
+      }
+    }
     const coversPlaceholder = (node: Element, style: CSSStyleDeclaration, content: Bounds) => {
       if (!(node instanceof HTMLElement) || node.getClientRects().length !== 1 ||
           style.backgroundImage !== 'none' || style.clipPath !== 'none' ||
@@ -890,6 +1121,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       } catch (error) { reportContrast(el, 'unresolved', data, `placeholder calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
   } finally { contrast.teardown(); }
-  const accessibilityCoverage = await accessibility({ elements, controls: semanticControls, visible, hasVisibleContent, parent, add, engine: contrast });
+  const accessibilityCoverage = await accessibility({ elements, controls: semanticControls, visible, hasVisibleContent, parent, descendants, generatedTextStyles, add, engine: contrast });
   return { findings, suppressed, accessibilityCoverage, elements: elements.length, controls: semanticControls.length, insetControls, controlContentCoverage, numericElements, alignmentGroups, radiusContracts: elements.filter(el => el.matches('[data-ui-radius]')).length };
 }

@@ -1,6 +1,6 @@
 import type { AccessibilityInput, AccessibilityCoverage, RuleId } from './types.js';
 // Runs in the browser with the same scope and report helpers as the layout audit.
-export async function auditAccessibility({ elements, controls, visible, hasVisibleContent, parent, add, engine }: AccessibilityInput): Promise<AccessibilityCoverage> {
+export async function auditAccessibility({ elements, controls, visible, hasVisibleContent, parent, descendants, generatedTextStyles, add, engine }: AccessibilityInput): Promise<AccessibilityCoverage> {
   const byId = (el: Element, id: string) => (el.getRootNode() as Document | ShadowRoot).getElementById(id);
   const ariaHidden = (el: Element) => {
     for (let node: Element | null = el; node; node = parent(node))
@@ -49,6 +49,12 @@ export async function auditAccessibility({ elements, controls, visible, hasVisib
   engine.setup(document);
   try {
     const refs = (el: Element) => (el as Element & { ariaLabelledByElements?: readonly Element[] | null }).ariaLabelledByElements ?? (el.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean).map(id => byId(el, id));
+    const reflectedProperties = {
+      'aria-labelledby': 'ariaLabelledByElements', 'aria-describedby': 'ariaDescribedByElements',
+      'aria-controls': 'ariaControlsElements', 'aria-owns': 'ariaOwnsElements',
+      'aria-activedescendant': 'ariaActiveDescendantElement', 'aria-details': 'ariaDetailsElements',
+      'aria-errormessage': 'ariaErrorMessageElements', 'aria-flowto': 'ariaFlowToElements',
+    };
     const labelText = (el: Element) => engine.commons.text.accessibleText(el, { inLabelledByContext: true }).trim();
     const hasLabelText = (label: Element, control: Element): boolean => {
       if (label === control) return false;
@@ -57,9 +63,11 @@ export async function auditAccessibility({ elements, controls, visible, hasVisib
       return [...label.childNodes].some(node => node.nodeType === Node.TEXT_NODE ? Boolean(node.textContent?.trim()) : node instanceof Element && hasLabelText(node, control));
     };
     for (const el of elements) {
-      for (const attr of ['aria-labelledby', 'aria-describedby', 'aria-controls', 'aria-owns', 'aria-activedescendant', 'aria-details', 'aria-errormessage', 'aria-flowto']) {
+      for (const [attr, property] of Object.entries(reflectedProperties)) {
         if (!el.hasAttribute(attr)) continue;
-        if (attr === 'aria-labelledby' && refs(el).length && !el.getAttribute(attr)?.trim()) continue;
+        // Element reflection sets the attribute to "" and keeps the references in the property.
+        const value = (el as unknown as Record<string, Element | readonly Element[] | null | undefined>)[property];
+        if ((value instanceof Element || value?.length) && !el.getAttribute(attr)?.trim()) continue;
         if (attr === 'aria-errormessage' && (el.getAttribute('aria-invalid') ?? 'false').toLowerCase() === 'false') continue;
         // A collapsed popup can create its controlled element only when opened.
         if (attr === 'aria-controls' && el.getAttribute('aria-expanded') === 'false') continue;
@@ -92,8 +100,12 @@ export async function auditAccessibility({ elements, controls, visible, hasVisib
         }
       }
     }
+    // A visible label has a letter or digit. Icon-font glyphs in the Private Use Area and symbols are not labels.
+    const label = (text: string) => /[\p{L}\p{N}]/u.test(text);
+    // Generated ::before and ::after text is a visible label too.
+    const generatedLabel = (el: Element) => [el, ...descendants(el)].some(node => visible(node) && generatedTextStyles(node).some(({ text }) => label(text)));
     for (const el of controls.filter(el => !el.matches(':disabled') && !el.closest('[aria-disabled="true"]'))) {
-      if (!engine.commons.dom.isVisibleOnScreen(el) || /[\p{L}\p{N}]/u.test(engine.commons.text.visible(el)) || el.matches('input')) continue;
+      if (!engine.commons.dom.isVisibleOnScreen(el) || label(engine.commons.text.visible(el)) || el.matches('input') || generatedLabel(el)) continue;
       const ids = `${el.getAttribute('aria-describedby') || ''} ${el.getAttribute('data-ui-tooltip') || ''}`.trim().split(/\s+/).filter(Boolean);
       const tooltip = ids.map(id => byId(el, id)).find(node => node?.getAttribute('role') === 'tooltip' && node.textContent?.trim());
       const pending = (el.getAttribute('data-ui-tooltip') ?? '').split(/\s+/).filter(Boolean).some(id => !byId(el, id));
@@ -101,8 +113,27 @@ export async function auditAccessibility({ elements, controls, visible, hasVisib
       else if (!tooltip) add('icon-button-tooltip', el, 'no linked text tooltip', 'a text tooltip for a button without a visible text label', 'Give the button an accessible name. Connect a role="tooltip" element with aria-describedby or data-ui-tooltip, and show it on hover and keyboard focus.', null, { status: 'failed', category: 'design' });
     }
     const nativeModal = document.elementFromPoint(0, 0)?.closest('dialog:modal');
-    for (const dialog of elements.filter(el => el.matches('dialog:modal, [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]'))) {
+    const inert = (el: Element) => {
+      for (let node: Element | null = el; node; node = parent(node)) if (node.hasAttribute('inert')) return true;
+      return false;
+    };
+    // A modal inside an aria-hidden or inert subtree is a lower layer, not the active modal.
+    const modals = elements.filter(el => el.matches('dialog:modal, [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]') && !ariaHidden(el) && !inert(el));
+    // Hit-test the overlap of two modals. The modal that paints there first is on top.
+    const covers = (top: Element, below: Element) => {
+      if (below.contains(top)) return true;
+      if (top.contains(below)) return false;
+      const a = top.getBoundingClientRect(), b = below.getBoundingClientRect();
+      const left = Math.max(a.left, b.left, 0), right = Math.min(a.right, b.right, innerWidth);
+      const topEdge = Math.max(a.top, b.top, 0), bottom = Math.min(a.bottom, b.bottom, innerHeight);
+      if (right <= left || bottom <= topEdge) return false;
+      const hit = document.elementsFromPoint((left + right) / 2, (topEdge + bottom) / 2).find(node => top.contains(node) || below.contains(node));
+      return Boolean(hit && top.contains(hit));
+    };
+    for (const dialog of modals) {
       if (nativeModal && dialog !== nativeModal && !nativeModal.contains(dialog)) continue;
+      // Only the top modal of a stack must contain focus.
+      if (modals.some(other => other !== dialog && covers(other, dialog))) continue;
       if (!dialog.contains((dialog.getRootNode() as Document | ShadowRoot).activeElement)) add('dialog-focus', dialog, 'focus outside the open modal', 'focus inside the open modal', 'Move focus into the modal when it opens. Test focus containment and return with an interaction plan.', null, { status: 'failed', category: 'accessibility' });
     }
   } finally { engine.teardown(); }

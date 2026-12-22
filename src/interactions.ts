@@ -160,6 +160,11 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
         for (const [x, y] of points) {
           let uncertain = false;
           for (const node of document.elementsFromPoint(x, y)) {
+            // A transparent control, such as a styled native checkbox, is not covered by itself.
+            if (node === el || el.contains(node)) {
+              if (!uncertain) return { status: 'passed' as const };
+              break;
+            }
             let hidden = false, effects = false;
             for (let ancestor: Element | null = node; ancestor; ancestor = ancestor.parentElement) {
               const style = getComputedStyle(ancestor);
@@ -167,10 +172,6 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
               effects ||= parseFloat(style.opacity) !== 1 || style.filter !== 'none' || style.backdropFilter !== 'none' || style.mixBlendMode !== 'normal' || style.clipPath !== 'none' || style.maskImage !== 'none' || style.transform !== 'none';
             }
             if (hidden) continue;
-            if (node === el || el.contains(node)) {
-              if (!uncertain) return { status: 'passed' as const };
-              break;
-            }
             const style = getComputedStyle(node);
             const textClip = style.backgroundClip.split(',').some(value => value.trim() === 'text');
             const pseudo = ['::before', '::after'].some(pseudo => !['none', 'normal', '""'].includes(getComputedStyle(node, pseudo).content));

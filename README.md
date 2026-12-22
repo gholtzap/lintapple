@@ -4,11 +4,11 @@
 
 It should be impossible for AI to make a bad UI.
 
-**A UI linter for web pages.** Run it from your terminal or Playwright tests to check rendered pages against fixed design rules.
+**A UI linter for web pages.** Run it from your terminal or Playwright tests to check rendered pages against fixed design rules. The optional source command checks design system use in your code through ESLint and `@shadcn/lint`.
 
 [npm](https://www.npmjs.com/package/lintapple) · [Demo](https://lintapple.vercel.app/)
 
-Page checks include open shadow roots. Finding selectors use Playwright's `>> :scope >` path to name elements inside them. Native CSS selectors in policies still follow each root's CSS scope. Closed shadow roots are not accessible to the checker.
+Page checks include open shadow roots. Finding selectors use Playwright's `>> :scope >` path to name elements inside them. Native CSS selectors in policies still follow each root's CSS scope. Action groups, button containers, content containers, and clipping areas use the rendered tree: slotted elements and shadow content belong to the groups and containers around their hosts. Closed shadow roots are not accessible to the checker.
 
 ## Install
 
@@ -44,6 +44,100 @@ npx lintapple http://localhost:3000 --json
 ```
 
 For a page that loads asynchronously, add `--ready '[data-app-ready]'` with a selector that is visible when the page is ready.
+
+## Check source code
+
+`lintapple <url>` checks the rendered page. `lintapple source` reads source files and runs the project's enabled `shadcn/*` rules through ESLint. It does not start a browser.
+
+To try the examples from this repository:
+
+```sh
+npm ci
+npm run source:example
+npm run source:example:good
+```
+
+The first example reports raw colors and arbitrary spacing, and exits with code `1`. The corrected example exits with code `0`. Edit `examples/source/src/bad.tsx` and run the first command again to try a fix.
+
+For your own React and Tailwind v4 project, install the source tools:
+
+```sh
+npm install -D eslint @shadcn/lint @typescript-eslint/parser
+```
+
+Use ESLint 9.30 or later in major version 9 or 10. Each tool's Node.js requirements also apply. The examples use ESLint 9 to support Node.js 22.0. ESLint 10 requires Node.js 22.13 or later on that release line.
+
+Add the following block to your existing ESLint flat configuration. If you have no configuration, save it as `eslint.config.mjs`. Keep your existing parser setup if it already supports TSX.
+
+```js
+import { plugin as shadcn } from '@shadcn/lint';
+import tsParser from '@typescript-eslint/parser';
+
+export default [{
+  files: ['**/*.{ts,tsx}'],
+  languageOptions: {
+    parser: tsParser,
+    parserOptions: { ecmaFeatures: { jsx: true } },
+  },
+  plugins: { shadcn },
+  rules: {
+    'shadcn/no-raw-colors': 'error',
+    'shadcn/no-arbitrary-values': 'error',
+    'shadcn/require-static-classes': 'error',
+  },
+}];
+```
+
+Then run:
+
+```sh
+npx lintapple source src
+npx lintapple source 'src/**/*.tsx' --json
+```
+
+Paths default to the current directory. Quote globs so ESLint can expand them. `--config path` selects an ESLint configuration for this command. Source rules stay in ESLint configuration; `ui-policy.json` is only for browser checks. Normal `lintapple init` still sets up browser checks.
+
+Only rules registered under `shadcn/*` run. Other ESLint rules still need your normal lint command. The source tools are optional and are not installed by Lintapple. Use [shadcn/lint's configuration guide](https://github.com/shadcn-ui/lint#settings) to connect your theme and components, or enable component rules such as `no-restyle`.
+
+Set `tailwind.css` in your project's `components.json` when the app has more than one CSS entry point. Use its existing component alias. For example:
+
+```json
+{
+  "tailwind": { "css": "src/app/globals.css" },
+  "aliases": { "ui": "@/components/ui" }
+}
+```
+
+The alias must resolve through the project's TypeScript paths or package exports. For theme packages such as Kumo, add `settings: { shadcn: { themeImports: ['^@cloudflare/kumo/'] } }` to the ESLint block. Relative theme imports are read by the source engine. Lintapple uses the engine's public project API to report the selected theme; it does not implement theme discovery.
+
+Text and JSON reports list checked files, enabled rules, the ESLint config, selected theme, and engine and plugin versions. They also list files without design checks. JSON keeps native ESLint messages and suggestions and includes `diagnostics`, `errors`, and `status`. Upstream setup warnings produce an incomplete result. Missing themes produce an incomplete result for token rules.
+
+Suggestions are unverified and are never applied. Check the result in the browser before accepting a replacement. For example, replacing `text-[14px]` with `text-product-body` can change line height. A `rem` value also depends on the app's root font size. ESLint ignores and inline suppressions apply.
+
+Exit codes: `0` means the enabled rules passed on the listed files; `1` means findings, including warnings; `2` means the check could not finish. Parser errors, missing setup, inline comments that name an unknown rule, and a scan with no files that have design rules are not passes. Files listed as skipped have no design-check coverage. This includes files that ESLint ignores. ESLint's notice for an ignored file is not a finding. Configuration and startup errors go to stderr, including with `--json`.
+
+For Vue, use the existing `vue-eslint-parser` setup and enable the component rule in ESLint:
+
+```sh
+npm install -D vue-eslint-parser
+```
+
+```js
+import vueParser from 'vue-eslint-parser';
+
+// Add this block to the configuration above.
+{
+  files: ['**/*.vue'],
+  languageOptions: { parser: vueParser, parserOptions: { parser: tsParser } },
+  plugins: { shadcn },
+  settings: { shadcn: { componentImports: ['^@/components/ui/'] } },
+  rules: { 'shadcn/no-restyle': ['error', { allow: ['layout'] }] },
+}
+```
+
+With this rule, `<Button size="sm" class="px-8">Save</Button>` reports a padding override. `<Button size="sm">Save</Button>` passes. The runnable Vue pair is in `examples/source/src/{bad,good}.vue`. Run `lintapple source src/bad.vue` from the example directory. React and Vue use the same command; their ESLint parsers own the syntax. See the [upstream Vue guide](https://github.com/shadcn-ui/lint/blob/main/docs/vue.md) for auto-imports and wrapper support.
+
+This version is verified with React/TSX and Vue templates, Tailwind v4, `@shadcn/lint` 0.2.5, and ESLint 9.39.5 and 10.15.0. Other parsers are not yet verified. Standalone CSS, CSS modules, and Vue style blocks are not checked. It does not check component replacement or component count limits. It does not check layout, contrast, or browser behavior. Run the URL command or your Playwright checks for those checks.
 
 ## Use in Playwright
 
@@ -97,6 +191,12 @@ Add these attributes for checks that need layout information:
 | `data-ui-radius` | An outer surface with equal corner radii and insets. |
 | `data-ui-radius-inner` | Its direct inner surface. Its radius must equal the outer radius minus the inset. |
 
+Stack and alignment checks do not use visually hidden elements, such as a screen reader label with a 1px clipped box.
+
+A table cell that contains only a number must show its digits at the right content edge. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
+
+The `tabular-numbers` check applies to `data-ui-number` values and numeric table cells. It measures the digits 0 to 9 in the font, font features, and letter spacing that paint each number. Equal widths pass, also without `font-variant-numeric: tabular-nums`. Different widths fail, also with that declaration, for example when the font has no tabular figures. The result applies to the fonts in the checked browser. A system font can have different digit widths on a different platform.
+
 You can also use `controlContainers` in the policy to select existing button containers.
 See [example styles](examples/ui.css).
 
@@ -121,6 +221,8 @@ Use `alignmentRules` to check alignment in existing groups. Each rule selects a 
 The first rule that matches a group supplies its alignment and item selectors. Nested groups own their items. Groups can still use `data-ui-align` and `data-ui-align-item` without a policy rule.
 
 ## Automatic tooltip checks
+
+A button without a visible text label must have a linked text tooltip. Otherwise the check reports `icon-button-tooltip`. Visible text includes generated `::before` and `::after` text on the button and its descendants. A label must contain a letter or a digit. Icon-font glyphs in the Unicode Private Use Area and symbols, such as `✕`, are not labels.
 
 CLI and `checkUrl` scans open declared tooltips on hover and keyboard focus. They check the rendered page in each open state and check Escape dismissal and focus retention. While the hover tooltip is open, they resize to the other configured viewports. A tooltip can close on resize; if it stays open, it must fit. Resize findings retain the actual screen size.
 
@@ -148,6 +250,16 @@ Native select arrows and labels, native input content, CSS images, generated con
 
 Use a DOM icon to make arrow spacing measurable. A matching `contentInsetRules` entry replaces the automatic check for that control and can set component-specific edges and minimums. Existing `content-inset` exceptions also apply to automatic findings.
 
+## Icon and label gaps
+
+Buttons are checked by default for the space between a DOM icon (`svg`, `img`, or `canvas`) and the visible label text on the same line. The default minimum is 4 px. Set `minControlContentGap` in `ui-policy.json` to change it. The value must be a finite, nonnegative number of CSS pixels.
+
+The check measures from the rendered icon box to the painted label glyphs, with a 0.1 px tolerance. A space character between the icon and the label counts as part of the gap. Leading icons, trailing icons, right-to-left layouts, negative margins, transforms, and open shadow roots affect the measurement. An icon that overlaps the label gives a negative gap.
+
+Icon-only buttons, hidden icons, and visually hidden labels are not checked. An icon above or below its label is not checked. CSS images and generated content are not measured.
+
+A `control-content-gap` finding names the button, the icon as the related element, the measured gap, and the minimum.
+
 ## Custom content insets
 
 Use `contentInsetRules` in `ui-policy.json` to check the space between a component's inner edges and selected content. The default list is empty. Controls still receive the automatic check described above.
@@ -166,7 +278,7 @@ Use `contentInsetRules` in `ui-policy.json` to check the space between a compone
 
 The first rule whose `selector` matches a container applies. `contentSelector` selects descendant element boxes. A nested container that matches the same selector owns its own content. Hidden content and selectors with no visible matches are skipped. Raw text nodes and pseudo-elements are not measured; wrap text in an element if it needs this check.
 
-Choose physical edges from `left`, `top`, `right`, and `bottom`. Values must be finite, nonnegative CSS pixel minimums. Omitted edges are not checked. The rule measures rendered distances from inside the border, with a 0.1 px tolerance. Borders do not count as padding. Transforms and absolute positions affect the measurement.
+Choose physical edges from `left`, `top`, `right`, and `bottom`. Values must be finite, nonnegative CSS pixel minimums. Omitted edges are not checked. The rule measures rendered distances from inside the border, with a 0.1 px tolerance. Borders do not count as padding. Transforms and absolute positions affect the measurement. In a container that scrolls, the check measures from the edges of the full scroll area, so the scroll position does not change the result. The browser rounds the scroll size to whole pixels, so a scrolling axis has a 0.5 px larger tolerance. The `control-inset` check uses the same measurement.
 
 A `content-inset` finding names the content element, its container, the failing edge, the measured distance, and the configured minimum. This rule does not change the existing `control-inset` check.
 
@@ -199,7 +311,9 @@ The check uses the loaded image dimensions, the content box, `object-fit`, and
 `object-position`. It checks for image content outside a rectangular overflow
 or paint clip on the image or an ancestor. A finding identifies the edge,
 the cut in CSS pixels, and the clipping ancestor when applicable. A cut of 1 px
-or less is within tolerance.
+or less is within tolerance. The browser applies the overflow of `html`, or of
+`body` when `html` overflow is visible, to the viewport. That overflow does not
+crop images or clip text, because the viewport can scroll.
 
 Check the preview after the image loads. Unavailable image dimensions, masks,
 clip paths, mixed overflow modes on an image, and transforms that prevent
