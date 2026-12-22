@@ -231,6 +231,12 @@ Some text has a background with no single computed color, such as a gradient, an
 
 The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, moving backgrounds, images that have not loaded, covered text, struck-through text, text shadows, strokes, gradient text, filters, blend modes, and opacity. Pseudo-element text and text in child frames also stay `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. It does not change elements, attributes, or styles.
 
+## Text painted on other text
+
+`text-overlap` reports two texts that paint in the same place, such as a label that runs into the value beside it. The check compares page captures with each text hidden, so it reports only text that is visible at the point where the two meet. It gives one finding for each pair of text blocks.
+
+The check does not report tight lines within one text block, text behind an opaque background, or an exact copy of the text in the same place. It does not measure rotated text, SVG text, text below 20% opacity, text that moves, or text in child frames. On slow pages, it stops after about three seconds.
+
 ## Focus indicator checks
 
 A `focus` entry in an interaction plan checks that keyboard focus changes a painted style on the control or on its `::before` and `::after` content. A style change that paints nothing is not an indicator. Examples are a border color on a side with zero width or style `none`, a text color or decoration on a control without text or an inline SVG, and a change between two transparent colors. An outline or an outer box shadow on the control must have part of its ring inside the overflow and paint clips of its ancestors. A partly clipped ring counts as an indicator. Rings on pseudo-elements are not checked against clips. When no indicator is found, the `focus-visible` check is unresolved and needs visual review.

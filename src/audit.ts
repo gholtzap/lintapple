@@ -2,7 +2,7 @@ import type { AuditInput, PageReport, Finding, SuppressedFinding, AddFinding, Ru
 type Bounds = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
 interface Clip { element: Element; bounds: Bounds; x: boolean; y: boolean }
 // Runs in the browser. Use one report shape for all design rules.
-export async function audit({ policy, contrast, accessibility, format, visibility, svgContrast = [], options }: AuditInput & { options?: PageCheckOptions }): Promise<Omit<PageReport, 'frameCoverage'>> {
+export async function audit({ policy, contrast, accessibility, format, visibility, svgContrast = [], textOverlaps = [], options }: AuditInput & { options?: PageCheckOptions }): Promise<Omit<PageReport, 'frameCoverage'>> {
   for (const rule of [...policy.typeRules, ...policy.controlSizeRules, ...policy.iconSizeRules, ...policy.exceptions]) document.querySelector(rule.selector);
   for (const rule of policy.controlGapRules) document.querySelector(rule.selector);
   for (const container of policy.controlContainers) document.querySelector(container);
@@ -1063,6 +1063,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (tightest)
       add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
   }
+  const inScope = new Set(elements);
+  for (const { selector, otherSelector, pixels } of textOverlaps) {
+    const el = resolveSelector(selector), other = resolveSelector(otherSelector);
+    if (el && other && (inScope.has(el) || inScope.has(other)))
+      add('text-overlap', inScope.has(el) ? el : other, `text painted on other text in ${pixels} pixels`, 'text that does not touch other text', 'Move the elements apart, let the text wrap, or give the top element an opaque background.', inScope.has(el) ? other : el);
+  }
   const root = document.documentElement;
   const background = getComputedStyle(root).backgroundColor;
   if (clearColor(background))
@@ -1083,7 +1089,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     runOnly: ['color-contrast'], iframes: false, elementRef: true,
     resultTypes: ['violations', 'incomplete'],
   });
-  const inScope = new Set(elements);
   // WCAG large text uses the rendered size. axe uses the computed size before CSS zoom.
   const requiredContrast = (el: Element, style: CSSStyleDeclaration) => {
     const size = parseFloat(style.fontSize) * ((el as Element & { currentCSSZoom?: number }).currentCSSZoom ?? 1);
