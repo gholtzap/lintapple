@@ -1,7 +1,6 @@
-import type { Page, Frame } from 'playwright';
+import type { Frame, JSHandle, Page } from 'playwright';
 import { finding } from './report.js';
-import { createVisibility } from './visibility.js';
-import { createTextPainter, openCapture } from './capture.js';
+import { withTextCapture, type Clip, type TextTools } from './capture.js';
 import type { Finding } from './types.js';
 
 // One capture holds at most this many device pixels.
@@ -9,14 +8,28 @@ const bandPixels = 8_640_000, maximumBands = 8;
 // Slow pages keep the remaining findings unresolved instead of exceeding the page-check timeout.
 const timeLimit = 4000;
 
+interface Result { index: number; status: 'passed' | 'failed'; ratio: number; foreground: string; background: string }
+
 // Measure text whose background has no computed color, such as gradients, images, and overlapping layers.
 export async function measureTextContrast(page: Page | Frame, findings: Finding[]): Promise<Finding[]> {
   const pending = findings.filter(item => item.rule === 'text-contrast' && item.status === 'unresolved' && item.requiredContrastRatio && !item.selector.includes('::'));
   // Frames have no screenshot API.
   if (!pending.length || !('screenshot' in page)) return findings;
-  const visibility = await page.evaluateHandle<ReturnType<typeof createVisibility>>(`(${createVisibility.toString()})()`);
-  const painter = await page.evaluateHandle<ReturnType<typeof createTextPainter>>(`(${createTextPainter.toString()})()`);
-  const state = await page.evaluateHandle(({ selectors, required, visibility, painter, bandPixels, maximumBands }) => {
+  const results = await withTextCapture(page, (tools, take) => measureTargets(tools, take, pending));
+  const measured = new Map(results.map(result => [pending[result.index], result]));
+  return findings.flatMap(item => {
+    const result = measured.get(item);
+    if (!result) return [item];
+    if (result.status === 'passed') return [];
+    const { rule, selector, actual: _actual, expected, fix: _fix, message: _message, ...details } = item;
+    return [finding(rule, selector, `${result.ratio}:1 text contrast (foreground ${result.foreground}, background ${result.background})`, expected,
+      'Increase the contrast between the text and its background. Check text color, opacity, and background layers.',
+      { ...details, status: 'failed', contrastRatio: result.ratio, foreground: result.foreground, background: result.background })];
+  });
+}
+
+async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip) => Promise<string>, pending: Finding[]): Promise<Result[]> {
+  const state = await tools.evaluateHandle(({ visibility, painter }, { selectors, required, bandPixels, maximumBands }) => {
     const { resolveSelector, textRects, parent } = visibility;
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     type Target = { index: number; nodes: Node[]; color: number[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
@@ -74,10 +87,8 @@ export async function measureTextContrast(page: Page | Frame, findings: Finding[
     }
     close();
     return { required, painter, bands: bands.slice(0, maximumBands) };
-  }, { selectors: pending.map(item => item.selector), required: pending.map(item => item.requiredContrastRatio!), visibility, painter, bandPixels, maximumBands });
-  type Result = { index: number; status: 'passed' | 'failed'; ratio: number; foreground: string; background: string };
+  }, { selectors: pending.map(item => item.selector), required: pending.map(item => item.requiredContrastRatio!), bandPixels, maximumBands });
   const results: Result[] = [];
-  const capture = await openCapture(page);
   try {
     const clips = await state.evaluate(value => value.bands.map(band => band.clip));
     const start = performance.now();
@@ -86,7 +97,7 @@ export async function measureTextContrast(page: Page | Frame, findings: Finding[
       const images: string[] = [];
       for (const paint of ['transparent', 'black', 'white', 'transparent']) {
         await state.evaluate((value, { band, paint }) => value.painter.paint(value.bands[band].targets.flatMap(target => target.nodes), paint), { band, paint });
-        images.push(await capture.take(clip));
+        images.push(await take(clip));
       }
       results.push(...await state.evaluate(async (value, { band, images }) => {
         const { targets, clip } = value.bands[band];
@@ -137,20 +148,7 @@ export async function measureTextContrast(page: Page | Frame, findings: Finding[
       }, { band, images }));
     }
   } finally {
-    await painter.evaluate(value => value.restore());
-    await capture.close();
     await state.dispose();
-    await painter.dispose();
-    await visibility.dispose();
   }
-  const measured = new Map(results.map(result => [pending[result.index], result]));
-  return findings.flatMap(item => {
-    const result = measured.get(item);
-    if (!result) return [item];
-    if (result.status === 'passed') return [];
-    const { rule, selector, actual: _actual, expected, fix: _fix, message: _message, ...details } = item;
-    return [finding(rule, selector, `${result.ratio}:1 text contrast (foreground ${result.foreground}, background ${result.background})`, expected,
-      'Increase the contrast between the text and its background. Check text color, opacity, and background layers.',
-      { ...details, status: 'failed', contrastRatio: result.ratio, foreground: result.foreground, background: result.background })];
-  });
+  return results;
 }

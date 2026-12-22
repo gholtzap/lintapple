@@ -1,16 +1,26 @@
-import type { Page } from 'playwright';
+import type { CDPSession, JSHandle, Page } from 'playwright';
+import { createVisibility } from './visibility.js';
 
 export interface Clip { x: number; y: number; width: number; height: number }
 
-// Capture page areas as PNG data. Direct captures skip slow compression. Other browsers use the standard screenshot.
-export async function openCapture(page: Page) {
-  const session = await page.context().newCDPSession(page).catch(() => null);
-  return {
-    take: async (clip: Clip) => session
-      ? (await session.send('Page.captureScreenshot', { clip: { ...clip, scale: 1 }, captureBeyondViewport: true, optimizeForSpeed: true })).data
-      : (await page.screenshot({ clip, fullPage: true })).toString('base64'),
-    close: async () => { await session?.detach(); },
-  };
+export interface TextTools { visibility: ReturnType<typeof createVisibility>; painter: ReturnType<typeof createTextPainter> }
+
+// Run a measurement that repaints text and captures page areas as PNG data. Always restore the page and release the browser handles.
+export async function withTextCapture<Result>(page: Page, measure: (tools: JSHandle<TextTools>, take: (clip: Clip) => Promise<string>) => Promise<Result>): Promise<Result> {
+  const tools = await page.evaluateHandle<TextTools>(`({ visibility: (${createVisibility.toString()})(), painter: (${createTextPainter.toString()})() })`);
+  let session: CDPSession | null | undefined;
+  try {
+    return await measure(tools, async clip => {
+      // Direct captures skip slow compression. Other browsers use the standard screenshot.
+      if (session === undefined) session = await page.context().newCDPSession(page).catch(() => null);
+      return session
+        ? (await session.send('Page.captureScreenshot', { clip: { ...clip, scale: 1 }, captureBeyondViewport: true, optimizeForSpeed: true })).data
+        : (await page.screenshot({ clip, fullPage: true })).toString('base64');
+    });
+  } finally {
+    try { await tools.evaluate(({ painter }) => painter.restore()); }
+    finally { await session?.detach(); await tools.dispose(); }
+  }
 }
 
 // Runs in the browser. Highlights repaint text without a change to elements, attributes, styles, or layout.
@@ -24,7 +34,9 @@ export function createTextPainter() {
       const highlight = new Highlight(...ranges);
       highlight.priority = 2147483647;
       CSS.highlights.set(name, highlight);
-      for (const root of new Set(nodes.map(node => node.getRootNode() as Document | ShadowRoot))) {
+      for (const root of new Set(nodes.map(node => node.getRootNode()))) {
+        // The page can remove text between two captures.
+        if (!(root instanceof Document || root instanceof ShadowRoot)) continue;
         const sheet = sheets.get(root) ?? new CSSStyleSheet();
         sheet.replaceSync(`::highlight(${name}){color:${color}!important;-webkit-text-fill-color:${color}!important}`);
         // Constructed sheets also work under a strict content security policy.

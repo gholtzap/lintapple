@@ -54,3 +54,19 @@ test('contrast stays unresolved when the background moves', async () => {
     assert.deepEqual(report.findings.filter(item => item.rule === 'text-contrast').map(item => item.status), ['unresolved']);
   } finally { await browser.close(); }
 });
+
+test('the check finishes and restores the page when measured text leaves the document', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.setContent(html('main{background:linear-gradient(#fff,#eee)}', '<main><p id="gone">Old notice</p><p id="kept">Saved</p></main>'));
+    // Remove the text when the first capture starts to paint it.
+    await page.evaluate(() => {
+      const set = CSS.highlights.set.bind(CSS.highlights);
+      CSS.highlights.set = (name, highlight) => { document.querySelector('#gone')?.remove(); return set(name, highlight); };
+    });
+    const report = await checkPage(page);
+    assert.ok(!report.findings.some(item => item.rule === 'text-contrast' && item.selector.includes('kept')));
+    assert.deepEqual(await page.evaluate(() => [CSS.highlights.size, document.adoptedStyleSheets.length]), [0, 0]);
+  } finally { await browser.close(); }
+});
