@@ -258,6 +258,8 @@ The check measures from the rendered icon box to the painted label glyphs, with 
 
 Icon-only buttons, hidden icons, and visually hidden labels are not checked. An icon above or below its label is not checked. CSS images and generated content are not measured.
 
+The check does not compare a label with a picture that spans it, such as text on a video thumbnail or a count on a bell icon.
+
 A `control-content-gap` finding names the button, the icon as the related element, the measured gap, and the minimum.
 
 ## Custom content insets
