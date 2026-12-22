@@ -36,7 +36,8 @@ test('text contrast checks thresholds, compositing, states, and unknown backgrou
       {name:'readable placeholder',html:fixture('<style>input::placeholder{color:#222;opacity:1}</style><input placeholder="Client name">'),status:null},
       {name:'placeholder opacity',html:fixture('<style>input::placeholder{color:#000;opacity:.2}</style><input placeholder="Client name">'),status:'failed',required:4.5},
       {name:'placeholder inside opacity group',html:fixture('<div style="opacity:.5"><input placeholder="Client name"></div>'),status:'unresolved'},
-      {name:'background image',html:fixture('<p style="background-image:url(\'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22%3E%3Crect width=%221%22 height=%221%22 fill=%22white%22/%3E%3C/svg%3E\')">Text over an image</p>'),status:'unresolved'},
+      {name:'background image',html:fixture('<p style="background-image:url(\'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22%3E%3Crect width=%221%22 height=%221%22 fill=%22white%22/%3E%3C/svg%3E\')">Text over an image</p>'),status:null},
+      {name:'filtered text',html:fixture('<p style="filter:brightness(4)">Filtered text</p>'),status:'unresolved'},
     ];
     for (const width of [390,1440]) {
       await page.setViewportSize({width,height:900});
@@ -68,7 +69,7 @@ test('text contrast checks thresholds, compositing, states, and unknown backgrou
     const report=await checkUrl(url);
     assert.equal(contrast(report).length,2);
     assert.deepEqual(await checkUrl(url),report);
-    await writeFile('test-results/text-contrast-unresolved.html',cases.find(entry=>entry.name==='background image')!.html);
+    await writeFile('test-results/text-contrast-unresolved.html',cases.find(entry=>entry.name==='filtered text')!.html);
     const unknownUrl=new URL('../../test-results/text-contrast-unresolved.html',import.meta.url).href;
     const unresolvedCli=spawnSync(process.execPath,['dist/bin/lintapple.js',unknownUrl,'--json'],{encoding:'utf8'});
     assert.equal(unresolvedCli.status,1,unresolvedCli.stderr);
