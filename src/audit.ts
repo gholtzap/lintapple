@@ -922,6 +922,15 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     return result;
   };
+  // A skip link waits outside the viewport until it has focus. After focus, it must fit like other content.
+  const waitingSkipLink = (el: Element) => {
+    const link = closest(el, 'a[href^="#"]');
+    if (!link || link.matches(':focus-within') || (link.getAttribute('href')?.length ?? 0) < 2) return false;
+    let positioned = false;
+    for (let node: Element | null = link; node && !positioned; node = parent(node)) positioned = ['absolute', 'fixed'].includes(styleOf(node).position);
+    const bounds = link.getBoundingClientRect();
+    return positioned && (bounds.right <= viewport.left || bounds.left >= viewport.right || bounds.bottom <= viewport.top);
+  };
   for (const el of elements.filter(el => el instanceof HTMLElement || el instanceof SVGSVGElement || el instanceof SVGTextContentElement)) {
     const context = contextFor(el);
     if (imageSelector && el instanceof HTMLImageElement && el.matches(imageSelector) && !visuallyHidden(el))
@@ -939,7 +948,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       for (const [edge, distance] of outside(viewport, painted, !scrollX, context.overlay && !scrollY))
         escaped.set(edge, Math.max(escaped.get(edge) ?? 0, -distance));
     }
-    if (escaped.size)
+    if (escaped.size && !waitingSkipLink(el))
       add('viewport-bounds', el, [...escaped].map(([edge, amount]) => `${edge} overflow ${Number(amount.toFixed(2))}px`).join(', '), 'content inside the horizontal viewport; fixed elements and open overlays also fit vertically', 'Use responsive widths and wrapping. Constrain the overlay size and use a local scroll region for long content.');
     const container = closest(el, '[data-ui-content]');
     if (container && rects.length) {
