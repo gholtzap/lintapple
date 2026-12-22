@@ -1,8 +1,23 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import type { Frame, Page } from 'playwright';
 
 let installation: Promise<void> | undefined;
+
+export async function waitForPageLayout(page: Page | Frame, timeout: number, timeoutMessage: string) {
+  try {
+    const settled = await page.waitForFunction(async () => {
+      await document.fonts.ready;
+      await new Promise<number>(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return true;
+    }, undefined, { timeout });
+    await settled.dispose();
+  } catch (error) {
+    if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error;
+    throw new Error(timeoutMessage, { cause: error });
+  }
+}
 
 export async function launchBrowser() {
   try { return await chromium.launch(); }

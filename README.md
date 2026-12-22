@@ -8,7 +8,7 @@ It should be impossible for AI to make a bad UI.
 
 [npm](https://www.npmjs.com/package/lintapple) · [Demo](https://lintapple.vercel.app/)
 
-Page checks include open shadow roots. Finding selectors use Playwright's `>> :scope >` path to name elements inside them. Native CSS selectors in policies still follow each root's CSS scope. Action groups, button containers, content containers, and clipping areas use the rendered tree: slotted elements and shadow content belong to the groups and containers around their hosts. Closed shadow roots are not accessible to the checker.
+Page checks include open shadow roots. Finding selectors use Playwright's `>> :scope >` path to name elements inside them. Native CSS selectors in policies still follow each root's CSS scope. Action groups, component stacks, button containers, content containers, and clipping areas use the rendered tree: slotted elements and shadow content belong to the groups and containers around their hosts. Closed shadow roots are not accessible to the checker.
 
 ## Install
 
@@ -155,10 +155,13 @@ await expectUI(page, testInfo);
 Checks apply to the current document. Child frames are not checked automatically.
 Each page and state report includes `frameCoverage` with the checked document and omitted child frames, including nested frames. Frame paths such as `main/0/1` identify frames by their child order at the time of the check.
 To check a frame, call `checkPage(frame)` separately. This includes cross-origin frames that Playwright can access.
+SVG text contrast in a child frame requires a capture area that fits in every containing viewport. Clipped or transformed frames and fractional frame offsets can produce unresolved contrast findings. The check does not scroll the page or its frames.
 A check with no findings does not prove that omitted frames pass.
 
 Findings fail the test and attach a JSON report. If a passing page has omitted frames, the helper attaches a coverage report. The helper reads your `ui-policy.json`.
 See the [example tests](examples/playwright/).
+
+Page checks wait up to 15 seconds for fonts and layout before they measure the page. Set `readyTimeout` in milliseconds in the fourth argument to `expectUI` or the third argument to `checkPage` to change this limit. If this wait times out, the check reports an execution error.
 
 ### Check part of a page
 
@@ -417,6 +420,24 @@ Overlap or reversed order gives a negative gap. Set `minGap` to zero to allow
 edges to touch. Leave out `maxGap` to check only the minimum. The tolerance is
 0.1 px. Other spacing and alignment checks still apply.
 
+## Open a portal from a shadow component
+
+A named state can act on an element inside an open shadow root. Use a CSS
+selector that matches one element across the main document and its open shadow
+roots. The ready selector can name a dialog or popover that the action opens
+in the main document.
+
+```json
+{
+  "states": [{
+    "name": "Preview open",
+    "action": "click",
+    "selector": "#open-preview",
+    "ready": { "selector": "#preview" }
+  }]
+}
+```
+
 ## Stable bounds after an action
 
 Add `stableBounds` to a named interaction state to check if a change moves or resizes an element. For example, check a revision count when it changes from 9 to 10.
@@ -436,7 +457,7 @@ Add `stableBounds` to a named interaction state to check if a change moves or re
 }
 ```
 
-Each selector must match one visible element before the action. Lintapple compares its rendered bounds before the action and after the ready condition. Use a ready condition that indicates the end of any transition you want to exclude. The default properties are `width` and `height`. The default tolerance is 1 CSS pixel. The `x` and `y` properties are relative to the viewport, so scrolling can change them.
+Each selector must match one visible element before the action. Stable bounds selectors can match elements in open shadow roots. Lintapple compares its rendered bounds before the action and after the ready condition. Use a ready condition that indicates the end of any transition you want to exclude. The default properties are `width` and `height`. The default tolerance is 1 CSS pixel. The `x` and `y` properties are relative to the viewport, so scrolling can change them.
 
 ## Development
 

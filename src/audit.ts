@@ -15,12 +15,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.after);
   }
   const { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles } = visibility;
-  const roots = options?.scope?.map(value => {
-    const matches = document.querySelectorAll(value);
-    if (matches.length !== 1 || !hasVisibleContent(matches[0]))
-      throw new Error(`Page scope must match one visible element: ${value}`);
-    return matches[0];
-  });
+  const roots = options?.scope && visibility.scopeRoots(options.scope);
   const inReportScope = (el: Element): boolean => {
     if (!roots) return true;
     for (let node: Element | null = el; node; node = parent(node))
@@ -97,20 +92,38 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const alpha = args?.includes('/') ? args.split('/')[1].trim() : args?.split(',')[3]?.trim();
     return color === 'transparent' || alpha !== undefined && (alpha === 'none' || parseFloat(alpha) <= 0);
   };
-  let semanticControls: Element[];
-  let dropdownControls: Element[];
+  const semanticControls: Element[] = [];
+  const dropdownControls: Element[] = [];
   contrast.setup(document);
   try {
-    semanticControls = elements.filter(el => el.matches('button, input[type="button"], input[type="submit"], input[type="reset"], input[type="image"]') || contrast.commons.aria.getRole(el, { fallback: true }) === 'button');
-    dropdownControls = elements.filter(el => el.matches('select') || contrast.commons.aria.getRole(el, { fallback: true }) === 'combobox');
+    for (const el of elements) {
+      // The engine's tree omits some rendered elements, such as slots.
+      const role = contrast.utils.getNodeFromTree(el) ? contrast.commons.aria.getRole(el, { fallback: true }) : null;
+      if (el.matches('button, input[type="button"], input[type="submit"], input[type="reset"], input[type="image"]') || role === 'button') semanticControls.push(el);
+      if (el.matches('select') || role === 'combobox') dropdownControls.push(el);
+    }
   } finally { contrast.teardown(); }
   const controls = semanticControls.filter(el => !visuallyHidden(el));
   const loadedImages = new Set<Element>();
-  await Promise.all(elements.filter(el => el.matches('input[type="image"][src]')).map(async el => {
-    const image = new Image();
-    image.src = (el as HTMLInputElement).src;
-    try { await image.decode(); loadedImages.add(el); } catch { /* A failed image can paint its alternate text. */ }
-  }));
+  const pendingImages = new Map<Element, HTMLImageElement>();
+  const imageControls = elements.filter(el => el.matches('input[type="image"][src]') && inReportScope(el) && !visuallyHidden(el));
+  if (imageControls.length) {
+    const decodes = imageControls.map(async el => {
+      const image = new Image();
+      pendingImages.set(el, image);
+      image.src = (el as HTMLInputElement).src;
+      try { await image.decode(); loadedImages.add(el); }
+      catch { /* A failed image can paint its alternate text. */ }
+      finally { pendingImages.delete(el); }
+    });
+    // Use one budget for all probes so a pending image cannot stop the page check.
+    let timer: number | undefined;
+    try {
+      await Promise.race([Promise.all(decodes), new Promise<void>(resolve => { timer = window.setTimeout(resolve, 500); })]);
+    } finally { window.clearTimeout(timer); }
+  }
+  const unresolvedImageText = new Set(pendingImages.keys());
+  for (const image of pendingImages.values()) image.removeAttribute('src');
   const isText = (el: Element) => {
     let groupLabel = false;
     if (el instanceof HTMLOptGroupElement && el.label.trim()) {
@@ -140,10 +153,17 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     return scale;
   };
+  // A pending image can still load, so its button text is not confirmed.
+  const fontFinding = (rule: 'font-size' | 'font-family', el: Element, actual: string, expected: string, fix: string, pseudo: string, status?: 'unresolved') => {
+    const pending = !pseudo && unresolvedImageText.has(el);
+    add(rule, el, pending ? `${actual} with unconfirmed image fallback text` : actual, expected,
+      pending ? 'Wait for the image to load or fail. Check the fallback text if it appears.' : fix, undefined,
+      { selector: `${selector(el)}${pseudo}`, ...(pending || status ? { status: 'unresolved' as const } : {}) });
+  };
   const checkFontSize = (el: Element, style: CSSStyleDeclaration, pseudo = '') => {
     const scale = textScale(el);
     if (scale === null) {
-      add('font-size', el, 'text with a stretched or skewed SVG scale', 'a measurable text size', 'Use a uniform SVG scale for text, or review the text size.', undefined, { selector: `${selector(el)}${pseudo}`, status: 'unresolved' });
+      fontFinding('font-size', el, 'text with a stretched or skewed SVG scale', 'a measurable text size', 'Use a uniform SVG scale for text, or review the text size.', pseudo, 'unresolved');
       return;
     }
     const size = parseFloat(style.fontSize) * scale;
@@ -153,7 +173,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       return role && (!tooltip || composedContains(tooltip, role));
     })?.sizes ?? policy.fontSizes;
     if (!sizes.some(allowed => Math.abs(size - allowed) < 0.1))
-      add('font-size', el, `${scale === 1 ? size : Number(size.toFixed(3))}px`, `one of ${sizes.join(', ')}px`, 'Use a configured size for this text role.', undefined, { selector: `${selector(el)}${pseudo}` });
+      fontFinding('font-size', el, `${scale === 1 ? size : Number(size.toFixed(3))}px`, `one of ${sizes.join(', ')}px`, 'Use a configured size for this text role.', pseudo);
   };
   const unescapeFamily = (value: string) => value.replace(/\\([\da-f]{1,6})\s?|\\(.)/gi, (_: string, hex: string | undefined, escaped: string) => hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)) : escaped);
   const fontFamilies = (value: string) => [...value.matchAll(/\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^,]*))\s*(?:,|$)/g)]
@@ -187,23 +207,22 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const checkFont = (el: Element, style: CSSStyleDeclaration, pseudo = '') => {
     const families = fontFamilies(style.fontFamily);
     const family = families[0] ?? '';
-    const details = { selector: `${selector(el)}${pseudo}` };
     if (!approvedFont(family))
-      add('font-family', el, family, `one of ${policy.fonts.join(', ')}`, 'Use the approved interface font.', undefined, details);
+      fontFinding('font-family', el, family, `one of ${policy.fonts.join(', ')}`, 'Use the approved interface font.', pseudo);
     else {
       // Check the first family in the stack that can render the text.
       let rendered: string | undefined;
       for (const name of families) {
         const state = familyState(name);
         if (state === 'loading' || state === 'unmeasured') {
-          add('font-family', el, `${name} could not be checked: font is ${state === 'loading' ? 'still loading' : 'not measurable'}`, `one of ${policy.fonts.join(', ')}`, 'Wait for the fonts to load, or review the rendered font.', undefined, { ...details, status: 'unresolved' });
+          fontFinding('font-family', el, `${name} could not be checked: font is ${state === 'loading' ? 'still loading' : 'not measurable'}`, `one of ${policy.fonts.join(', ')}`, 'Wait for the fonts to load, or review the rendered font.', pseudo, 'unresolved');
           rendered = name;
           break;
         }
-        if (state === 'available') { rendered = name; if (!approvedFont(name)) add('font-family', el, `${name} (${family} is not available)`, `one of ${policy.fonts.join(', ')}`, 'Load or install the approved font. Check the @font-face family name and URL.', undefined, details); break; }
+        if (state === 'available') { rendered = name; if (!approvedFont(name)) fontFinding('font-family', el, `${name} (${family} is not available)`, `one of ${policy.fonts.join(', ')}`, 'Load or install the approved font. Check the @font-face family name and URL.', pseudo); break; }
       }
       if (rendered === undefined)
-        add('font-family', el, `the browser default font (${families.join(', ')} are not available)`, `one of ${policy.fonts.join(', ')}`, 'Load or install the approved font. Check the @font-face family name and URL.', undefined, details);
+        fontFinding('font-family', el, `the browser default font (${families.join(', ')} are not available)`, `one of ${policy.fonts.join(', ')}`, 'Load or install the approved font. Check the @font-face family name and URL.', pseudo);
     }
     checkFontSize(el, style, pseudo);
   };
@@ -401,8 +420,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     return yOverlap > 0 ? Math.max(a.left - b.right, b.left - a.right) : xOverlap > 0 ? Math.max(a.top - b.bottom, b.top - a.bottom) : Infinity;
   };
   const checkGap = (group: Element[], rule: RuleId, minimum: number) => {
+    if (group.length < 2) return;
+    const rects = group.map(element => element.getBoundingClientRect());
     for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
-      let gap = gapBetween(group[i].getBoundingClientRect(), group[j].getBoundingClientRect());
+      let gap = gapBetween(rects[i], rects[j]);
       // Overlapping controls compete for the same click, even when their labels are apart.
       if (rule === 'control-gap' && gap > -0.1 && gap + 0.1 < minimum) gap = gapBetween(visibleBox(group[i]), visibleBox(group[j]));
       if (gap + 0.1 < minimum)
@@ -414,8 +435,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     checkGap(group, 'control-gap', rule?.minGap ?? policy.minControlGap);
   }
   // Visually hidden children have no visual position in the stack.
-  const layoutChildren = (el: Element): Element[] => [...el.children].flatMap(child =>
-    getComputedStyle(child).display === 'contents' ? layoutChildren(child) : visible(child) && !visuallyHidden(child) ? [child] : []);
+  const layoutChildren = (el: Element): Element[] => renderedChildNodes(el).flatMap(child => {
+    if (!(child instanceof Element)) return [];
+    if (getComputedStyle(child).display === 'contents') return layoutChildren(child);
+    return visible(child) && !visuallyHidden(child) ? [child] : [];
+  });
   for (const el of allElements.filter(el => el.matches('[data-ui-stack]')).filter(hasVisibleContent))
     checkGap(layoutChildren(el), 'layout-gap', policy.minLayoutGap);
   for (const rule of policy.layoutSeparationRules) {
