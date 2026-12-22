@@ -341,14 +341,22 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const display = getComputedStyle(node as Element).display;
       return display.startsWith('inline') || display === 'contents' ? content : `\n${content}\n`;
     }).join(''));
-    const text = invisibleFormat(generatedText('::before') + content + generatedText('::after')).replace(/\s+/g, ' ').toLowerCase();
+    const text = invisibleFormat(generatedText('::before') + content + generatedText('::after')).replace(/\s+/g, ' ');
     copyText.set(el, text);
     return text;
   };
+  // Use only forms that no author writes on purpose. A bare "NaN" or "undefined" can be a term in documentation.
+  const brokenText = /\[object (?:Object|Promise)\]|[$€£¥]\s?NaN\b|(?<![\w.])(?:NaN|undefined|null)%|\bNaN([/:.-])NaN\b|\ufffd|â€[™œ\u009d“”˜¦¢]/;
   for (const el of allElements.filter(el => hasVisibleContent(el) && !closest(el, 'pre, code, kbd, samp'))) {
+    const text = textOf(el), copy = text.toLowerCase();
+    const inChild = (matches: (text: string) => boolean) => renderedChildNodes(el).some(child => child instanceof Element && matches(textOf(child)));
+    const field = el instanceof HTMLInputElement && ['text', 'search', 'email', 'tel', 'url'].includes(el.type) ? el.value : '';
+    const broken = brokenText.exec(field || text)?.[0] ?? (text.trim() === 'Invalid Date' && closest(el, 'time, td, [role="cell"], [role="gridcell"]') ? 'Invalid Date' : undefined);
+    if (broken && !inChild(text => text.includes(broken)))
+      add('broken-text', el, broken, 'text that people can read', 'Fix the value or the text encoding before it is shown. Show a clear fallback when the value is not available.');
     for (const phrase of policy.bannedCopy) {
       const normalized = invisibleFormat(phrase).replace(/\s+/g, ' ').toLowerCase();
-      if (textOf(el).includes(normalized) && !renderedChildNodes(el).some(child => child instanceof Element && textOf(child).includes(normalized)))
+      if (copy.includes(normalized) && !inChild(text => text.toLowerCase().includes(normalized)))
         add('copy', el, phrase, 'text without prohibited phrases', 'Remove the phrase or use specific text that helps the user.');
     }
   }

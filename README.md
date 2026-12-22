@@ -330,6 +330,17 @@ The check skips text that is inside `aria-hidden="true"` and has no visible part
 
 When nested containers cut the same text, you get one finding. It gives the largest cut on each edge and names the container that cuts the most.
 
+## Broken text
+
+`broken-text` reports text that a program put on the page by mistake:
+
+- `[object Object]` and `[object Promise]`
+- A failed number with a currency sign, a percent sign, or a separator, such as `$NaN`, `undefined%`, and `NaN:NaN`
+- `Invalid Date` in a `time` element or a table cell
+- Text with the wrong encoding, such as `Weâ€™re`, and the replacement character `�`
+
+The check reads visible text, placeholders, button labels, and field values. It skips code, and it accepts a bare `NaN`, `undefined`, or `null`, which can be a term in documentation.
+
 ## Check full-image previews
 
 Use `fullImageSelectors` to select visible `img` elements that must show the full image.
