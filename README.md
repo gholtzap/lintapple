@@ -215,6 +215,8 @@ Use `controlGapRules` to set a different minimum gap for a group. Each rule sele
 
 Each button belongs to its nearest group selected by a rule or marked with `data-ui-actions`.
 When more than one rule matches a group, the first rule applies. Other groups use `minControlGap`.
+
+The gap is measured between the edges that people can see. A button without a background, border, or shadow is measured from its label or icon, so its padding counts as part of the gap. Buttons that overlap always fail.
 A minimum of 0 allows shared edges. Overlapping buttons still fail.
 
 Use `alignmentRules` to check alignment in existing groups. Each rule selects a group, the items in it, and the horizontal edge or center to compare.

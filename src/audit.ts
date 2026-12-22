@@ -90,6 +90,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // DOM elements that paint an icon box. CSS images and generated content are not included.
   const domIcons = 'svg, img, canvas';
   const styles = new Map(elements.map(el => [el, getComputedStyle(el)]));
+  const styleOf = (el: Element) => styles.get(el) ?? getComputedStyle(el);
+  // The alpha is the fourth comma-separated value or the value after the slash.
+  const clearColor = (color: string) => {
+    const args = /\(([^()]*)\)$/.exec(color.trim())?.[1];
+    const alpha = args?.includes('/') ? args.split('/')[1].trim() : args?.split(',')[3]?.trim();
+    return color === 'transparent' || alpha !== undefined && (alpha === 'none' || parseFloat(alpha) <= 0);
+  };
   let semanticControls: Element[];
   let dropdownControls: Element[];
   contrast.setup(document);
@@ -359,13 +366,37 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const list = groups.get(group) ?? [];
     list.push(el); groups.set(group, list);
   }
+  type Side = 'Left' | 'Right' | 'Top' | 'Bottom';
+  const paintsEdge = (style: CSSStyleDeclaration, side: Side) => style.backgroundImage !== 'none' || style.boxShadow !== 'none' || !clearColor(style.backgroundColor) ||
+    parseFloat(style[`border${side}Width`]) > 0 && !clearColor(style[`border${side}Color`]);
+  const paintsSide = (el: Element, side: Side) => paintsEdge(styleOf(el), side) || ['::before', '::after'].some(pseudo => {
+    const style = getComputedStyle(el, pseudo);
+    return style.content !== 'none' && style.content !== 'normal' && style.display !== 'none' && paintsEdge(style, side);
+  });
+  const paintsOwnEdge = (control: Element, side: Side) => [control, ...descendants(control)].some(el => (el === control || el instanceof HTMLElement && visible(el)) && paintsSide(el, side));
+  // People see only the label of a button without a background, border, or shadow. Its padding is part of the gap.
+  const visibleBox = (control: Element) => {
+    const box = control.getBoundingClientRect();
+    if (control.matches('input, select, textarea') || (['Left', 'Right', 'Top', 'Bottom'] as const).some(side => paintsOwnEdge(control, side))) return box;
+    const rects = [control, ...descendants(control)].filter(visible).flatMap(el => {
+      if (el.matches('svg, img, canvas')) return [el.getBoundingClientRect()];
+      return el.closest('svg') || visuallyHidden(el) ? [] : [...textRects(el), ...(generatedTextRects(el) ?? [box])];
+    });
+    if (!rects.length) return box;
+    return { left: Math.min(...rects.map(rect => rect.left)), right: Math.max(...rects.map(rect => rect.right)), top: Math.min(...rects.map(rect => rect.top)), bottom: Math.max(...rects.map(rect => rect.bottom)) };
+  };
   // Use the same geometry for control groups and component stacks.
+  type Edges = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
+  const gapBetween = (a: Edges, b: Edges) => {
+    const xOverlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+    const yOverlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+    return yOverlap > 0 ? Math.max(a.left - b.right, b.left - a.right) : xOverlap > 0 ? Math.max(a.top - b.bottom, b.top - a.bottom) : Infinity;
+  };
   const checkGap = (group: Element[], rule: RuleId, minimum: number) => {
     for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
-      const a = group[i].getBoundingClientRect(), b = group[j].getBoundingClientRect();
-      const xOverlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-      const yOverlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-      const gap = yOverlap > 0 ? Math.max(a.left - b.right, b.left - a.right) : xOverlap > 0 ? Math.max(a.top - b.bottom, b.top - a.bottom) : Infinity;
+      let gap = gapBetween(group[i].getBoundingClientRect(), group[j].getBoundingClientRect());
+      // Overlapping controls compete for the same click, even when their labels are apart.
+      if (rule === 'control-gap' && gap > -0.1 && gap + 0.1 < minimum) gap = gapBetween(visibleBox(group[i]), visibleBox(group[j]));
       if (gap + 0.1 < minimum)
         add(rule, group[i], `${Number(gap.toFixed(2))}px`, `a gap of at least ${minimum}px`, 'Use a layout group with an approved gap. Check for overlap.', group[j]);
     }
@@ -506,13 +537,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     return result;
   }
   const outside = (bounds: Bounds, rect: Bounds, x: boolean, y: boolean) => Object.entries(edgeInsets(bounds, rect)).filter(([edge, distance]) => distance < -1 && ((edge === 'left' || edge === 'right') ? x : y));
-  const styleOf = (el: Element) => styles.get(el) ?? getComputedStyle(el);
-  // The alpha is the fourth comma-separated value or the value after the slash.
-  const clearColor = (color: string) => {
-    const args = /\(([^()]*)\)$/.exec(color.trim())?.[1];
-    const alpha = args?.includes('/') ? args.split('/')[1].trim() : args?.split(',')[3]?.trim();
-    return color === 'transparent' || alpha !== undefined && (alpha === 'none' || parseFloat(alpha) <= 0);
-  };
   // The viewport uses the overflow of html, or of body when html overflow is visible.
   // That element is the viewport and does not clip or scroll as a box.
   const viewportOverflowElement = (() => {
@@ -719,19 +743,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     };
   };
   const controlContentCoverage: PageReport['controlContentCoverage'] = { checked: 0, unmeasured: [] };
-  type Side = 'Left' | 'Right' | 'Top' | 'Bottom';
-  const paintsEdge = (style: CSSStyleDeclaration, side: Side) => style.backgroundImage !== 'none' || style.boxShadow !== 'none' || !clearColor(style.backgroundColor) ||
-    parseFloat(style[`border${side}Width`]) > 0 && !clearColor(style[`border${side}Color`]);
   // A text button without a background or border has no edge that its label can touch.
   const visibleEdge = (control: Element, side: 'Left' | 'Right', minimum: number) => {
-    const paints = (el: Element) => paintsEdge(styleOf(el), side) || ['::before', '::after'].some(pseudo => {
-      const style = getComputedStyle(el, pseudo);
-      return style.content !== 'none' && style.content !== 'normal' && style.display !== 'none' && paintsEdge(style, side);
-    });
-    if ([control, ...descendants(control)].some(el => (el === control || el instanceof HTMLElement && visible(el)) && paints(el))) return true;
+    if (paintsOwnEdge(control, side)) return true;
     const edge = (el: Element) => el.getBoundingClientRect()[side === 'Left' ? 'left' : 'right'];
     for (let el = parent(control); el && el !== document.body && el !== document.documentElement; el = parent(el))
-      if (Math.abs(edge(el) - edge(control)) < minimum && paints(el)) return true;
+      if (Math.abs(edge(el) - edge(control)) < minimum && paintsSide(el, side)) return true;
     return false;
   };
   const contentControls = new Set([...controls, ...dropdownControls.filter(el => !visuallyHidden(el))]);
