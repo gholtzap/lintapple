@@ -12,6 +12,7 @@ import { resolve, join } from 'node:path';
 import { chromium } from 'playwright';
 const { checkPage, checkUrl, checkInteractions, defaultPolicy } = await import(process.env.LINTAPPLE_PACKAGE || '../src/index.js') as typeof import('../src/index.js');
 const execute = promisify(execFile);
+const { loadProjectPolicy } = await import('../src/project.js');
 const directory = resolve(process.env.LINTAPPLE_EVIDENCE_DIR || 'test-results/false-pass');
 const shell = (content: string) => `<!doctype html><html lang="en"><title>Policy checks</title><style>
 html{background:white;color:#202020;font:16px/24px system-ui}body{margin:24px}
@@ -41,6 +42,16 @@ for (const type of ['button', 'submit', 'reset']) {
 cases['copy-editable'] = shell('<label for="name">Project name</label><input id="name" style="font:16px system-ui" value="seamlessly">');
 cases['copy-hidden'] = shell('<input type="submit" hidden value="seamlessly"><p>Project details</p>');
 cases['stack-hidden'] = cases['stack-contents-4'].replace('<div data-ui-stack', '<div hidden><div data-ui-stack').replace('</body>', '</div><p>Project details</p></body>');
+
+// The command prints the report from checkUrl and sets its exit code from the findings.
+// Each test runs the command for one page that fails and one that passes. The other pages use checkUrl directly.
+async function scan(origin: string, cli: (route: string, args?: string[]) => Promise<CliResult>, route: string, commandRoutes: string[], config?: string): Promise<UrlReport> {
+  if (!commandRoutes.includes(route)) return checkUrl(`${origin}/${route}`, await loadProjectPolicy(config));
+  const output = await cli(route, config ? ['--config', config] : []);
+  const report: UrlReport = JSON.parse(output.stdout);
+  assert.equal(output.code, report.findings.length ? 1 : 0, `${route}: ${output.stderr}`);
+  return report;
+}
 
 async function fixture(callback: (origin: string, cli: (route: string, args?: string[]) => Promise<CliResult>) => Promise<void>) {
   await mkdir(directory, { recursive: true });
@@ -74,9 +85,7 @@ test('copy checks prose beside excluded code and keeps visible text boundaries',
     const page = await browser.newPage();
     for (const route of ['mixed', 'code', 'prose', 'split', 'blocks', 'excluded', 'hidden']) {
       const expected = ['mixed', 'prose', 'split', 'blocks'].includes(route) ? ['copy'] : [];
-      const output = await cli(route);
-      assert.equal(output.code, expected.length ? 1 : 0, `${route}: ${output.stderr}`);
-      const report: UrlReport = JSON.parse(output.stdout);
+      const report = await scan(origin, cli, route, ['mixed', 'code']);
       for (const run of report.runs) assert.deepEqual([...new Set(run.states[0].findings.map(f => f.rule))], expected, route);
       await page.goto(`${origin}/${route}`);
       assert.deepEqual([...new Set((await checkPage(page)).findings.map(f => f.rule))], expected, route);
@@ -119,9 +128,7 @@ test('CLI and page API check child gaps in boxless stacks and keep hidden groups
   try {
     for (const route of ['stack-normal-4', 'stack-contents-4', 'stack-zero-4', 'stack-normal-8', 'stack-contents-8', 'stack-zero-8', 'stack-hidden']) {
       const rules = route.endsWith('-4') ? ['layout-gap'] : [];
-      const output = await cli(route, ['--config', config]);
-      assert.equal(output.code, rules.length ? 1 : 0, `${route}: ${output.stderr}`);
-      const report: UrlReport = JSON.parse(output.stdout);
+      const report = await scan(origin, cli, route, ['stack-contents-4', 'stack-contents-8'], config);
       assert.equal(report.runs.length, 2);
       for (const viewport of policy.viewports) for (const colorScheme of policy.colorSchemes) {
         const page = await browser.newPage({ viewport, colorScheme });
@@ -140,9 +147,7 @@ test('CLI and page API check child gaps in boxless stacks and keep hidden groups
 test('copy checks native button labels and leaves hidden labels and editable values excluded', async () => fixture(async (origin, cli) => {
   for (const route of ['copy-button', 'copy-submit', 'copy-reset', 'copy-button-corrected', 'copy-submit-corrected', 'copy-reset-corrected', 'copy-editable', 'copy-hidden']) {
     const rules = ['copy-button', 'copy-submit', 'copy-reset'].includes(route) ? ['copy'] : [];
-    const output = await cli(route);
-    assert.equal(output.code, rules.length ? 1 : 0, `${route}: ${output.stderr}`);
-    const report: UrlReport = JSON.parse(output.stdout);
+    const report = await scan(origin, cli, route, ['copy-button', 'copy-button-corrected']);
     for (const run of report.runs) assert.deepEqual(run.states[0].findings.map(f => f.rule), rules, route);
     await writeFile(join(directory, `${route}.json`), JSON.stringify(report, null, 2));
   }
