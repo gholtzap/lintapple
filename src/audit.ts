@@ -14,7 +14,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.before);
     document.querySelector(rule.after);
   }
-  const { visuallyHidden, parent, closest, composedContains, descendants, selector, resolveSelector, textRects, generatedTextRects, visible, hasVisibleContent, generatedTextStyles } = visibility;
+  const { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles } = visibility;
   const roots = options?.scope?.map(value => {
     const matches = document.querySelectorAll(value);
     if (matches.length !== 1 || !hasVisibleContent(matches[0]))
@@ -86,6 +86,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       break;
     }
   }
+  // DOM elements that paint an icon box. CSS images and generated content are not included.
+  const domIcons = 'svg, img, canvas';
   const styles = new Map(elements.map(el => [el, getComputedStyle(el)]));
   let semanticControls: Element[];
   let dropdownControls: Element[];
@@ -107,7 +109,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const select = el.closest('select');
       groupLabel = !!select && !(getComputedStyle(select).appearance === 'base-select' && el.querySelector(':scope > legend'));
     }
-    return textRects(el).length > 0 || el.matches('textarea, select') || groupLabel ||
+    // Include direct shadow-root text while preserving light-DOM and native-control ownership.
+    return textRects(el).length > 0 || !!el.shadowRoot && hasRenderedText(el, { includeWhitespace: false }) || el.matches('textarea, select') || groupLabel ||
       el instanceof HTMLOptionElement && el.text.trim().length > 0 && !!el.closest('select')?.matches('select[multiple], select[size]:not([size="0"]):not([size="1"])') ||
       el instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'color'].includes(el.type) && !loadedImages.has(el);
   };
@@ -171,7 +174,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const style = getComputedStyle(el, pseudo);
       if (['::first-letter', '::first-line'].includes(pseudo)) {
         if (style.fontFamily === styles.get(el)!.fontFamily && style.fontSize === styles.get(el)!.fontSize) return [];
-        if (![el, ...el.querySelectorAll('*')].some(node => visible(node) && textRects(node).length > 0)) return [];
+        if (![el, ...descendants(el)].some(node => visible(node) && (textRects(node).length > 0 || hasRenderedText(node, { includeWhitespace: false })))) return [];
       }
       return style.display !== 'none' && style.visibility === 'visible' && parseFloat(style.opacity) > 0 && parseFloat(style.fontSize) > 0 ? [{ pseudo, style }] : [];
     });
@@ -200,40 +203,44 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const rightAligned = (style: CSSStyleDeclaration) => ['right', '-webkit-right', style.direction === 'rtl' ? 'start' : 'end'].includes(style.textAlign);
   // Measure where the digits paint. Without free space in the cell, use the declared alignment of the blocks that hold the digits.
   const numericAlignment = (cell: Element, style: CSSStyleDeclaration): { gap: number } | { declared: string } => {
-    const box = cell.getBoundingClientRect();
-    const left = box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
-    const right = box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
-    const owners = [cell, ...cell.querySelectorAll('*')].filter(node => visible(node) && textRects(node).length);
+    const { left, right } = clientBounds(cell, 'content-box');
+    const owners = [cell, ...descendants(cell)].filter(node => hasRenderedText(node, { includeWhitespace: false }));
     const lines: { top: number; bottom: number; start: number; end: number }[] = [];
-    for (const rect of owners.flatMap(textRects).sort((a, b) => a.top - b.top)) {
+    for (const rect of owners.flatMap(renderedTextRects).sort((a, b) => a.top - b.top)) {
       const line = lines.find(line => Math.min(line.bottom, rect.bottom) - Math.max(line.top, rect.top) > Math.min(line.bottom - line.top, rect.height) / 2);
       if (line) Object.assign(line, { start: Math.min(line.start, rect.left), end: Math.max(line.end, rect.right) });
       else lines.push({ top: rect.top, bottom: rect.bottom, start: rect.left, end: rect.right });
     }
     const measured = lines.filter(line => right - left - (line.end - line.start) > 1);
-    if (measured.length) return { gap: Math.max(...measured.map(line => right - line.end)) };
+    if (measured.length) return { gap: measured.reduce((gap, line) => Math.abs(right - line.end) > Math.abs(gap) ? right - line.end : gap, 0) };
     const blocks = owners.map(node => {
       let block = node;
-      while (block !== cell && /^inline|^contents$/.test(getComputedStyle(block).display)) block = block.parentElement!;
+      while (block !== cell && /^inline|^contents$/.test(getComputedStyle(block).display)) block = parent(block)!;
       return getComputedStyle(block);
     });
     const declared = (blocks.length ? blocks : [style]).find(block => !rightAligned(block));
     return declared ? { declared: declared.textAlign } : { gap: 0 };
   };
-  let numericElements = 0;
-  for (const el of elements) {
-    const style = styles.get(el)!;
+  for (const el of allElements.filter(hasVisibleContent)) {
+    const style = styles.get(el) ?? getComputedStyle(el);
+    styles.set(el, style);
     if (!visuallyHidden(el) && isText(el) && !closest(el, 'pre, code, kbd, samp')) checkFont(el, style);
     if (!visuallyHidden(el) && !closest(el, 'pre, code, kbd, samp'))
       for (const { pseudo, style: textStyle } of [...generatedTextStyles(el), ...textPseudos(el)]) checkFont(el, textStyle, pseudo);
     const placeholder = placeholderStyle(el);
     if (placeholder && !visuallyHidden(el) && !closest(el, 'pre, code, kbd, samp')) checkFont(el, placeholder, '::placeholder');
+  }
+  let numericElements = 0;
+  for (const el of elements) {
+    const style = styles.get(el)!;
     // Numeric meaning is explicit for live values. Numeric table cells are inferred.
     const numericCell = el.matches('td') && /^[+−-]?[\d\s,.:%$€£]+$/.test((el.textContent ?? '').trim()) && /\d/.test(el.textContent ?? '');
     if (el.matches('[data-ui-number]') || numericCell) {
       numericElements++;
-      const numberStyles = [el, ...el.querySelectorAll('*')].filter(visible).flatMap(node => {
-        const own = textRects(node).length && [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && /\d/.test(child.textContent ?? '')) ? [{ host: node, style: styles.get(node)! }] : [];
+      const numberStyles = [el, ...descendants(el)].filter(hasVisibleContent).flatMap(node => {
+        const ownDigits = textRects(node).length && [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && /\d/.test(child.textContent ?? ''));
+        const shadowDigits = node.shadowRoot && renderedTextRects(node).length && renderedChildNodes(node).some(child => child.nodeType === Node.TEXT_NODE && /\d/.test(child.textContent ?? ''));
+        const own = ownDigits || shadowDigits ? [{ host: node, style: styles.get(node)! }] : [];
         return [...own, ...generatedTextStyles(node).filter(item => /\d/.test(item.text)).map(item => ({ host: node, style: item.style }))];
       });
       if (!numberStyles.length) numberStyles.push({ host: el, style });
@@ -251,8 +258,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       }
       if (numericCell) {
         const alignment = numericAlignment(el, style);
-        if ('declared' in alignment || alignment.gap > 1)
-          add('numeric-alignment', el, 'declared' in alignment ? alignment.declared : `digits end ${Number(alignment.gap.toFixed(2))}px before the right content edge`, 'right-aligned numeric table cells', 'Set text-align: right on the numeric column.');
+        if ('declared' in alignment || Math.abs(alignment.gap) > 1)
+          add('numeric-alignment', el, 'declared' in alignment ? alignment.declared : `digits end ${Number(Math.abs(alignment.gap).toFixed(2))}px ${alignment.gap < 0 ? 'after' : 'before'} the right content edge`, 'right-aligned numeric table cells', 'Set text-align: right on the numeric column. Remove offsets that move the digits away from the right content edge.');
       }
     }
   }
@@ -267,8 +274,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (!item) return '';
       return item.style.display.startsWith('inline') || item.style.display === 'contents' ? item.text : `\n${item.text}\n`;
     };
-    const content = (placeholderStyle(el) ? el.getAttribute('placeholder')! : el instanceof HTMLTextAreaElement ? el.value : el.matches('input[type="button"], input[type="submit"], input[type="reset"]') ? (el as HTMLInputElement).value : [...el.childNodes].map(node => {
-      if (node.nodeType === Node.TEXT_NODE) return visible(el) ? node.textContent : '';
+    const content = (placeholderStyle(el) ? el.getAttribute('placeholder')! : el instanceof HTMLTextAreaElement ? el.value : el.matches('input[type="button"], input[type="submit"], input[type="reset"]') ? (el as HTMLInputElement).value : renderedChildNodes(el).map(node => {
+      if (node.nodeType === Node.TEXT_NODE) return hasRenderedText(el) ? node.textContent : '';
       if (node.nodeType !== Node.ELEMENT_NODE) return '';
       if ((node as Element).tagName === 'BR') return '\n';
       const content = textOf(node as Element);
@@ -279,10 +286,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     copyText.set(el, text);
     return text;
   };
-  for (const el of elements.filter(el => !closest(el, 'pre, code, kbd, samp'))) {
+  for (const el of allElements.filter(el => hasVisibleContent(el) && !closest(el, 'pre, code, kbd, samp'))) {
     for (const phrase of policy.bannedCopy) {
       const normalized = phrase.replace(/\s+/g, ' ').toLowerCase();
-      if (textOf(el).includes(normalized) && ![...el.children].some(child => textOf(child).includes(normalized)))
+      if (textOf(el).includes(normalized) && !renderedChildNodes(el).some(child => child instanceof Element && textOf(child).includes(normalized)))
         add('copy', el, phrase, 'text without prohibited phrases', 'Remove the phrase or use specific text that helps the user.');
     }
   }
@@ -370,7 +377,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     right: outer.right - inner.right,
     bottom: outer.bottom - inner.bottom,
   });
-  const transformFor = (container: Element) => {
+  function transformFor(container: Element) {
     let transform = new DOMMatrix();
     for (let node: Element | null = container; node; node = parent(node)) {
       const style = getComputedStyle(node);
@@ -382,8 +389,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       transform = matrix.multiply(transform);
     }
     return transform;
-  };
-  const scaleFor = (container: Element) => {
+  }
+  function scaleFor(container: Element) {
     const bounds = container.getBoundingClientRect();
     const style = styles.get(container) ?? getComputedStyle(container);
     const length = (axis: 'width' | 'height') => {
@@ -394,9 +401,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const height = length('height') || (container as HTMLElement).offsetHeight;
     const transform = transformFor(container);
     return { x: width ? bounds.width / width : Math.hypot(transform.a, transform.b), y: height ? bounds.height / height : Math.hypot(transform.c, transform.d) };
-  };
+  }
   // One client-box primitive for control insets and text clipping.
-  const clientBounds = (container: Element, box: 'padding-box' | 'content-box' | 'border-box' = 'padding-box', inset = [0, 0, 0, 0]) => {
+  function clientBounds(container: Element, box: 'padding-box' | 'content-box' | 'border-box' = 'padding-box', inset = [0, 0, 0, 0]) {
     const bounds = container.getBoundingClientRect();
     // Client dimensions use rounded layout pixels, so their scale uses offset dimensions.
     const scaleX = (container as HTMLElement).offsetWidth ? bounds.width / (container as HTMLElement).offsetWidth : container instanceof SVGSVGElement ? scaleFor(container).x : 1;
@@ -438,7 +445,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     };
     if (!Object.values(result).every(Number.isFinite)) throw new Error('A clipping or control container must have a measurable HTML box.');
     return result;
-  };
+  }
+  const outside = (bounds: Bounds, rect: Bounds, x: boolean, y: boolean) => Object.entries(edgeInsets(bounds, rect)).filter(([edge, distance]) => distance < -1 && ((edge === 'left' || edge === 'right') ? x : y));
   const styleOf = (el: Element) => styles.get(el) ?? getComputedStyle(el);
   // The viewport uses the overflow of html, or of body when html overflow is visible.
   // That element is the viewport and does not clip or scroll as a box.
@@ -500,6 +508,36 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         add('control-inset', el, `${edge} inset ${Number(distance.toFixed(2))}px`, `at least ${policy.minControlInset}px from the container's inner ${edge} edge`, 'Add container padding or correct the button position. Check absolute offsets, transforms, and negative margins.', container);
     }
   }
+  // Measure from the icon box to the painted label glyphs on the same line.
+  // Leading and trailing spaces are not glyphs, so a real space character counts as part of the gap.
+  const glyphRects = (node: Node) => {
+    const text = node.textContent ?? '';
+    const start = text.search(/\S/);
+    if (start < 0) return [];
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, text.trimEnd().length);
+    return [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+  };
+  for (const el of controls) {
+    const content = [el, ...descendants(el)];
+    const insideIcon = (node: Element) => { const icon = closest(node, domIcons); return !!icon && composedContains(el, icon); };
+    const icons = content.filter(node => node !== el && node.matches(domIcons) && !(parent(node) && insideIcon(parent(node)!)) && visible(node) && !visuallyHidden(node));
+    if (!icons.length) continue;
+    const labels = content.filter(node => !insideIcon(node) && !visuallyHidden(node) && hasRenderedText(node, { includeWhitespace: false }))
+      .flatMap(node => renderedChildNodes(node).filter(child => child.nodeType === Node.TEXT_NODE).flatMap(glyphRects));
+    for (const icon of icons) {
+      const box = icon.getBoundingClientRect();
+      let gap = Infinity;
+      for (const text of labels) {
+        const overlap = Math.min(box.bottom, text.bottom) - Math.max(box.top, text.top);
+        if (overlap <= Math.min(box.height, text.height) / 2) continue;
+        gap = Math.min(gap, Math.max(text.left - box.right, box.left - text.right));
+      }
+      if (gap + 0.1 < policy.minControlContentGap)
+        add('control-content-gap', el, `${Number(gap.toFixed(2))}px`, `a gap of at least ${policy.minControlContentGap}px between the icon and the label`, 'Add a gap between the icon and the label. Check flex gap overrides, negative margins, and transforms.', icon);
+    }
+  }
   const checkContentInsets = (container: Element, content: Element, rects: Bounds[], insets: Partial<Record<'left' | 'top' | 'right' | 'bottom', number>>) => {
     const { bounds, tolerance } = insetBounds(container);
     for (const edge of ['left', 'top', 'right', 'bottom'] as const) {
@@ -509,57 +547,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         add('content-inset', content, `${edge} inset ${Number(distance.toFixed(2))}px`, `at least ${minimum}px from the container's inner ${edge} edge`, 'Add content padding or correct the content position. Borders do not count as padding.', container);
     }
   };
-  const controlContentCoverage: PageReport['controlContentCoverage'] = { checked: 0, unmeasured: [] };
-  const contentControls = new Set([...controls, ...dropdownControls.filter(el => !visuallyHidden(el))]);
-  for (const container of elements) {
-    const rule = policy.contentInsetRules.find(rule => container.matches(rule.selector));
-    let customContent = 0;
-    if (rule) {
-      const content = [...container.querySelectorAll(rule.contentSelector)].filter(el => visible(el) && el.parentElement?.closest(rule.selector) === container);
-      customContent = content.length;
-      for (const el of content) checkContentInsets(container, el, [el.getBoundingClientRect()], rule.insets);
-    }
-    if (!contentControls.has(container)) continue;
-    const reasons = new Set<string>();
-    const box = container.getBoundingClientRect();
-    if (!box.width || !box.height) reasons.add('The control has no measurable box.');
-    else if (container.matches('select')) reasons.add('Native select label and arrow have no separate DOM boxes.');
-    else if (container.matches('input')) reasons.add('Native input content has no separate DOM box.');
-    else if (!rule) {
-      let measured = false;
-      for (const el of [container, ...container.querySelectorAll('*')]) {
-        if (!visible(el)) continue;
-        // Nested controls and popup content do not belong to this control's label.
-        const popup = el.closest('[role="listbox"], [role="menu"], [role="dialog"]');
-        if (el !== container && (contentControls.has(el) || (popup && container.contains(popup)))) continue;
-        let owner = el.parentElement;
-        while (owner && owner !== container && !contentControls.has(owner)) owner = owner.parentElement;
-        if (el !== container && owner !== container) continue;
-        if (el.closest('svg') && !el.matches('svg')) continue;
-        const style = getComputedStyle(el);
-        let clipped = false;
-        for (let node: Element | null = el; node; node = parent(node)) {
-          const item = getComputedStyle(node);
-          if (item.clip !== 'auto' || item.clipPath !== 'none') { clipped = true; break; }
-          if (node === container) break;
-        }
-        if (clipped) { reasons.add('Clipped control content needs visual review.'); continue; }
-        const rects = el.matches('svg, img, canvas') ? [el.getBoundingClientRect()] : textRects(el);
-        if (rects.length) {
-          checkContentInsets(container, el, rects, { left: 8, right: 8 });
-          measured = true;
-        }
-        if (style.backgroundImage !== 'none' || ['::before', '::after'].some(pseudo => {
-          const item = getComputedStyle(el, pseudo);
-          return item.content !== 'none' && item.content !== 'normal' && item.display !== 'none' && item.visibility === 'visible' && parseFloat(item.opacity) > 0;
-        })) reasons.add('CSS images and generated content have no separate DOM boxes.');
-      }
-      if (measured) controlContentCoverage.checked++;
-      else reasons.add('No measurable control text or icon.');
-    } else if (customContent) controlContentCoverage.checked++;
-    else reasons.add('The content-inset rule has no matching content.');
-    for (const reason of reasons) controlContentCoverage.unmeasured.push({ selector: selector(container), reason });
-  }
   for (const outer of elements.filter(el => el.matches('[data-ui-radius]'))) {
     const inner = [...outer.children].find(el => el.matches('[data-ui-radius-inner]') && visible(el));
     if (!inner) { add('nested-radius', outer, 'no visible direct inner element', 'a direct child with data-ui-radius-inner', 'Mark the inner surface or remove the radius contract.'); continue; }
@@ -664,6 +651,58 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       textScrollY: ancestors.some(node => scrolls(node, 'Y') && node !== document.body && node !== document.documentElement),
     };
   };
+  const controlContentCoverage: PageReport['controlContentCoverage'] = { checked: 0, unmeasured: [] };
+  const contentControls = new Set([...controls, ...dropdownControls.filter(el => !visuallyHidden(el))]);
+  for (const container of elements) {
+    const rule = policy.contentInsetRules.find(rule => container.matches(rule.selector));
+    let customContent = 0;
+    if (rule) {
+      const content = [...container.querySelectorAll(rule.contentSelector)].filter(el => visible(el) && el.parentElement?.closest(rule.selector) === container);
+      customContent = content.length;
+      for (const el of content) checkContentInsets(container, el, [el.getBoundingClientRect()], rule.insets);
+    }
+    if (!contentControls.has(container)) continue;
+    const reasons = new Set<string>();
+    const box = container.getBoundingClientRect();
+    if (!box.width || !box.height) reasons.add('The control has no measurable box.');
+    else if (container.matches('select')) reasons.add('Native select label and arrow have no separate DOM boxes.');
+    else if (container.matches('input')) reasons.add('Native input content has no separate DOM box.');
+    else if (!rule) {
+      let measured = false;
+      for (const el of [container, ...container.querySelectorAll('*')]) {
+        if (!visible(el)) continue;
+        // Nested controls and popup content do not belong to this control's label.
+        const popup = el.closest('[role="listbox"], [role="menu"], [role="dialog"]');
+        if (el !== container && (contentControls.has(el) || (popup && container.contains(popup)))) continue;
+        let owner = el.parentElement;
+        while (owner && owner !== container && !contentControls.has(owner)) owner = owner.parentElement;
+        if (el !== container && owner !== container) continue;
+        if (el.closest('svg') && !el.matches('svg')) continue;
+        const rects = el.matches(domIcons) ? [el.getBoundingClientRect()] : textRects(el);
+        const style = getComputedStyle(el);
+        // Text ranges include the hidden tail of an ellipsized label.
+        let clipped = contextFor(el).clips.some(clip => rects.some(rect => outside(clip.bounds, rect, clip.x, clip.y).length > 0));
+        for (let node: Element | null = el; node; node = parent(node)) {
+          const item = getComputedStyle(node);
+          if (item.clip !== 'auto' || item.clipPath !== 'none') { clipped = true; break; }
+          if (node === container) break;
+        }
+        if (clipped) { reasons.add('Clipped control content needs visual review.'); continue; }
+        if (rects.length) {
+          checkContentInsets(container, el, rects, { left: 8, right: 8 });
+          measured = true;
+        }
+        if (style.backgroundImage !== 'none' || ['::before', '::after'].some(pseudo => {
+          const item = getComputedStyle(el, pseudo);
+          return item.content !== 'none' && item.content !== 'normal' && item.display !== 'none' && item.visibility === 'visible' && parseFloat(item.opacity) > 0;
+        })) reasons.add('CSS images and generated content have no separate DOM boxes.');
+      }
+      if (measured) controlContentCoverage.checked++;
+      else reasons.add('No measurable control text or icon.');
+    } else if (customContent) controlContentCoverage.checked++;
+    else reasons.add('The content-inset rule has no matching content.');
+    for (const reason of reasons) controlContentCoverage.unmeasured.push({ selector: selector(container), reason });
+  }
   const shapeBounds = (el: Element): Bounds | null => {
     const value = styleOf(el).clipPath;
     if (value === 'none') return null;
@@ -676,7 +715,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   };
   const reachableSize = (el: Element) => {
     let { left, right, top, bottom } = el.getBoundingClientRect();
-    const { ancestors, clips } = contextFor(el);
+    const { ancestors: layoutAncestors, clips } = contextFor(el);
+    // Clip paths apply through the rendered ancestry, including outside the containing block.
+    const ancestors: Element[] = [];
+    for (let node: Element | null = el; node; node = parent(node)) {
+      ancestors.push(node);
+      // Top-layer boxes escape the clips of their DOM ancestors.
+      if (node.matches(':modal, :popover-open, :fullscreen')) break;
+    }
     const ownShape = shapeBounds(el);
     if (ownShape) {
       left = Math.max(left, ownShape.left); right = Math.min(right, ownShape.right);
@@ -685,11 +731,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     let maxWidth = Math.max(0, right - left), maxHeight = Math.max(0, bottom - top);
     // Carry reachable positions out through nested scrollports without scrolling the app.
     for (const node of ancestors.slice(1)) {
-      const scrollX = scrolls(node, 'X'), scrollY = scrolls(node, 'Y');
+      const scrollX = layoutAncestors.includes(node) && scrolls(node, 'X'), scrollY = layoutAncestors.includes(node) && scrolls(node, 'Y');
       const clip = clips.find(clip => clip.element === node), shape = shapeBounds(node);
       if (!scrollX && !scrollY && !clip && !shape) continue;
-      const bounds = clientBounds(node), transform = transformFor(node), shift = scrollShift(node, bounds, transform);
-      left += shift.left; right += shift.right; top += shift.top; bottom += shift.bottom;
+      const bounds = clientBounds(node), transform = transformFor(node);
+      if (scrollX || scrollY) {
+        const shift = scrollShift(node, bounds, transform);
+        left += shift.left; right += shift.right; top += shift.top; bottom += shift.bottom;
+      }
       const swapped = Math.abs(transform.a) < 1e-8 && Math.abs(transform.d) < 1e-8;
       if (scrollX || scrollY) {
         left = Math.max(left, bounds.left); right = Math.min(right, bounds.right);
@@ -723,7 +772,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (!rule.sizes.some(size => Math.abs(rect.width - size) <= 0.1 && Math.abs(rect.height - size) <= 0.1))
       add('icon-size', el, `${Number(rect.width.toFixed(2))} × ${Number(rect.height.toFixed(2))}px`, `a square icon of one of ${rule.sizes.join(', ')}px`, 'Use an allowed icon size. Check the rendered width, height, borders, and transforms.');
   }
-  const outside = (bounds: Bounds, rect: Bounds, x: boolean, y: boolean) => Object.entries(edgeInsets(bounds, rect)).filter(([edge, distance]) => distance < -1 && ((edge === 'left' || edge === 'right') ? x : y));
   const imageSelector = policy.fullImageSelectors.join(', ');
   const checkFullImage = (el: HTMLImageElement, context: ReturnType<typeof contextFor>) => {
     const expected = 'the full image inside its frame';
