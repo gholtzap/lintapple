@@ -23,32 +23,33 @@ jobs:
     runs-on: ubuntu-latest
     env:
       LINTAPPLE_ORIGIN: ${{ github.event.inputs.origin }}
-      ALL_VERSIONS: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}
+      # Pushes to main repeat the tests that depend on Node.js on the versions that pull requests do not use.
+      OTHER_VERSIONS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     strategy:
       fail-fast: false
       matrix:
         # Release tags and manual runs repeat the full suite on every supported version.
-        # Other runs use one version, then repeat the tests that depend on Node.js on the rest.
+        # Pull requests and main run the full suite on one version.
         node: ${{ fromJSON((startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && '["22.0.0", "22", "24", "26"]' || '["24"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        if: env.ALL_VERSIONS != 'true'
+        if: env.OTHER_VERSIONS == 'true'
         with:
           node-version: '22.0.0'
-      - if: env.ALL_VERSIONS != 'true'
+      - if: env.OTHER_VERSIONS == 'true'
         run: dirname "$(command -v node)" >> "$RUNNER_TEMP/other-node-versions"
       - uses: actions/setup-node@v4
-        if: env.ALL_VERSIONS != 'true'
+        if: env.OTHER_VERSIONS == 'true'
         with:
           node-version: '22'
-      - if: env.ALL_VERSIONS != 'true'
+      - if: env.OTHER_VERSIONS == 'true'
         run: dirname "$(command -v node)" >> "$RUNNER_TEMP/other-node-versions"
       - uses: actions/setup-node@v4
-        if: env.ALL_VERSIONS != 'true'
+        if: env.OTHER_VERSIONS == 'true'
         with:
           node-version: '26'
-      - if: env.ALL_VERSIONS != 'true'
+      - if: env.OTHER_VERSIONS == 'true'
         run: dirname "$(command -v node)" >> "$RUNNER_TEMP/other-node-versions"
       - uses: actions/setup-node@v4
         with:
@@ -65,7 +66,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Check types and build once
         run: bun run --parallel --no-exit-on-error typecheck build
-      - name: Run every test, and the Node.js tests on the other versions
+      - name: Run every test, and on main the Node.js tests on the other versions
         shell: bash
         run: |
           mkdir -p test-results
@@ -74,7 +75,7 @@ jobs:
           export NODE_COMPILE_CACHE="$RUNNER_TEMP/node-compile-cache"
           node dist/scripts/ci-tests.js --concurrency=6 > test-results/ci-tests-all.log 2>&1 &
           pids+=("$!")
-          if [[ "$ALL_VERSIONS" != true ]]; then
+          if [[ "$OTHER_VERSIONS" == true ]]; then
             mapfile -t versions < "$RUNNER_TEMP/other-node-versions"
             [[ "${#versions[@]}" == 3 ]]
             for directory in "${versions[@]}"; do
