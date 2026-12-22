@@ -30,12 +30,40 @@ export async function auditAccessibility({ elements, controls, visible, hasVisib
     rules: Object.fromEntries(Object.keys(rules).map(id => [id, { enabled: true }])),
     resultTypes: ['violations', 'incomplete'],
   });
+  const reflectedProperties = {
+    'aria-labelledby': 'ariaLabelledByElements', 'aria-describedby': 'ariaDescribedByElements',
+    'aria-controls': 'ariaControlsElements', 'aria-owns': 'ariaOwnsElements',
+    'aria-activedescendant': 'ariaActiveDescendantElement', 'aria-details': 'ariaDetailsElements',
+    'aria-errormessage': 'ariaErrorMessageElements', 'aria-flowto': 'ariaFlowToElements',
+  };
+  const brokenReferences = new Map<Element, string[]>();
+  for (const el of elements) {
+    for (const [attr, property] of Object.entries(reflectedProperties)) {
+      if (!el.hasAttribute(attr)) continue;
+      // Element reflection sets the attribute to "" and keeps the references in the property.
+      const value = (el as unknown as Record<string, Element | readonly Element[] | null | undefined>)[property];
+      if ((value instanceof Element || value?.length) && !el.getAttribute(attr)?.trim()) continue;
+      if (attr === 'aria-errormessage' && (el.getAttribute('aria-invalid') ?? 'false').toLowerCase() === 'false') continue;
+      // A collapsed popup can create its controlled element only when opened.
+      if (attr === 'aria-controls' && el.getAttribute('aria-expanded') === 'false') continue;
+      const ids = el.getAttribute(attr)!.trim().split(/\s+/).filter(Boolean);
+      const missing = ids.filter(id => !byId(el, id));
+      if (ids.length && !missing.length) continue;
+      brokenReferences.set(el, [...brokenReferences.get(el) ?? [], attr]);
+      add('aria-reference', el, `${attr}: ${missing.join(', ') || 'empty reference'}`, 'ARIA references to existing element IDs', 'Correct the IDs or render the referenced elements.', null, { status: 'failed', category: 'accessibility' });
+    }
+  }
   const scope = new Set(elements);
   const reported = new Set<string>();
   for (const [status, results] of [['failed', result.violations], ['unresolved', result.incomplete]] as const) {
     for (const rule of results) for (const node of rule.nodes) {
       const el = node.element;
       if (!scope.has(el) || !visible(el)) continue;
+      // An aria-reference finding already names a missing ID. Keep the engine result only when it is about another attribute.
+      if (rule.id === 'aria-valid-attr-value') {
+        const attributes = [...node.any, ...node.all, ...node.none].flatMap(check => Array.isArray(check.data) ? check.data as string[] : [check.data?.needsReview ?? '']).map(value => value.split('=')[0]);
+        if (attributes.length && attributes.every(attribute => brokenReferences.get(el)?.includes(attribute))) continue;
+      }
       const id = rules[rule.id];
       if (id === 'form-label' && ariaHidden(el)) continue;
       const key = `${id}:${elements.indexOf(el)}`;
@@ -49,12 +77,6 @@ export async function auditAccessibility({ elements, controls, visible, hasVisib
   engine.setup(document);
   try {
     const refs = (el: Element) => (el as Element & { ariaLabelledByElements?: readonly Element[] | null }).ariaLabelledByElements ?? (el.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean).map(id => byId(el, id));
-    const reflectedProperties = {
-      'aria-labelledby': 'ariaLabelledByElements', 'aria-describedby': 'ariaDescribedByElements',
-      'aria-controls': 'ariaControlsElements', 'aria-owns': 'ariaOwnsElements',
-      'aria-activedescendant': 'ariaActiveDescendantElement', 'aria-details': 'ariaDetailsElements',
-      'aria-errormessage': 'ariaErrorMessageElements', 'aria-flowto': 'ariaFlowToElements',
-    };
     const labelText = (el: Element) => engine.commons.text.accessibleText(el, { inLabelledByContext: true }).trim();
     const hasLabelText = (label: Element, control: Element): boolean => {
       if (label === control) return false;
@@ -63,18 +85,6 @@ export async function auditAccessibility({ elements, controls, visible, hasVisib
       return [...label.childNodes].some(node => node.nodeType === Node.TEXT_NODE ? Boolean(node.textContent?.trim()) : node instanceof Element && hasLabelText(node, control));
     };
     for (const el of elements) {
-      for (const [attr, property] of Object.entries(reflectedProperties)) {
-        if (!el.hasAttribute(attr)) continue;
-        // Element reflection sets the attribute to "" and keeps the references in the property.
-        const value = (el as unknown as Record<string, Element | readonly Element[] | null | undefined>)[property];
-        if ((value instanceof Element || value?.length) && !el.getAttribute(attr)?.trim()) continue;
-        if (attr === 'aria-errormessage' && (el.getAttribute('aria-invalid') ?? 'false').toLowerCase() === 'false') continue;
-        // A collapsed popup can create its controlled element only when opened.
-        if (attr === 'aria-controls' && el.getAttribute('aria-expanded') === 'false') continue;
-        const ids = el.getAttribute(attr)!.trim().split(/\s+/).filter(Boolean);
-        const missing = ids.filter(id => !byId(el, id));
-        if (!ids.length || missing.length) add('aria-reference', el, `${attr}: ${missing.join(', ') || 'empty reference'}`, 'ARIA references to existing element IDs', 'Correct the IDs or render the referenced elements.', null, { status: 'failed', category: 'accessibility' });
-      }
       if (!ariaHidden(el) && el.matches('input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]), textarea, select')) {
         const named = el.getAttribute('aria-label')?.trim() || refs(el).some(ref => ref && labelText(ref)) || [...((el as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement).labels || [])].some(label => hasLabelText(label, el));
         if (!named && !reported.has(`form-label:${elements.indexOf(el)}`)) add('form-label', el, 'no label beyond a placeholder or title', 'a programmatic form label', 'Use a label element, aria-label, or aria-labelledby. Keep placeholders as examples.', null, { status: 'failed', category: 'accessibility' });
@@ -87,7 +97,7 @@ export async function auditAccessibility({ elements, controls, visible, hasVisib
           const targets = (el.getRootNode() as Document | ShadowRoot).querySelectorAll(`#${CSS.escape(id)}`);
           return targets.length === 1 && targets[0].getAttribute('role') === 'menu';
         });
-        if (!validMenu) add('control-state', el, `aria-controls="${el.getAttribute('aria-controls')}" needs popup review`, 'a unique controlled menu',
+        if (!validMenu && !brokenReferences.get(el)?.includes('aria-controls')) add('control-state', el, `aria-controls="${el.getAttribute('aria-controls')}" needs popup review`, 'a unique controlled menu',
           'Open the menu and check its role and reference.', null, { status: 'unresolved', category: 'accessibility' });
       }
       if (el.matches('[data-ui-disclosure], button[aria-haspopup="menu"], button[aria-haspopup="true"], [role="button"][aria-haspopup="menu"], [role="button"][aria-haspopup="true"]')) {
