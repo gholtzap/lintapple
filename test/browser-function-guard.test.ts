@@ -213,6 +213,7 @@ test('compiled browser functions have no outside values', async () => {
   const files = (await readdir(directory)).filter(file => file.endsWith('.js')).map(file => join(directory, file));
   const result = inspectBrowserFunctions(files);
   assert.ok(result.functions.length >= 7, 'No browser functions found. Check serialization discovery.');
+  assert.ok(result.functions.some(value => value.endsWith(' audit')), 'The serialized audit was not checked.');
   assert.deepEqual(result.violations, [], result.violations.join('\n'));
 });
 
@@ -220,7 +221,7 @@ test('typed source checks Playwright callbacks before type imports are erased', 
   const directory = fileURLToPath(new URL('../../src/', import.meta.url));
   const files = (await readdir(directory)).filter(file => file.endsWith('.ts')).map(file => join(directory, file));
   const result = inspectBrowserFunctions(files, { serialized: false });
-  assert.ok(result.functions.some(value => value.endsWith(' audit')), 'The direct audit callback was not checked.');
+  assert.ok(result.functions.some(value => /index\.ts:.*tools, \.\.\.input/.test(value)), 'The direct audit callback was not checked.');
   assert.ok(result.functions.some(value => /svg-contrast\.ts:.*value =>/.test(value)), 'The handle callback was not checked.');
   assert.deepEqual(result.violations, [], result.violations.join('\n'));
 });
