@@ -180,6 +180,8 @@ In this mode, findings include an `elementKey` when the element has a unique ID 
 ## Mark layout elements
 
 Font, contrast, control size, and screen bounds checks work without extra markup.
+
+The control size check measures the reachable hit area of each button. A button with `display: contents` has no box. The check then measures its one rendered child box or text line. If the button renders more than one box, wrapped text, or generated content, the finding is unresolved and needs visual review.
 Add these attributes for checks that need layout information:
 
 | Attribute | Use on |
@@ -196,7 +198,7 @@ Add these attributes for checks that need layout information:
 
 Stack and alignment checks do not use visually hidden elements, such as a screen reader label with a 1px clipped box.
 
-A table cell that contains only a number must show its digits at the right content edge. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
+A table cell that contains only a number must show its digits at the right content edge. A number is one amount, percentage, or time, such as `1,200`, `($1,200)`, `¥1,200`, `12.5%`, or `10:30`. Dates, version numbers, IP addresses, and phone numbers are not numbers in this check. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
 
 The `tabular-numbers` check applies to `data-ui-number` values and numeric table cells. It measures the digits 0 to 9 in the font, font features, and letter spacing that paint each number. Equal widths pass, also without `font-variant-numeric: tabular-nums`. Different widths fail, also with that declaration, for example when the font has no tabular figures. The result applies to the fonts in the checked browser. A system font can have different digit widths on a different platform.
 
@@ -222,6 +224,12 @@ Use `alignmentRules` to check alignment in existing groups. Each rule selects a 
 ```
 
 The first rule that matches a group supplies its alignment and item selectors. Nested groups own their items. Groups can still use `data-ui-align` and `data-ui-align-item` without a policy rule.
+
+## Text contrast over images and gradients
+
+Some text has a background with no single computed color, such as a gradient, an image, a pseudo-element, or an overlapping layer. For this text, the page check captures the pixels under the glyphs and compares them with the text color. Text passes when 98% of its glyph pixels meet the required ratio. It fails when 25% or more are below it, both under and beside the glyphs. The finding gives the colors at that point.
+
+The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, moving backgrounds, images that have not loaded, covered text, struck-through text, text shadows, strokes, gradient text, filters, blend modes, and opacity. Pseudo-element text and text in child frames also stay `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. It does not change elements, attributes, or styles.
 
 ## Focus indicator checks
 
@@ -256,6 +264,10 @@ Buttons and custom dropdown controls are checked by default. Their visible text 
 Native select arrows and labels, native input content, CSS images, generated content, and clipped content cannot be fully measured by this check. `controlContentCoverage.unmeasured` lists these limits. CLI text reports show them, and `expectUI` saves a coverage attachment. An unmeasured item is not a spacing pass; it needs visual review. Coverage limits alone do not change the exit code.
 
 Use a DOM icon to make arrow spacing measurable. A matching `contentInsetRules` entry replaces the automatic check for that control and can set component-specific edges and minimums. Existing `content-inset` exceptions also apply to automatic findings.
+
+## Control labels that leave the control
+
+A label can wrap to more lines than a fixed-height button can hold. The text then paints past the top or bottom of the button. This gives a `content-overflow` finding on the control. The check applies to buttons and custom dropdown controls that paint a background, border, or shadow. It does not check clipped labels, badges with absolute positions, or popups inside the control. Clipped labels belong to the `content-clipping` check.
 
 ## Icon and label gaps
 
@@ -315,6 +327,14 @@ An `icon-size` finding includes the measured width and height and the configured
 A visible `img` whose file does not load gives an `image-loading` finding with the image URL. The browser shows a broken-image icon or the alternate text in its place. Lazy images that have not started to load, images without a source, hidden images, and CSS images are not checked.
 
 An `image-distortion` finding means that an `img` box stretches or squashes a photo or other raster image by more than 10%. This often occurs when CSS sets both dimensions without `object-fit`. SVG files, images that are absolutely positioned as a background, images with `alt=""`, images inside `aria-hidden="true"`, and images with an unknown format are not checked.
+
+## Clipped text
+
+`content-clipping` reports text that an `overflow` or paint clip cuts. Above and below the text, the check measures the painted glyphs. A tight line height can clip the empty space in a line without a finding, but a cut capital, accent, or descender fails. The check uses the full line box for rotated text, vertical writing, underlined text, SVG text, and generated text.
+
+The check skips text that is inside `aria-hidden="true"` and has no visible part, such as a carousel slide that waits outside its frame. It still reports a slide that shows only part of its text.
+
+When nested containers cut the same text, you get one finding. It gives the largest cut on each edge and names the container that cuts the most.
 
 ## Check full-image previews
 

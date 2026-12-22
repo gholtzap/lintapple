@@ -27,7 +27,7 @@ const bad = good.replace('</style>', `${digitFonts}.number { font-family: "Propo
   .replace('min-height: 40px; padding: 8px 16px', 'height: 14px; padding: 0')
   .replace('gap: 8px', 'gap: 0px').replace('font-variant-numeric: tabular-nums', 'font-variant-numeric: normal')
   .replace('border-radius: 12px', 'border-radius: 20px')
-  .replace('</body>', '<p>Unlock your potential</p><section data-ui-stack><p style="margin:0">First component</p><p style="margin:0">Second component</p></section><div style="width:2000px;height:1px"></div></body>');
+  .replace('</body>', '<p>Unlock your potential</p><p style="filter:brightness(4)">Filtered text</p><section data-ui-stack><p style="margin:0">First component</p><p style="margin:0">Second component</p></section><div style="width:2000px;height:1px"></div></body>');
 const edge = good.replace('</style>', `${digitFonts}td { font-family: "Proportional Digits"; }</style>`).replace('font-size: 24px', 'font-size: 12px').replace('class="actions"', 'class="actions" data-ui-actions')
   .replace('<h1>Project</h1>', '<h1><span>Project</span></h1>')
   .replace('<button>Save</button><button>Cancel</button>', '<div><button>Save</button></div><div><button>Cancel</button></div>')
@@ -105,7 +105,7 @@ test('CLI checks real pages, reports stable failures, and rejects invalid input'
     const fail = await cli([`${url}/bad`, '--json']);
     assert.equal(fail.code, 1, fail.stderr);
     const report: UrlReport = JSON.parse(fail.stdout);
-    const expected = ['font-family', 'font-size', 'control-size', 'control-gap', 'content-inset', 'layout-gap', 'tabular-numbers', 'nested-radius', 'root-background', 'horizontal-overflow', 'viewport-bounds', 'text-contrast', 'copy'];
+    const expected = ['font-family', 'font-size', 'control-size', 'control-gap', 'content-inset', 'content-overflow', 'layout-gap', 'tabular-numbers', 'nested-radius', 'root-background', 'horizontal-overflow', 'viewport-bounds', 'text-contrast', 'copy'];
     assert.deepEqual([...new Set(report.findings.map(f => f.rule))].sort(), expected.sort());
     assert.ok(report.findings.every(f => f.selector && f.message && f.fix && f.viewport));
     assert.equal(report.summary.occurrences, report.findings.length);
