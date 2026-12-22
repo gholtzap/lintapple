@@ -15,7 +15,7 @@ test('accessibility results state what is wrong and how to fix it', async () => 
       <ul role="menu"><li>One</li></ul>
       <button id="state" aria-pressed="maybe">Mute</button>`));
     const findings = (await checkPage(page)).findings.filter(item => item.helpUrl);
-    const messages = Object.fromEntries(findings.map(item => [item.sourceRule, item.message]));
+    const messages: Record<string, string> = Object.fromEntries(findings.map(item => [item.sourceRule, item.message]));
     assert.equal(messages['button-name'], 'Expected an accessible name. Found no accessible name.');
     assert.equal(messages['label-content-name-mismatch'], 'Expected an accessible name that contains the visible text. Found "Add to cart" with the name "Buy now".');
     assert.equal(messages['select-name'], 'Expected a programmatic form label. Found no programmatic form label.');
