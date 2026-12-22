@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chromium } from 'playwright';
+import { checkPage } from '../src/index.js';
+import { auditCases, html } from './audit-cases.js';
+
+const fade = 'background:linear-gradient(#fff,#ddd)';
+const over = (text: string, layer: string) => `<div style="position:relative"><div style="position:absolute;inset:0;${layer}"></div><p style="position:relative;${text}">Project details</p></div>`;
+
+test('text-contrast measures painted pixels when the background has no computed color', () => auditCases('pixel-contrast', 'text-contrast', [
+  { name: 'readable text on a gradient', html: html('', `<p style="${fade};color:#111">Project details</p>`), expected: [] },
+  { name: 'pale text on a gradient', html: html('', `<p style="${fade};color:#bbb">Project details</p>`), expected: ['failed'] },
+  { name: 'gradient that reaches the text color', html: html('', '<p style="background:linear-gradient(90deg,#fff,#222);color:#333;width:120px">Project details</p>'), expected: ['failed'] },
+  { name: 'readable text over a positioned layer', html: html('', over('color:#fff', 'background:#123')), expected: [] },
+  { name: 'pale text over a positioned layer', html: html('', over('color:#567', 'background:#123')), expected: ['failed'] },
+  { name: 'readable text over a pseudo-element', html: html('.card{position:relative;isolation:isolate}.card::before{content:"";position:absolute;inset:0;background:#123;z-index:-1}', '<div class="card"><p style="color:#fff">Project details</p></div>'), expected: [] },
+  { name: 'pale link inside readable text', html: html('', `<p style="${fade}">Project <a href="#x" style="color:#ccc">details</a> page</p>`), expected: ['failed'] },
+  { name: 'large text uses 3 to 1', html: html('', `<p style="${fade};color:#777;font-size:28px">Project details</p>`), expected: [] },
+  { name: 'text under a cover needs review', html: html('', '<div style="position:relative"><p>Project details</p><div style="position:absolute;inset:0;background:#fffd"></div></div>'), expected: ['unresolved'] },
+  { name: 'text with a shadow needs review', html: html('', `<p style="${fade};color:#bbb;text-shadow:0 0 2px #000">Project details</p>`), expected: ['unresolved'] },
+  { name: 'text over a copy of itself needs review', html: html('', '<div style="position:relative;background:#111"><p aria-hidden="true" style="position:absolute;inset:0;color:#5fd5b6">Project details</p><p style="position:relative;color:#fff">Project details</p></div>'), expected: ['unresolved'] },
+  { name: 'text behind a drawn line needs review', html: html('', '<p style="background:linear-gradient(#ff69b4 11px,#111 11px,#111 13px,#ff69b4 13px);color:#111;width:fit-content">Project details</p>'), expected: ['unresolved'] },
+  { name: 'struck-through text needs review', html: html('', `<p style="${fade};color:#111;text-decoration:line-through">Project details</p>`), expected: ['unresolved'] },
+  { name: 'image that has not loaded needs review', html: html('', '<div style="height:4000px"></div><div style="position:relative;width:300px"><img loading="lazy" src="http://127.0.0.1:9/later.png" alt="" style="position:absolute;inset:0;width:100%;height:100%"><p style="position:relative;color:#eee">Project details</p></div>'), expected: ['unresolved'] },
+  { name: 'gradient text needs review', html: html('', '<p style="background:linear-gradient(#111,#222);-webkit-background-clip:text;color:transparent">Project details</p>'), expected: ['unresolved'] },
+  { name: 'text with the color of its background needs review', html: html('', '<p style="background:linear-gradient(#fff,#fff);color:#fff">Project details</p>'), expected: ['unresolved'] },
+]));
+
+test('contrast measurement covers open shadow roots and leaves the page unchanged', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.setContent(html('', `<p style="${fade};color:#bbb">Project details</p><div id="host"></div>`));
+    await page.evaluate(fade => {
+      document.querySelector('#host')!.attachShadow({ mode: 'open' }).innerHTML = `<p style="${fade};color:#bbb">Shadow details</p>`;
+      const changes: string[] = [];
+      Object.assign(window, { changes });
+      new MutationObserver(records => changes.push(...records.map(record => record.type))).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    }, fade);
+    const report = await checkPage(page);
+    const contrast = report.findings.filter(item => item.rule === 'text-contrast');
+    assert.deepEqual(contrast.map(item => item.status), ['failed', 'failed'], JSON.stringify(contrast));
+    assert.ok(contrast.every(item => item.contrastRatio! > 1.4 && item.contrastRatio! < 1.7 && item.foreground === '#bbbbbb'));
+    assert.deepEqual(await page.evaluate(() => [CSS.highlights.size, document.adoptedStyleSheets.length, document.querySelector('#host')!.shadowRoot!.adoptedStyleSheets.length, (window as unknown as { changes: string[] }).changes.length]), [0, 0, 0, 0]);
+  } finally { await browser.close(); }
+});
+
+test('contrast stays unresolved when the background moves', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.setContent(html('', '<p id="text" style="color:#111">Project details</p><script>let hue=0;setInterval(()=>{hue+=7;document.querySelector("#text").style.background=`linear-gradient(hsl(${hue} 80% 60%),hsl(${hue+40} 80% 60%))`},4)</script>'));
+    const report = await checkPage(page);
+    assert.deepEqual(report.findings.filter(item => item.rule === 'text-contrast').map(item => item.status), ['unresolved']);
+  } finally { await browser.close(); }
+});
+
+test('the check finishes and restores the page when measured text leaves the document', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.setContent(html('main{background:linear-gradient(#fff,#eee)}', '<main><p id="gone">Old notice</p><p id="kept">Saved</p></main>'));
+    // Remove the text when the first capture starts to paint it.
+    await page.evaluate(() => {
+      const set = CSS.highlights.set.bind(CSS.highlights);
+      CSS.highlights.set = (name, highlight) => { document.querySelector('#gone')?.remove(); return set(name, highlight); };
+    });
+    const report = await checkPage(page);
+    assert.ok(!report.findings.some(item => item.rule === 'text-contrast' && item.selector.includes('kept')));
+    assert.deepEqual(await page.evaluate(() => [CSS.highlights.size, document.adoptedStyleSheets.length]), [0, 0]);
+  } finally { await browser.close(); }
+});

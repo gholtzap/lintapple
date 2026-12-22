@@ -7,7 +7,7 @@ test('Text contrast does not pass text that filters or blend modes repaint', () 
   { name: 'own brightness filter', html: html('', '<p style="filter:brightness(4)">Filtered text</p>'), expected: ['unresolved'] },
   { name: 'text blend mode', html: html('', '<div style="background:#808080"><p style="color:#000;mix-blend-mode:difference">Blended text</p></div>'), expected: ['unresolved'] },
   { name: 'ancestor blend mode', html: html('', '<div style="mix-blend-mode:multiply;background:#fff"><p>Blended text</p></div>'), expected: ['unresolved'] },
-  { name: 'backdrop filter behind transparent text box', html: html('', '<div style="background:#fff"><div style="backdrop-filter:invert(1)"><p>Overlay text</p></div></div>'), expected: ['unresolved'] },
+  { name: 'backdrop filter behind transparent text box', html: html('', '<div style="background:#fff"><div style="backdrop-filter:invert(1)"><p>Overlay text</p></div></div>'), expected: ['failed'] },
   { name: 'backdrop filter under opaque panel', html: html('', '<div style="backdrop-filter:blur(8px);background:#fff"><p>Panel text</p></div>'), expected: [] },
   { name: 'drop shadow under opaque card', html: html('', '<div style="filter:drop-shadow(0 2px 4px #0004);background:#fff;padding:8px"><p>Card text</p></div>'), expected: [] },
   { name: 'filter on unrelated sibling', html: html('', `<div><span style="filter:drop-shadow(0 1px 2px #000);display:inline-block">${icon}</span><p>Readable text</p><div style="filter:blur(4px);height:20px;background:#eee"></div></div>`), expected: [] },

@@ -12,6 +12,7 @@ import { runInteractions, validateInteractions } from './interactions.js';
 import { createVisibility } from './visibility.js';
 import { scanTooltips } from './tooltip-scan.js';
 import { svgTextContrast } from './svg-contrast.js';
+import { measureTextContrast } from './pixel-contrast.js';
 
 // Load the module export without assigning the app's global property.
 const engineSource = axe.source.replace('window.axe = axe;', '');
@@ -132,6 +133,7 @@ export async function checkPage(page: Page | Frame, input: Partial<Policy> = {},
     const visibility = await page.evaluateHandle<Visibility>(`(${createVisibility.toString()})()`);
     handles.push(visibility);
     const result = await page.evaluate(audit, { policy, contrast, accessibility, format, visibility, svgContrast, options });
+    result.findings = await measureTextContrast(page, result.findings);
     const frame = 'mainFrame' in page ? page.mainFrame() : page;
     const descendants = (parent: Frame): Frame[] => parent.childFrames().flatMap(child => [child, ...descendants(child)]);
     const path = (frame: Frame): string => {
