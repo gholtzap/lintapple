@@ -341,14 +341,22 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const display = getComputedStyle(node as Element).display;
       return display.startsWith('inline') || display === 'contents' ? content : `\n${content}\n`;
     }).join(''));
-    const text = invisibleFormat(generatedText('::before') + content + generatedText('::after')).replace(/\s+/g, ' ').toLowerCase();
+    const text = invisibleFormat(generatedText('::before') + content + generatedText('::after')).replace(/\s+/g, ' ');
     copyText.set(el, text);
     return text;
   };
+  // Use only forms that no author writes on purpose. A bare "NaN" or "undefined" can be a term in documentation.
+  const brokenText = /\[object (?:Object|Promise)\]|[$€£¥]\s?NaN\b|(?<![\w.])(?:NaN|undefined|null)%|\bNaN([/:.-])NaN\b|\ufffd|â€[™œ\u009d“”˜¦¢]/;
   for (const el of allElements.filter(el => hasVisibleContent(el) && !closest(el, 'pre, code, kbd, samp'))) {
+    const text = textOf(el), copy = text.toLowerCase();
+    const inChild = (matches: (text: string) => boolean) => renderedChildNodes(el).some(child => child instanceof Element && matches(textOf(child)));
+    const field = el instanceof HTMLInputElement && ['text', 'search', 'email', 'tel', 'url'].includes(el.type) ? el.value : '';
+    const broken = brokenText.exec(field || text)?.[0] ?? (text.trim() === 'Invalid Date' && closest(el, 'time, td, [role="cell"], [role="gridcell"]') ? 'Invalid Date' : undefined);
+    if (broken && !inChild(text => text.includes(broken)))
+      add('broken-text', el, broken, 'text that people can read', 'Fix the value or the text encoding before it is shown. Show a clear fallback when the value is not available.');
     for (const phrase of policy.bannedCopy) {
       const normalized = invisibleFormat(phrase).replace(/\s+/g, ' ').toLowerCase();
-      if (textOf(el).includes(normalized) && !renderedChildNodes(el).some(child => child instanceof Element && textOf(child).includes(normalized)))
+      if (copy.includes(normalized) && !inChild(text => text.toLowerCase().includes(normalized)))
         add('copy', el, phrase, 'text without prohibited phrases', 'Remove the phrase or use specific text that helps the user.');
     }
   }
@@ -719,6 +727,21 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     };
   };
   const controlContentCoverage: PageReport['controlContentCoverage'] = { checked: 0, unmeasured: [] };
+  type Side = 'Left' | 'Right' | 'Top' | 'Bottom';
+  const paintsEdge = (style: CSSStyleDeclaration, side: Side) => style.backgroundImage !== 'none' || style.boxShadow !== 'none' || !clearColor(style.backgroundColor) ||
+    parseFloat(style[`border${side}Width`]) > 0 && !clearColor(style[`border${side}Color`]);
+  // A text button without a background or border has no edge that its label can touch.
+  const visibleEdge = (control: Element, side: 'Left' | 'Right', minimum: number) => {
+    const paints = (el: Element) => paintsEdge(styleOf(el), side) || ['::before', '::after'].some(pseudo => {
+      const style = getComputedStyle(el, pseudo);
+      return style.content !== 'none' && style.content !== 'normal' && style.display !== 'none' && paintsEdge(style, side);
+    });
+    if ([control, ...descendants(control)].some(el => (el === control || el instanceof HTMLElement && visible(el)) && paints(el))) return true;
+    const edge = (el: Element) => el.getBoundingClientRect()[side === 'Left' ? 'left' : 'right'];
+    for (let el = parent(control); el && el !== document.body && el !== document.documentElement; el = parent(el))
+      if (Math.abs(edge(el) - edge(control)) < minimum && paints(el)) return true;
+    return false;
+  };
   const contentControls = new Set([...controls, ...dropdownControls.filter(el => !visuallyHidden(el))]);
   for (const container of elements) {
     const rule = policy.contentInsetRules.find(rule => container.matches(rule.selector));
@@ -736,6 +759,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     else if (container.matches('input')) reasons.add('Native input content has no separate DOM box.');
     else if (!rule) {
       let measured = false;
+      const insets = { ...(visibleEdge(container, 'Left', 8) ? { left: 8 } : {}), ...(visibleEdge(container, 'Right', 8) ? { right: 8 } : {}) };
       for (const el of [container, ...container.querySelectorAll('*')]) {
         if (!visible(el)) continue;
         // Nested controls and popup content do not belong to this control's label.
@@ -756,7 +780,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         }
         if (clipped) { reasons.add('Clipped control content needs visual review.'); continue; }
         if (rects.length) {
-          checkContentInsets(container, el, rects, { left: 8, right: 8 });
+          checkContentInsets(container, el, rects, insets);
           measured = true;
         }
         if (style.backgroundImage !== 'none' || ['::before', '::after'].some(pseudo => {
@@ -774,8 +798,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   for (const control of contentControls) {
     if (control.matches('input, select')) continue;
     const box = control.getBoundingClientRect(), style = styleOf(control);
-    const paintsBox = style.backgroundImage !== 'none' || style.boxShadow !== 'none' || !clearColor(style.backgroundColor) ||
-      parseFloat(style.borderTopWidth) > 0 && !clearColor(style.borderTopColor) || parseFloat(style.borderBottomWidth) > 0 && !clearColor(style.borderBottomColor);
+    const paintsBox = paintsEdge(style, 'Top') || paintsEdge(style, 'Bottom');
     if (!box.width || !box.height || !paintsBox) continue;
     const spill = { top: 0, bottom: 0 };
     for (const node of [control, ...descendants(control)]) {
@@ -1009,6 +1032,17 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     return result;
   };
+  // A skip link waits outside the viewport until it has focus. After focus, it must fit like other content.
+  const waitingSkipLink = (el: Element) => {
+    const link = closest(el, 'a[href^="#"]');
+    if (!link || link.matches(':focus-within') || (link.getAttribute('href')?.length ?? 0) < 2) return false;
+    let positioned = false;
+    for (let node: Element | null = link; node && !positioned; node = parent(node)) positioned = ['absolute', 'fixed'].includes(styleOf(node).position);
+    const bounds = link.getBoundingClientRect();
+    return positioned && (bounds.right <= viewport.left || bounds.left >= viewport.right || bounds.bottom <= viewport.top);
+  };
+  // A box that is fully outside the viewport moves its content outside too. Report the box, not each child.
+  const outsideEdges = new Map<Element, string[]>();
   for (const el of elements.filter(el => el instanceof HTMLElement || el instanceof SVGSVGElement || el instanceof SVGTextContentElement)) {
     const context = contextFor(el);
     if (imageSelector && el instanceof HTMLImageElement && el.matches(imageSelector) && !visuallyHidden(el))
@@ -1026,7 +1060,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       for (const [edge, distance] of outside(viewport, painted, !scrollX, context.overlay && !scrollY))
         escaped.set(edge, Math.max(escaped.get(edge) ?? 0, -distance));
     }
-    if (escaped.size)
+    for (const ancestor of context.ancestors) if (ancestor !== el) for (const edge of outsideEdges.get(ancestor) ?? []) escaped.delete(edge);
+    if (escaped.size) {
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      const beyond: Record<string, boolean> = { left: right <= viewport.left, right: left >= viewport.right, top: bottom <= viewport.top, bottom: top >= viewport.bottom };
+      outsideEdges.set(el, [...escaped.keys()].filter(edge => beyond[edge]));
+    }
+    if (escaped.size && !visuallyHidden(el) && !waitingSkipLink(el))
       add('viewport-bounds', el, [...escaped].map(([edge, amount]) => `${edge} overflow ${Number(amount.toFixed(2))}px`).join(', '), 'content inside the horizontal viewport; fixed elements and open overlays also fit vertically', 'Use responsive widths and wrapping. Constrain the overlay size and use a local scroll region for long content.');
     const container = closest(el, '[data-ui-content]');
     if (container && rects.length) {
@@ -1050,12 +1090,17 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       return painted.left >= painted.right || painted.top >= painted.bottom;
     })) continue;
     const glyphs = context.clips.some(clip => clip.y && rects.some(rect => outside(clip.bounds, rect, false, true).length)) ? [...textGlyphRects(el), ...(generated ?? [])] : rects;
+    // A large negative indent hides the text of an icon button or an image link on purpose.
+    const shown = parseFloat(styleOf(el).textIndent) > -900 ? glyphs : glyphs.filter(rect => {
+      const painted = clippedRect(rect, context.clips, el, true);
+      return painted.left < painted.right;
+    });
     // Nested containers can cut the same text. Report it once, with the container that cuts the most.
     const cuts = new Map<string, number>();
     let tightest: { element: Element; amount: number } | undefined;
     for (const clip of context.clips) {
       if (!inReportScope(el) && !inReportScope(clip.element)) continue;
-      for (const rect of glyphs) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y'))) {
+      for (const rect of shown) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y'))) {
         cuts.set(edge, Math.max(cuts.get(edge) ?? 0, -distance));
         if (!tightest || -distance > tightest.amount) tightest = { element: clip.element, amount: -distance };
       }

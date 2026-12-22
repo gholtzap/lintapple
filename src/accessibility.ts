@@ -25,6 +25,23 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
     'aria-required-parent': 'control-state',
     'aria-hidden-focus': 'keyboard-operation', 'target-size': 'target-size',
   };
+  const nameGuide = ['an accessible name', 'Add visible text or an aria-label that says what the element does.', 'no accessible name'];
+  const labelGuide = ['a programmatic form label', 'Use a label element, aria-label, or aria-labelledby. Keep placeholders as examples.', 'no programmatic form label'];
+  // The expected result, the fix, and for some rules the failure. Other text comes from the engine.
+  const guidance: Record<string, string[]> = {
+    'label-content-name-mismatch': ['an accessible name that contains the visible text', 'Start the accessible name with the visible text, or remove the aria-label that replaces it.'],
+    'aria-valid-attr-value': ['valid ARIA attribute values', 'Correct the value or remove the attribute.'],
+    'aria-required-attr': ['all ARIA attributes that the role requires', 'Add the missing attributes, or use a native element.'],
+    'aria-allowed-attr': ['only ARIA attributes that the role supports', 'Remove the attribute, or use a role that supports it.'],
+    'aria-conditional-attr': ['ARIA attributes that agree with the native state', 'Remove the attribute, or match it to the native state.'],
+    'aria-prohibited-attr': ['a role that supports the ARIA attribute', 'Give the element a suitable role, or remove the attribute.'],
+    'aria-valid-attr': ['ARIA attributes that exist', 'Correct the attribute name.'],
+    'aria-roles': ['a valid ARIA role', 'Use a valid role, or remove the role attribute.'],
+    'aria-required-children': ['only child roles that the parent role allows', 'Give the children a permitted role, or remove the role from the parent.'],
+    'aria-required-parent': ['a parent with the role that this role requires', 'Put the element in a parent with the required role, or remove its role.'],
+    'aria-hidden-focus': ['no focusable elements inside aria-hidden content', 'Remove aria-hidden, or make the content inert.', 'a focusable element inside aria-hidden content'],
+    'target-size': ['a target of at least 24px by 24px, or enough space around it', 'Make the target larger, or move it away from other targets.'],
+  };
   const result = await engine.run(document, {
     runOnly: Object.keys(rules), iframes: false, elementRef: true,
     rules: Object.fromEntries(Object.keys(rules).map(id => [id, { enabled: true }])),
@@ -57,27 +74,33 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
   }
   const scope = new Set(elements);
   const reported = new Set<string>();
-  for (const [status, results] of [['failed', result.violations], ['unresolved', result.incomplete]] as const) {
-    for (const rule of results) for (const node of rule.nodes) {
-      const el = node.element;
-      if (!scope.has(el) || !visible(el)) continue;
-      // An aria-reference finding already names a missing ID. Keep the engine result only when it is about another attribute.
-      if (rule.id === 'aria-valid-attr-value') {
-        const attributes = [...node.any, ...node.all, ...node.none].flatMap(check => Array.isArray(check.data) ? check.data as string[] : [check.data?.needsReview ?? '']).map(value => value.split('=')[0]);
-        if (attributes.length && attributes.every(attribute => brokenReferences.get(el)?.includes(attribute))) continue;
-      }
-      const id = rules[rule.id];
-      if (id === 'form-label' && ariaHidden(el)) continue;
-      const key = `${id}:${elements.indexOf(el)}`;
-      if (reported.has(key)) continue;
-      reported.add(key);
-      add(id, el, node.failureSummary || rule.description, rule.help,
-        `Review ${rule.helpUrl} and fix the reported control.`, null,
-        { status, category: 'accessibility', sourceRule: rule.id, helpUrl: rule.helpUrl });
-    }
-  }
   engine.setup(document);
   try {
+    for (const [status, results] of [['failed', result.violations], ['unresolved', result.incomplete]] as const) {
+      for (const rule of results) for (const node of rule.nodes) {
+        const el = node.element;
+        if (!scope.has(el) || !visible(el)) continue;
+        // An aria-reference finding already names a missing ID. Keep the engine result only when it is about another attribute.
+        if (rule.id === 'aria-valid-attr-value') {
+          const attributes = [...node.any, ...node.all, ...node.none].flatMap(check => Array.isArray(check.data) ? check.data as string[] : [check.data?.needsReview ?? '']).map(value => value.split('=')[0]);
+          if (attributes.length && attributes.every(attribute => brokenReferences.get(el)?.includes(attribute))) continue;
+        }
+        const id = rules[rule.id];
+        if (id === 'form-label' && ariaHidden(el)) continue;
+        const key = `${id}:${elements.indexOf(el)}`;
+        if (reported.has(key)) continue;
+        reported.add(key);
+        const messages = [...new Set([...node.none, ...node.all, ...node.any].map(check => check.message?.trim().replace(/\.$/, '')).filter(Boolean))].join('; ');
+        const [expected, fix, failure] = guidance[rule.id] ?? (id === 'accessible-name' ? nameGuide : id === 'form-label' ? labelGuide : [rule.help, 'Fix the reported control.']);
+        let actual = status === 'failed' && failure || messages || rule.description;
+        if (status === 'failed' && rule.id === 'label-content-name-mismatch') {
+          const quote = (text: string) => `"${text.trim().length > 80 ? `${text.trim().slice(0, 79)}…` : text.trim()}"`;
+          actual = `${quote(engine.commons.text.visible(el))} with the name ${quote(engine.commons.text.accessibleText(el))}`;
+        }
+        add(id, el, actual, expected, `${fix} See ${rule.helpUrl}`, null,
+          { status, category: 'accessibility', sourceRule: rule.id, helpUrl: rule.helpUrl });
+      }
+    }
     const refs = (el: Element) => (el as Element & { ariaLabelledByElements?: readonly Element[] | null }).ariaLabelledByElements ?? (el.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean).map(id => byId(el, id));
     const labelText = (el: Element) => engine.commons.text.accessibleText(el, { inLabelledByContext: true }).trim();
     const hasLabelText = (label: Element, control: Element): boolean => {
@@ -118,6 +141,9 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
     const generatedLabel = (el: Element) => [el, ...descendants(el)].some(node => visible(node) && generatedTextStyles(node).some(({ text }) => label(text)));
     for (const el of controls.filter(el => !el.matches(':disabled') && !el.closest('[aria-disabled="true"]'))) {
       if (!engine.commons.dom.isVisibleOnScreen(el) || label(engine.commons.text.visible(el)) || el.matches('input') || generatedLabel(el)) continue;
+      // A clickable card, a video cover, or a drop zone is not an icon button. A tooltip would cover its content.
+      const { width, height } = el.getBoundingClientRect();
+      if (width >= 96 && height >= 96) continue;
       const ids = `${el.getAttribute('aria-describedby') || ''} ${el.getAttribute('data-ui-tooltip') || ''}`.trim().split(/\s+/).filter(Boolean);
       const tooltip = ids.map(id => byId(el, id)).find(node => node?.getAttribute('role') === 'tooltip' && node.textContent?.trim());
       const pending = (el.getAttribute('data-ui-tooltip') ?? '').split(/\s+/).filter(Boolean).some(id => !byId(el, id));
