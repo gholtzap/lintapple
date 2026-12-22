@@ -18,7 +18,7 @@ test('page and widget checks release handles when later setup fails, then recove
       () => checkPage(page),
       () => checkInteractions(page, { tabs: [{ selector: '#tabs', steps: [{ key: 'Home', focus: '#tab', selected: '#tab' }] }] }),
     ];
-    for (const [index, check] of plans.entries()) for (const failAt of index ? [2, 3, 4] : [2, 3]) {
+    for (const [index, check] of plans.entries()) for (const failAt of index ? [2, 3, 4] : [1, 2]) {
       // A new document has no kept tools, so every setup step runs again.
       await page.goto('about:blank');
       await page.setContent(html);

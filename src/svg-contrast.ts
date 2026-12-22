@@ -4,6 +4,9 @@ import { createVisibility } from './visibility.js';
 // Rasterize only SVG text whose foreground has a known solid paint.
 // The black/white pair identifies glyph pixels; hidden text reveals their actual background.
 export async function svgTextContrast(page: Page | Frame, scope?: readonly string[]): Promise<SvgContrast[]> {
+  // Most pages and icons have no SVG text. Skip them before any other browser call.
+  const drawings = await page.$$('svg:not(svg svg):has(text, tspan)');
+  if (!drawings.length) return [];
   const results: SvgContrast[] = [];
   const visibility = await page.evaluateHandle<Visibility>(`(${createVisibility.toString()})()`);
   let inScope: JSHandle<(element: Element) => boolean> | undefined;
@@ -12,8 +15,7 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
     const roots = visibility.scopeRoots(scope);
     return (element: Element) => roots.some(root => visibility.composedContains(root, element));
   }, { visibility, scope });
-  // Most icons have no text. Skip them before any other browser call.
-  for (const svg of await page.$$('svg:not(svg svg):has(text, tspan)')) {
+  for (const svg of drawings) {
     const targets = await svg.$$('text,tspan');
     const selected = inScope && await svg.evaluate((_, { targets, inScope }) => targets.map(inScope), { targets, inScope });
     const boxes = await Promise.all(targets.map((target, index) => selected?.[index] === false ? null : target.boundingBox()));
