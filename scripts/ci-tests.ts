@@ -33,12 +33,15 @@ files.sort((a, b) => duration(b) - duration(a) || a.localeCompare(b));
 mkdirSync('test-results', { recursive: true });
 writeFileSync('test-results/ci-tests.json', JSON.stringify({ node: process.version, concurrency, files }, null, 2) + '\n');
 
-const finished = new Set<string>();
+const finished = new Map<string, number>();
+const started = performance.now();
 const results = run({ files: files.map(file => `dist/test/${file}`), concurrency });
-const record = (data: { file?: string }): void => { if (data.file) finished.add(basename(data.file)); };
+const record = (data: { file?: string }): void => { if (data.file) finished.set(basename(data.file), Math.round(performance.now() - started)); };
 results.on('test:pass', record);
 results.on('test:fail', data => { record(data); process.exitCode = 1; });
 results.on('end', () => {
+  // The last files to finish decide how long the run takes.
+  writeFileSync('test-results/ci-tests.json', JSON.stringify({ node: process.version, concurrency, files, finishedMs: Object.fromEntries(finished) }, null, 2) + '\n');
   const lost = files.filter(file => !finished.has(file));
   if (!lost.length) return;
   console.error(`No test result from ${lost.join(', ')}.`);

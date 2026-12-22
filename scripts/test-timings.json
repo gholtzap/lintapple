@@ -26,7 +26,7 @@
     "audit2-b049.test.js": 750,
     "audit2-b050.test.js": 1030,
     "audit2-b052.test.js": 1940,
-    "automatic-tooltips.test.js": 46840,
+    "automatic-tooltips.test.js": 29900,
     "broken-text.test.js": 2170,
     "browser-function-guard.test.js": 3890,
     "browser-handles.test.js": 1670,
