@@ -57,9 +57,8 @@ export function createVisibility() {
     for (let node: Element | null = el; node; node = parent(node)) {
       const style = getComputedStyle(node);
       if (!(node instanceof HTMLElement) || style.display === 'contents') continue;
-      // An empty clip paints nothing at any box size. The clip property applies only to these two positions.
-      if (emptyInset(style.clipPath)) return true;
-      if ((style.position === 'absolute' || style.position === 'fixed') && (emptyClip(style.clip) || parked(node, style))) return true;
+      // Screen reader styles remove the box from the layout. An empty clip on a box that keeps its space can be a mistake.
+      if ((style.position === 'absolute' || style.position === 'fixed') && (emptyInset(style.clipPath) || emptyClip(style.clip) || parked(node, style))) return true;
     }
     return false;
   };
