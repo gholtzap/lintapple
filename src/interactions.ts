@@ -59,8 +59,10 @@ export function validateInteractions(input: unknown): InteractionPlan {
   return result;
 }
 
-export async function runInteractions(page: Page, input: Partial<InteractionPlan>, policy: Policy, checkPage: (page: Page, policy: Policy) => Promise<PageReport>, createVisibility: () => Visibility): Promise<InteractionReport> {
+export async function runInteractions(page: Page, input: Partial<InteractionPlan>, policy: Policy, checkPage: (page: Page, policy: Policy) => Promise<PageReport>, createVisibility: () => Visibility, pointerTimeout?: number): Promise<InteractionReport> {
   const plan = validateInteractions(input);
+  // The plan limits how long a tooltip can take to open. Moving the pointer to a slow or moving trigger is separate.
+  const hoverTimeout = pointerTimeout ?? plan.timeout;
   const findings: Finding[] = [], suppressed: SuppressedFinding[] = [], checks: InteractionCheck[] = [], states: StateReport[] = [];
   const selectors = plan.focus.map(x => x.selector).concat(plan.buttons.flatMap(x => [x.selector, x.outcome]), plan.tooltips.flatMap(x => x.tooltip === undefined ? [x.trigger] : [x.trigger, x.tooltip]), plan.dialogs.flatMap(x => [x.open, x.dialog, x.close, x.returnFocus].filter((value): value is string => !!value)));
   await page.evaluate(selectors => selectors.forEach(selector => document.querySelector(selector)), selectors);
@@ -322,7 +324,7 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
       await record('icon-button-tooltip', item.trigger, false, 'tooltip is already visible before hover or focus', 'a tooltip that opens for its trigger', 'Use the tooltip open state or use a visible text label.', { phase: 'tooltip-baseline' });
       continue;
     }
-    await trigger.hover({ timeout: plan.timeout });
+    await trigger.hover({ timeout: hoverTimeout });
     let hoverTip = await openTooltip();
     const linked = item.tooltip === undefined ? Boolean(hoverTip) : await trigger.evaluate((el, selector) => {
       const tip = document.querySelector(selector);
@@ -343,7 +345,7 @@ export async function runInteractions(page: Page, input: Partial<InteractionPlan
           if (viewport.width === originalViewport.width && viewport.height === originalViewport.height) continue;
           await resize(originalViewport);
           await leaveHover();
-          await trigger.hover({ timeout: plan.timeout });
+          await trigger.hover({ timeout: hoverTimeout });
           const reopened = await openTooltip();
           if (!reopened) {
             await record('icon-button-tooltip', item.trigger, false, 'tooltip did not reopen before resize', 'an open tooltip before the resize check', 'Show the tooltip on hover.', { phase: 'tooltip-resize', status: 'unresolved' });
