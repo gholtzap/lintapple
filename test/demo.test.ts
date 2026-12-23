@@ -444,3 +444,54 @@ test('native wheel and keyboard scrolling work and rule navigation resets the pa
     if (server) await new Promise<void>((resolve, reject: (reason?: unknown) => void) => server.close(error => error ? reject(error) : resolve()));
   }
 });
+
+test('links keep the keyboard place and the theme tooltip names the next action', { timeout: 60000 }, async () => {
+  const server = process.env.LINTAPPLE_ORIGIN ? null : createDemoServer();
+  if (server) await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = process.env.LINTAPPLE_ORIGIN || `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  page.setDefaultTimeout(5000);
+  const focused = () => page.evaluate(() => document.activeElement!.textContent!.trim());
+  try {
+    await page.goto(`${origin}/demo/`);
+    await page.locator('body[data-ready="true"]').waitFor();
+    const [first, second] = await page.locator('.sidebar .nav-group a').allInnerTexts();
+    await page.locator('.sidebar').getByRole('link', { name: first, exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { name: first, level: 1, exact: true }).waitFor();
+    assert.equal(await focused(), first, 'The menu link must keep focus.');
+    assert.deepEqual(await page.locator('.sidebar [aria-current="page"]').allInnerTexts(), [first]);
+    await page.keyboard.press('Tab');
+    assert.equal(await focused(), second, 'Tab must continue to the next menu link.');
+
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`${origin}/demo/`);
+      const card = page.getByRole('heading', { name: second, level: 3, exact: true }).getByRole('link');
+      await card.focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('heading', { name: second, level: 1, exact: true }).waitFor();
+      assert.equal(await focused(), second, 'Focus must move to the heading of the opened page.');
+      assert.equal(await page.evaluate(() => document.activeElement!.tagName), 'H1');
+      assert.equal(await page.evaluate(() => scrollY), 0);
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => !!document.activeElement!.closest('main')), true, 'Tab must continue in the page content.');
+
+      const theme = page.locator('#theme-toggle');
+      const tooltip = page.locator('#theme-tooltip');
+      await theme.hover();
+      for (let click = 0; click < 2; click++) {
+        await theme.click();
+        assert.equal(await tooltip.isVisible(), true);
+        assert.equal(await tooltip.innerText(), await theme.getAttribute('aria-label'));
+      }
+      await page.keyboard.press('Escape');
+      assert.equal(await tooltip.isVisible(), false);
+      await page.mouse.move(0, 400);
+    }
+  } finally {
+    await browser.close();
+    if (server) await new Promise(resolve => server.close(resolve));
+  }
+});
