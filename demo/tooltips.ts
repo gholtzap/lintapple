@@ -23,6 +23,8 @@ export const openTooltip = (trigger: HTMLElement) => {
   active = { trigger, tip, home };
 };
 document.addEventListener('pointerover', event => { const trigger = triggerFor(event.target); if (trigger) openTooltip(trigger); });
+// A click can change the trigger's label, so show the current one.
+document.addEventListener('click', event => { if (active?.trigger.contains(event.target as Node)) openTooltip(active.trigger); });
 document.addEventListener('focusin', event => { const trigger = triggerFor(event.target); if (trigger) openTooltip(trigger); });
 document.addEventListener('pointerout', event => {
   if (!active || !(active.trigger.contains(event.target as Node) || active.tip.contains(event.target as Node)) || active.trigger.contains(event.relatedTarget as Node | null) || active.tip.contains(event.relatedTarget as Node | null) || document.activeElement === active.trigger) return;

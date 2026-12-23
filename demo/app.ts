@@ -5,6 +5,7 @@ import './tooltips.js';
 
 const base = new URL('.', document.baseURI);
 const main = document.querySelector('main')!;
+const sidebar = document.querySelector('.sidebar')!;
 const themeButton = document.querySelector<HTMLButtonElement>('#theme-toggle')!;
 const groups = [...new Set(rules.map(rule => rule.group))];
 const states = new Map(rules.map(rule => [rule.id, 'before' as ExampleState]));
@@ -15,8 +16,8 @@ const frameURL = (id: string, state: ExampleState) => `specimen.html?rule=${id}&
 const preview = (rule: DemoRule, state: ExampleState, loading = 'lazy') => `<iframe class="preview${['font-size', 'content-overflow', 'content-inset'].includes(rule.id) ? ' screen-preview' : ''}${rule.id === 'content-overflow' ? ' resize-preview' : ''}" src="${frameURL(rule.id, state)}" title="${escape(rule.title)}: ${state}" loading="${loading}"></iframe>`;
 const stateControls = (state: ExampleState) => `<div class="state-controls ui-actions" data-ui-actions data-ui-container>${['before', 'after'].map(value => `<button type="button" data-state="${value}" aria-pressed="${value === state}">${value === 'before' ? 'Before' : 'After'}</button>`).join('')}</div>`;
 
-function navigation(id?: string) {
-  return `<nav class="ui-stack" data-ui-stack><a href="./" ${!id ? 'aria-current="page"' : ''}>About</a>${groups.map(group => `<div class="nav-group ui-stack" data-ui-stack><p>${group}</p>${rules.filter(rule => rule.group === group).map(rule => `<a href="rule/${rule.id}" ${id === rule.id ? 'aria-current="page"' : ''}>${escape(rule.title)}</a>`).join('')}</div>`).join('')}</nav>`;
+function navigation() {
+  return `<nav class="ui-stack" data-ui-stack><a href="./">About</a>${groups.map(group => `<div class="nav-group ui-stack" data-ui-stack><p>${group}</p>${rules.filter(rule => rule.group === group).map(rule => `<a href="rule/${rule.id}">${escape(rule.title)}</a>`).join('')}</div>`).join('')}</nav>`;
 }
 
 function gallery() {
@@ -71,7 +72,10 @@ function render() {
   const requestedId = location.pathname.slice(base.pathname.length).match(/^rule\/([^/]+)\/?$/)?.[1];
   const id = requestedId === 'content-clipping' ? 'content-overflow' : requestedId;
   const rule = rules.find(entry => entry.id === id);
-  document.querySelector('.sidebar')!.innerHTML = navigation(id);
+  for (const link of sidebar.querySelectorAll('a')) {
+    if (link.getAttribute('href') === (id ? `rule/${id}` : './')) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
   main.innerHTML = id ? rule ? detail(rule) : '<div class="empty ui-stack" data-ui-stack><h1>Rule not found</h1><a href="./">Return to About</a></div>' : gallery();
   const tooltipExample = main.querySelector<HTMLElement>('[data-rule="viewport-bounds"]');
   if (tooltipExample) setPreviewState(tooltipExample, states.get('viewport-bounds')!);
@@ -118,6 +122,7 @@ themeButton.addEventListener('click', () => {
   render();
 });
 migrateHash();
+sidebar.innerHTML = navigation();
 render();
 function migrateHash() {
   if (!location.hash.startsWith('#/')) return;
@@ -128,8 +133,14 @@ function migrateHash() {
 }
 function navigate() {
   migrateHash();
+  const linkRemoved = main.contains(document.activeElement);
   render();
-  requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  if (linkRemoved) {
+    const heading = main.querySelector('h1')!;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+  window.scrollTo({ top: 0, behavior: 'instant' });
 }
 document.addEventListener('click', event => {
   const link = (event.target as Element).closest<HTMLAnchorElement>('a[href]');
@@ -140,5 +151,9 @@ document.addEventListener('click', event => {
   if (target.href !== location.href) history.pushState(null, '', target);
   navigate();
 });
-window.addEventListener('popstate', navigate);
+// On Back and Forward, the browser returns to the earlier scroll position.
+window.addEventListener('popstate', () => {
+  migrateHash();
+  render();
+});
 window.addEventListener('hashchange', navigate);

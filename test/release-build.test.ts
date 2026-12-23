@@ -31,6 +31,7 @@ test('a checkout with spaces builds a complete release with verified package and
       assert.equal(createHash('sha256').update(await readFile(join(stage, path))).digest('hex'), expected, path);
     const routes: { rewrites: { source: string; destination: string }[]; redirects: { source: string; destination: string }[] } = JSON.parse(await readFile(join(stage, 'vercel.json'), 'utf8'));
     assert.ok(routes.rewrites.some(route => route.source === '/rule/:id' && route.destination === '/demo/index.html'));
+    assert.ok(routes.redirects.some(route => route.source === '/rule/:id/' && route.destination === '/rule/:id'));
     assert.ok(routes.redirects.some(route => route.source === '/demo/:path*' && route.destination === '/:path*'));
     assert.match(await readFile(join(stage, 'demo/index.html'), 'utf8'), /<base href="\/">/);
     assert.match(await readFile(join(checkout, 'demo/index.html'), 'utf8'), /<base href="\/demo\/">/);
