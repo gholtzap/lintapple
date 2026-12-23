@@ -82,6 +82,17 @@ test('trigger-only plans check the link on each opening and the tooltip on Escap
   } finally { await browser.close(); }
 });
 
+test('a trigger that settles slowly does not use up the time its tooltip has to open', async () => {
+  const browser = await chromium.launch({ channel: process.env.LINTAPPLE_BROWSER_CHANNEL || undefined });
+  try {
+    const page = await browser.newPage({ viewport: screen });
+    await page.setContent(fixture('good').replace('</style>', '@keyframes enter { from { translate: 120px 0; } } #trigger { animation: enter 1500ms linear; }</style>'));
+    const report = await checkInteractions(page, { ...plan, timeout: 200 }, policy);
+    assert.deepEqual(report.findings.filter(finding => finding.phase === 'hover'), []);
+    assert.ok(report.checks.some(check => check.phase === 'hover' && check.status === 'passed'));
+  } finally { await browser.close(); }
+});
+
 test('URL checks defer only the declared trigger to the interaction plan', async () => {
   const server = createServer((_request, response) => {
     response.setHeader('content-type', 'text/html');
