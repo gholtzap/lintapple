@@ -129,7 +129,7 @@ function migrateHash() {
 function navigate() {
   migrateHash();
   render();
-  requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  window.scrollTo({ top: 0, behavior: 'instant' });
 }
 document.addEventListener('click', event => {
   const link = (event.target as Element).closest<HTMLAnchorElement>('a[href]');
@@ -140,5 +140,9 @@ document.addEventListener('click', event => {
   if (target.href !== location.href) history.pushState(null, '', target);
   navigate();
 });
-window.addEventListener('popstate', navigate);
+// On Back and Forward, the browser returns to the earlier scroll position.
+window.addEventListener('popstate', () => {
+  migrateHash();
+  render();
+});
 window.addEventListener('hashchange', navigate);
