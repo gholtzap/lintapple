@@ -63,7 +63,11 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
-      - run: npx playwright install --with-deps chromium
+      - name: Install Chromium and any missing system packages
+        run: |
+          npx playwright install chromium
+          # The dry run fails if a package is missing. Without it, each run downloads the package lists.
+          npx playwright install-deps --dry-run chromium || npx playwright install-deps chromium
       - name: Check types and build once
         run: bun run --parallel --no-exit-on-error typecheck build
       - name: Run every test, and on main the Node.js tests on the other versions
