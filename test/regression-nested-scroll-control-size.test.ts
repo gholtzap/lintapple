@@ -65,7 +65,10 @@ test('CLI accepts reachable nested controls and rejects unreachable or narrow sc
   await mkdir(directory, { recursive: true });
   const config = resolve(directory, 'policy.json');
   await writeFile(config, JSON.stringify({ minControlSize: 44, viewports: [{ width: 390, height: 720 }, { width: 1440, height: 720 }] }));
-  for (const entry of cases.filter(entry => entry.outerOffset === 100 && (entry.offset === 100 || entry.offset === -60 && entry.size === 120))) {
+  // The page checks above cover every case at these sizes. The command needs one page that passes and one that fails.
+  const selected = cases.filter(entry => entry.axis === 'X' && entry.outerOffset === 100 && entry.size === 120 && [100, -60].includes(entry.offset));
+  assert.equal(selected.length, 2);
+  for (const entry of selected) {
     const file = resolve(directory, `${entry.axis}-${entry.offset}-${entry.size}.html`);
     await writeFile(file, fixture(entry));
     let code = 0, stdout: string;

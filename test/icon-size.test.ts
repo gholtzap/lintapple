@@ -146,6 +146,8 @@ html{background:white;color:#111;font:16px system-ui}body{margin:24px}
           }
         } finally { await page.close(); }
       }
+      // The page checks above cover every case at these sizes. The command needs one page that passes and one that fails.
+      if (axis !== 'X' || !['nested', 'permanent'].includes(mode)) continue;
       let code = 0, stdout: string;
       try { ({ stdout } = await execute(process.execPath, ['dist/bin/lintapple.js', pathToFileURL(file).href, '--config', config, '--json'])); }
       catch (error) { assertProcessError(error); assert.equal(typeof error.code, 'number'); code = Number(error.code); stdout = error.stdout; }

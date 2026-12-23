@@ -53,7 +53,8 @@ test('CLI checks control and icon sizes through rotated scrollports', async () =
   await mkdir(directory, { recursive: true });
   const config = resolve(directory, 'policy.json');
   await writeFile(config, JSON.stringify({ ...policy, viewports: [{ width: 390, height: 720 }, { width: 1440, height: 720 }] }));
-  for (const individual of [false, true]) for (const mode of ['scroll', 'clip', 'unreachable']) {
+  // The page checks above cover every case at these sizes. The command needs one page that passes and one that fails.
+  for (const [individual, mode] of [[true, 'scroll'], [false, 'clip']] as const) {
     const file = resolve(directory, `${individual}-${mode}.html`);
     await writeFile(file, fixture('X', 90, individual, mode));
     let code = 0, stdout: string;
