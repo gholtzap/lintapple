@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-// Failure cases: a slow file that starts last, lost or duplicate files, a file with no test, invalid arguments, and a hidden child failure.
+// Failure cases: a slow file that starts last, a small file that stops the others in its process, lost or duplicate files, a file with no test, invalid arguments, and a hidden child failure.
 test('CI tests start the slowest files first, run every file once, and retain failures', async () => {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
@@ -18,9 +18,9 @@ test('CI tests start the slowest files first, run every file once, and retain fa
     await writeFile(join(root, 'package.json'), '{"type":"module"}');
     const runner = join(root, 'dist/scripts/ci-tests.js');
     await cp(new URL('../scripts/ci-tests.js', import.meta.url), runner);
-    await writeFile(join(root, 'scripts/test-timings.json'), JSON.stringify({ durationsMs: { 'a.test.js': 20, 'b.test.js': 100, 'c.test.js': 40 } }));
-    const write = (name: string, body: string) => writeFile(join(root, `dist/test/${name}.test.js`), `import {appendFileSync} from 'node:fs'; import {test} from 'node:test'; appendFileSync('visited', '${name} '); ${body}`);
-    for (const name of ['a', 'b', 'c', 'new']) {
+    await writeFile(join(root, 'scripts/test-timings.json'), JSON.stringify({ durationsMs: { 'a.test.js': 20, 'b.test.js': 9000, 'c.test.js': 40, 'd.test.js': 10 } }));
+    const write = (name: string, body: string) => writeFile(join(root, `dist/test/${name}.test.js`), `import {appendFileSync} from 'node:fs'; import {test} from 'node:test'; appendFileSync('visited', '${name} '); appendFileSync('processes', '${name}' + process.pid + ' '); ${body}`);
+    for (const name of ['a', 'b', 'c', 'd', 'new']) {
       await writeFile(join(root, `test/${name}.test.ts`), 'export {};');
       await write(name, `test('${name}', () => {});`);
     }
@@ -29,9 +29,13 @@ test('CI tests start the slowest files first, run every file once, and retain fa
     const passed = start('--concurrency=1');
     assert.equal(passed.status, 0, passed.stdout + passed.stderr);
     // A file without a recorded time can be slow, so it starts with the slowest file.
-    assert.equal(await readFile(join(root, 'visited'), 'utf8'), 'b new c a ');
+    assert.equal(await readFile(join(root, 'visited'), 'utf8'), 'b new c a d ');
+    // The small files share one process. Each slow file has its own.
+    const processes = Object.fromEntries((await readFile(join(root, 'processes'), 'utf8')).trim().split(' ').map(entry => [entry.replace(/\d+$/, ''), entry.match(/\d+$/)![0]]));
+    assert.equal(new Set([processes.a, processes.c, processes.d]).size, 1);
+    assert.equal(new Set(Object.values(processes)).size, 3);
     for (const argument of ['--concurrency=0', '--concurrency=wat', '--shard=1/3', '--node-version']) assert.notEqual(start(argument).status, 0, argument);
-    for (const body of [`test('a', () => { throw new Error('Test failed'); });`, `process.exit(7);`, `throw new Error('File failed');`]) {
+    for (const body of [`test('a', () => { throw new Error('Test failed'); });`, `process.exit(7);`, `throw new Error('File failed');`, `const lost = test;`]) {
       await write('a', body);
       assert.notEqual(start('--concurrency=2').status, 0, body);
     }

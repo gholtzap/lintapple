@@ -30,12 +30,28 @@ const duration = (file: string): number => {
 };
 // A slow file that starts last delays the result. The node --test command sorts its files by name, so use the API.
 files.sort((a, b) => duration(b) - duration(a) || a.localeCompare(b));
+
+// Each test process loads Playwright and the checker again, so small files share processes. Tests that start Node.js keep their own.
+const small = files.filter(file => duration(file) < 2500 && !nodeTests.includes(file));
+const groups = Array.from({ length: Math.ceil(small.reduce((total, file) => total + duration(file), 0) / 10_000) }, () => ({ files: [] as string[], duration: 0 }));
+for (const file of small) {
+  const group = groups.reduce((shortest, candidate) => candidate.duration < shortest.duration ? candidate : shortest);
+  group.files.push(file);
+  group.duration += duration(file);
+}
+const entries = files.filter(file => !small.includes(file)).map(file => ({ path: `dist/test/${file}`, duration: duration(file) }));
+for (const [index, group] of groups.entries()) {
+  const path = `dist/test/ci-group-${index + 1}.js`;
+  writeFileSync(path, group.files.map(file => `await import('./${file}');\n`).join(''));
+  entries.push({ path, duration: group.duration });
+}
+entries.sort((a, b) => b.duration - a.duration);
 mkdirSync('test-results', { recursive: true });
 writeFileSync('test-results/ci-tests.json', JSON.stringify({ node: process.version, concurrency, files }, null, 2) + '\n');
 
 const finished = new Map<string, number>();
 const started = performance.now();
-const results = run({ files: files.map(file => `dist/test/${file}`), concurrency });
+const results = run({ files: entries.map(entry => entry.path), concurrency });
 const record = (data: { file?: string }): void => { if (data.file) finished.set(basename(data.file), Math.round(performance.now() - started)); };
 results.on('test:pass', record);
 results.on('test:fail', data => { record(data); process.exitCode = 1; });
