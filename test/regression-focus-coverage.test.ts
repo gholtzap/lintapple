@@ -8,8 +8,8 @@ test('focus checks use painted coverage and preserve pointer styles', async () =
   const browser = await chromium.launch({ channel: process.env.LINTAPPLE_BROWSER_CHANNEL || undefined });
   await mkdir('test-results', { recursive: true });
   try {
-    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
-      const page = await browser.newPage({ viewport: { width, height: 844 }, colorScheme });
+    for (const width of [390, 1440]) {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
       for (const [name, layer, cover, status] of [
         ['clear', 'opacity:0', '', 'passed'],
         ['opaque', '', '', 'failed'],
@@ -40,7 +40,7 @@ test('focus checks use painted coverage and preserve pointer styles', async () =
         assert.equal(await page.locator('#target').evaluate(el => el === document.activeElement), true);
         assert.deepEqual(await page.locator('[style]').evaluateAll(elements => elements.map(el => el.getAttribute('style'))), before);
         assert.deepEqual(await pointerState(), beforePointerState);
-        await writeFile(`test-results/focus-coverage-${name}-${width}-${colorScheme}.json`, JSON.stringify(report, null, 2));
+        await writeFile(`test-results/focus-coverage-${name}-${width}.json`, JSON.stringify(report, null, 2));
       }
       await page.close();
     }

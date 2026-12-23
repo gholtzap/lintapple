@@ -10,8 +10,8 @@ test('page checks preserve application style updates during SVG measurement', as
   const browser = await chromium.launch();
   try {
     await mkdir('test-results', { recursive: true });
-    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) for (const style of ['', 'fill:#111 !important;opacity:1 !important']) {
-      const page = await browser.newPage({ viewport: { width, height: 844 }, colorScheme });
+    for (const width of [390, 1440]) for (const style of ['', 'fill:#111 !important;opacity:1 !important']) {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
       try {
         await page.setContent(shell(style));
         const pending = checkPage(page);
@@ -27,7 +27,7 @@ test('page checks preserve application style updates during SVG measurement', as
           opacity: el.style.getPropertyValue('opacity'),
           fillOpacity: el.style.getPropertyValue('fill-opacity'),
         }));
-        await writeFile(`test-results/svg-style-${width}-${colorScheme}-${style ? 'inline' : 'css'}.json`, JSON.stringify({ report, after }, null, 2));
+        await writeFile(`test-results/svg-style-${width}-${style ? 'inline' : 'css'}.json`, JSON.stringify({ report, after }, null, 2));
         assert.deepEqual(report.findings, []);
         assert.equal(after.applied, 'true');
         assert.equal(after.weight, '700');

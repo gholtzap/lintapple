@@ -46,6 +46,7 @@ await writeFile(join(stage, 'vercel.json'), JSON.stringify({
     { source: '/demo', destination: '/', permanent: true },
     { source: '/demo/', destination: '/', permanent: true },
     { source: '/demo/:path*', destination: '/:path*', permanent: true },
+    { source: '/rule/:id/', destination: '/rule/:id', permanent: true },
     { source: '/:path*', has: [{ type: 'host', value: 'lintapple-demo.vercel.app' }], destination: 'https://lintapple.vercel.app/:path*', permanent: true },
   ],
   rewrites: [

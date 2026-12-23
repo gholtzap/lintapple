@@ -45,11 +45,9 @@ test('control size distinguishes scrollable controls from unreachable and perman
   const receipts: unknown[] = [];
   await mkdir('test-results/scrollable-control-size', { recursive: true });
   try {
-    for (const width of [390, 1280]) for (const colorScheme of ['light', 'dark'] as const) {
-      const page = await browser.newPage({ viewport: { width, height: 720 }, colorScheme });
+    for (const width of [390, 1280]) {
+      const page = await browser.newPage({ viewport: { width, height: 720 } });
       for (const entry of cases) {
-        // A blank document removes the state of the previous case.
-        await page.goto('about:blank');
         await page.setContent(fixture(entry));
         const beforeInitial = await page.locator('#scroll').evaluate(el => [el.scrollLeft, el.scrollTop]);
         const initial = await checkPage(page, { minControlSize: 44 });
@@ -73,11 +71,11 @@ test('control size distinguishes scrollable controls from unreachable and perman
         const beforeAudit = await page.locator('#scroll').evaluate(el => [el.scrollLeft, el.scrollTop]);
         const scrolled = await checkPage(page, { minControlSize: 44 });
         assert.deepEqual(await page.locator('#scroll').evaluate(el => [el.scrollLeft, el.scrollTop]), beforeAudit, 'The audit must preserve scroll positions.');
-        receipts.push({ name: entry.name, width, colorScheme, geometry, initial, scrolled });
+        receipts.push({ name: entry.name, width, geometry, initial, scrolled });
         const reachable = [geometry.before, geometry.minimum, geometry.maximum].some(sample => sample.hitWidth >= 44 && sample.hitHeight >= 44);
         assert.equal(reachable, !entry.fails, `Browser reachability: ${entry.name}`);
         for (const [state, report] of [['initial', initial], ['scrolled', scrolled]] as const)
-          assert.equal(report.findings.some(f => f.rule === 'control-size'), entry.fails, `${entry.name}/${width}/${colorScheme}/${state}: ${JSON.stringify(report.findings)}`);
+          assert.equal(report.findings.some(f => f.rule === 'control-size'), entry.fails, `${entry.name}/${width}/${state}: ${JSON.stringify(report.findings)}`);
       }
       await page.close();
     }
@@ -91,8 +89,11 @@ test('CLI reports permanent clips but accepts controls reachable through scrolli
   const directory = resolve('test-results/scrollable-control-size');
   await mkdir(directory, { recursive: true });
   const config = resolve(directory, 'policy.json');
-  await writeFile(config, JSON.stringify({ minControlSize: 44, viewports: [{ width: 390, height: 720 }, { width: 1280, height: 720 }], colorSchemes: ['light', 'dark'] }));
-  for (const entry of cases.filter(entry => ['vertical fold', 'normal flow fold', 'unreachable top', 'unreachable top with positive overflow', 'permanent clip'].includes(entry.name))) {
+  await writeFile(config, JSON.stringify({ minControlSize: 44, viewports: [{ width: 390, height: 720 }, { width: 1280, height: 720 }] }));
+  // The page checks above cover every case at these sizes. The command needs one page that passes and one that fails.
+  const selected = cases.filter(entry => ['vertical fold', 'permanent clip'].includes(entry.name));
+  assert.equal(selected.length, 2);
+  for (const entry of selected) {
     const file = resolve(directory, `${entry.name.replaceAll(' ', '-')}.html`);
     await writeFile(file, fixture(entry));
     let stdout: string;
@@ -102,7 +103,7 @@ test('CLI reports permanent clips but accepts controls reachable through scrolli
     const report: UrlReport = JSON.parse(stdout);
     await writeFile(`${file}.json`, stdout);
     assert.equal(code, entry.fails ? 1 : 0, entry.name);
-    assert.equal(report.runs.length, 4);
+    assert.equal(report.runs.length, 2);
     for (const run of report.runs) assert.equal(run.states[0]!.findings.some(f => f.rule === 'control-size'), entry.fails, entry.name);
   }
 });

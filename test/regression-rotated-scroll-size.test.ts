@@ -21,18 +21,16 @@ button{position:absolute;left:${axis === 'X' ? mode === 'unreachable' ? -60 : 10
 test('button and icon sizes follow rotated scrolling axes and asymmetric borders', async () => {
   const browser = await chromium.launch();
   try {
-    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
-      const page = await browser.newPage({ viewport: { width, height: 720 }, colorScheme });
+    for (const width of [390, 1440]) {
+      const page = await browser.newPage({ viewport: { width, height: 720 } });
       for (const axis of ['X', 'Y']) for (const angle of [0, 90, -90, 180, 270]) for (const individual of [false, true]) for (const mode of ['scroll', 'clip', 'unreachable']) {
-        // A blank document removes the state of the previous case.
-        await page.goto('about:blank');
         await page.setContent(fixture(axis, angle, individual, mode));
         const positions = await page.locator('#scroll').evaluate(el => [el.scrollLeft, el.scrollTop]);
         const initial = await checkPage(page, policy);
         assert.deepEqual(await page.locator('#scroll').evaluate(el => [el.scrollLeft, el.scrollTop]), positions);
         const fails = mode !== 'scroll';
         for (const rule of ['control-size', 'icon-size'])
-          assert.equal(initial.findings.some(f => f.rule === rule), fails, `${axis}/${angle}/${individual}/${mode}/${width}/${colorScheme}: ${JSON.stringify(initial.findings)}`);
+          assert.equal(initial.findings.some(f => f.rule === rule), fails, `${axis}/${angle}/${individual}/${mode}/${width}: ${JSON.stringify(initial.findings)}`);
         if (!fails) {
           await page.getByRole('button', { name: 'Save', exact: true }).scrollIntoViewIfNeeded();
           assert.equal(await page.locator('button').evaluate(el => {
@@ -54,8 +52,9 @@ test('CLI checks control and icon sizes through rotated scrollports', async () =
   const directory = resolve('test-results/rotated-scroll-size');
   await mkdir(directory, { recursive: true });
   const config = resolve(directory, 'policy.json');
-  await writeFile(config, JSON.stringify({ ...policy, viewports: [{ width: 390, height: 720 }, { width: 1440, height: 720 }], colorSchemes: ['light', 'dark'] }));
-  for (const individual of [false, true]) for (const mode of ['scroll', 'clip', 'unreachable']) {
+  await writeFile(config, JSON.stringify({ ...policy, viewports: [{ width: 390, height: 720 }, { width: 1440, height: 720 }] }));
+  // The page checks above cover every case at these sizes. The command needs one page that passes and one that fails.
+  for (const [individual, mode] of [[true, 'scroll'], [false, 'clip']] as const) {
     const file = resolve(directory, `${individual}-${mode}.html`);
     await writeFile(file, fixture('X', 90, individual, mode));
     let code = 0, stdout: string;

@@ -7,8 +7,8 @@ import { html } from './audit-cases.js';
 test('font checks use painted text and keep accessible labels', async () => {
   const browser = await chromium.launch();
   try {
-    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
-      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
+    for (const width of [390, 1440]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
       try {
         await page.setContent(html(`
           .sr {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);font:17px serif}

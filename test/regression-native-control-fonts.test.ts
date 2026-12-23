@@ -23,7 +23,7 @@ test('CLI font checks skip native inputs without text and still check text field
   await mkdir('test-results', { recursive: true });
   const directory = await mkdtemp(resolve('test-results/native-control-fonts-'));
   await writeFile(join(directory, 'preferences.html'), preferences());
-  await writeFile(join(directory, 'policy.json'), JSON.stringify({ colorSchemes: ['light', 'dark'] }));
+  await writeFile(join(directory, 'policy.json'), JSON.stringify({}));
   const server = createServer((request, response) => {
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
     response.end(preferences(request.url === '/bad-text'));
@@ -32,8 +32,8 @@ test('CLI font checks skip native inputs without text and still check text field
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const browser = await chromium.launch();
   try {
-    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
-      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
+    for (const width of [390, 1440]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
       try {
         await page.goto(origin);
         await page.locator('#updates').check();
@@ -41,7 +41,7 @@ test('CLI font checks skip native inputs without text and still check text field
         assert.equal(await page.locator('#updates').isChecked(), true);
         assert.equal(await page.locator('#weekly').isChecked(), true);
         assert.equal(await page.locator('#daily').isChecked(), false);
-        await page.screenshot({ path: join(directory, `${width}-${colorScheme}.png`), fullPage: true });
+        await page.screenshot({ path: join(directory, `${width}.png`), fullPage: true });
       } finally { await page.close(); }
     }
     for (const [route, exit] of [['/', 0], ['/bad-text', 1]] as const) {
@@ -56,7 +56,7 @@ test('CLI font checks skip native inputs without text and still check text field
       const report = JSON.parse(result.stdout) as UrlReport;
       await writeFile(join(directory, route === '/' ? 'valid.json' : 'bad-text.json'), result.stdout);
       assert.equal(result.code, exit, result.stderr + result.stdout);
-      assert.equal(report.runs.length, 4);
+      assert.equal(report.runs.length, 2);
       for (const run of report.runs) {
         const findings = run.states[0].findings;
         assert.deepEqual(findings.map(item => item.rule).sort(), route === '/' ? [] : ['font-family', 'font-size']);

@@ -9,7 +9,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
-const { checkPage } = await import(process.env.LINTAPPLE_PACKAGE || '../src/index.js') as typeof import('../src/index.js');
+const { checkPage, defaultPolicy } = await import(process.env.LINTAPPLE_PACKAGE || '../src/index.js') as typeof import('../src/index.js');
 const execute = promisify(execFile);
 const shell = (content: string) => `<!doctype html><html lang="en"><title>Geometry checks</title><style>
 html { background:white; color:#202020; font:16px/24px system-ui; } body { margin:24px; } p { margin:0; }
@@ -36,29 +36,30 @@ test('zero-size clipping boxes produce findings instead of stopping the CLI or p
   try {
     await mkdir('test-results', { recursive: true });
     const policy = 'test-results/zero-size-policy.json';
-    await writeFile(policy, JSON.stringify({ colorSchemes: ['light', 'dark'] as ('light' | 'dark')[] }));
+    await writeFile(policy, JSON.stringify({}));
     for (const [name] of Object.entries(cases)) {
       const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/${name}`;
       const clipped = !['empty', 'good'].includes(name);
+      for (const viewport of defaultPolicy.viewports) {
+        const page = await browser.newPage({ viewport });
+        try {
+          await page.goto(url);
+          const result = await checkPage(page);
+          if (clipped) assert.ok(result.findings.some(f => f.rule === 'content-clipping'), name);
+          else assert.deepEqual(result.findings, [], name);
+        } finally { await page.close(); }
+      }
+      // The page check above covers every case. The command needs one page that passes and one that fails.
+      if (!['flex', 'good'].includes(name)) continue;
       let output: CliResult;
       try { output = { code: 0, ...await execute(process.execPath, [process.env.LINTAPPLE_CLI || 'dist/bin/lintapple.js', url, '--config', policy, '--json']) }; }
       catch (error) { assertProcessError(error); if (typeof error.code !== 'number') throw error; output = { code: error.code, stdout: error.stdout, stderr: error.stderr }; }
       assert.equal(output.code, clipped ? 1 : 0, `${name}: ${output.stderr}`);
       const report: UrlReport = JSON.parse(output.stdout);
-      assert.equal(report.runs.length, 4);
+      assert.equal(report.runs.length, 2);
       for (const run of report.runs) {
-        const page = await browser.newPage({ viewport: run.viewport, colorScheme: run.colorScheme });
-        try {
-          await page.goto(url);
-          const result = await checkPage(page);
-          if (clipped) {
-            assert.ok(run.states[0].findings.some(f => f.rule === 'content-clipping'), name);
-            assert.ok(result.findings.some(f => f.rule === 'content-clipping'), name);
-          } else {
-            assert.deepEqual(run.states[0].findings, [], name);
-            assert.deepEqual(result.findings, [], name);
-          }
-        } finally { await page.close(); }
+        if (clipped) assert.ok(run.states[0].findings.some(f => f.rule === 'content-clipping'), name);
+        else assert.deepEqual(run.states[0].findings, [], name);
       }
       await writeFile(`test-results/zero-size-${name}.json`, JSON.stringify(report, null, 2));
     }

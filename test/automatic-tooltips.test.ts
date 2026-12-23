@@ -12,6 +12,7 @@ import { expectUI } from '../src/playwright.js';
 import { checkPage, checkUrl } from '../src/index.js';
 import type { Policy, UrlReport } from '../src/types.js';
 import { assertProcessError } from './assert-process-error.js';
+import { eachParallel } from './each-parallel.js';
 const execute = promisify(execFile);
 const directory = resolve('test-results/automatic-tooltips');
 const policy: Partial<Policy> = { viewports: [{ width: 390, height: 844 }, { width: 1440, height: 900 }], colorSchemes: ['light', 'dark'] };
@@ -37,8 +38,8 @@ test('URL scans open declared tooltips and find defects that passive checks cann
   await mkdir(directory, { recursive: true });
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage();
-    for (const mode of ['lazy-icon', 'good', 'overflow', 'vertical', 'resize', 'close-on-resize', 'hover-only', 'escape', 'lazy']) {
+    await eachParallel(['lazy-icon', 'good', 'overflow', 'vertical', 'resize', 'close-on-resize', 'hover-only', 'escape', 'lazy'], 3, async mode => {
+      const page = await browser.newPage();
       const file = resolve(directory, `${mode}.html`);
       await writeFile(file, fixture(mode));
       await page.goto(pathToFileURL(file).href);
@@ -66,7 +67,8 @@ test('URL scans open declared tooltips and find defects that passive checks cann
         await page.screenshot({ path: resolve(directory, `${mode}.png`) });
         await page.mouse.move(-1, -1);
       }
-    }
+      await page.close();
+    });
   } finally { await browser.close(); }
 });
 

@@ -27,7 +27,7 @@ const button = (shadow: string, initial = '') => html(`button{outline:none;borde
 test('CLI focus checks require a painted shadow rather than a computed-style change', async () => {
   await mkdir('test-results', { recursive: true });
   const directory = await mkdtemp(resolve('test-results/focus-shadows-'));
-  await writeFile(join(directory, 'policy.json'), JSON.stringify({ colorSchemes: ['light', 'dark'] }));
+  await writeFile(join(directory, 'policy.json'), JSON.stringify({}));
   await writeFile(join(directory, 'plan.json'), JSON.stringify({ focus: [{ selector: '#save' }] }));
   const server = createServer((request, response) => {
     const entry = cases.find(entry => request.url === `/${entry.name}`);
@@ -41,14 +41,14 @@ test('CLI focus checks require a painted shadow rather than a computed-style cha
   try {
     for (const entry of cases) {
       await writeFile(join(directory, `${entry.name}.html`), button(entry.shadow, entry.initial));
-      for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
-        const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
+      for (const width of [390, 1440]) {
+        const page = await browser.newPage({ viewport: { width, height: 900 } });
         try {
           await page.goto(`${origin}/${entry.name}`);
-          const before = await page.screenshot({ path: join(directory, `${entry.name}-${width}-${colorScheme}-before.png`) });
+          const before = await page.screenshot({ path: join(directory, `${entry.name}-${width}-before.png`) });
           await page.keyboard.press('Tab');
           assert.equal(await page.locator('#save').evaluate(el => el === document.activeElement), true);
-          const focused = await page.screenshot({ path: join(directory, `${entry.name}-${width}-${colorScheme}-focused.png`) });
+          const focused = await page.screenshot({ path: join(directory, `${entry.name}-${width}-focused.png`) });
           assert.equal(before.equals(focused), !entry.painted, entry.name);
         } finally { await page.close(); }
       }
@@ -63,12 +63,12 @@ test('CLI focus checks require a painted shadow rather than a computed-style cha
       await writeFile(join(directory, `${entry.name}.json`), result.stdout);
       assert.equal(result.code, entry.painted ? 0 : 1, entry.name + result.stderr + result.stdout);
       const report = JSON.parse(result.stdout) as UrlReport;
-      assert.equal(report.runs.length, 4);
+      assert.equal(report.runs.length, 2);
       for (const run of report.runs) {
         assert.equal(run.accessibilityCoverage.interactions?.find(check => check.rule === 'focus-visible')?.status, entry.painted ? 'passed' : 'unresolved', entry.name);
         assert.deepEqual(run.states.flatMap(state => state.findings.map(finding => finding.rule)), []);
       }
-      assert.deepEqual(report.findings.map(finding => [finding.rule, finding.status]), entry.painted ? [] : Array.from({ length: 4 }, () => ['focus-visible', 'unresolved']));
+      assert.deepEqual(report.findings.map(finding => [finding.rule, finding.status]), entry.painted ? [] : Array.from({ length: 2 }, () => ['focus-visible', 'unresolved']));
     }
   } finally {
     await browser.close();

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-// Failure cases: lost or duplicate files, uneven measured work, invalid shards, and a hidden child failure.
-test('CI shards balance recorded durations, cover every file once, and retain failures', async () => {
+// Failure cases: a slow file that starts last, lost or duplicate files, a file with no test, invalid arguments, and a hidden child failure.
+test('CI tests start the slowest files first, run every file once, and retain failures', async () => {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
   const root = await mkdtemp(join(tmpdir(), 'lintapple-ci-'));
@@ -18,25 +18,25 @@ test('CI shards balance recorded durations, cover every file once, and retain fa
     await writeFile(join(root, 'package.json'), '{"type":"module"}');
     const runner = join(root, 'dist/scripts/ci-tests.js');
     await cp(new URL('../scripts/ci-tests.js', import.meta.url), runner);
-    await writeFile(join(root, 'scripts/test-timings.json'), JSON.stringify({ durationsMs: { 'a.test.js': 100, 'b.test.js': 60, 'c.test.js': 40, 'd.test.js': 20 } }));
-    for (const name of ['a', 'b', 'c', 'd']) {
+    await writeFile(join(root, 'scripts/test-timings.json'), JSON.stringify({ durationsMs: { 'a.test.js': 20, 'b.test.js': 100, 'c.test.js': 40 } }));
+    const write = (name: string, body: string) => writeFile(join(root, `dist/test/${name}.test.js`), `import {appendFileSync} from 'node:fs'; import {test} from 'node:test'; appendFileSync('visited', '${name} '); ${body}`);
+    for (const name of ['a', 'b', 'c', 'new']) {
       await writeFile(join(root, `test/${name}.test.ts`), 'export {};');
-      await writeFile(join(root, `dist/test/${name}.test.js`), `import {appendFileSync} from 'node:fs'; appendFileSync('visited', '${name}\\n');`);
+      await write(name, `test('${name}', () => {});`);
     }
-    await writeFile(join(root, 'dist/test/removed.test.js'), `throw new Error('Stale output ran');`);
-    const selected: string[][] = [];
-    for (let shard = 1; shard <= 3; shard++) {
-      execFileSync(process.execPath, [runner, `--shard=${shard}/3`], { cwd: root, env });
-      const receipt: { files: string[] } = JSON.parse(await readFile(join(root, `test-results/ci-tests-${shard}.json`), 'utf8'));
-      selected.push(receipt.files);
+    await write('removed', `throw new Error('Stale output ran');`);
+    const start = (...args: string[]) => spawnSync(process.execPath, [runner, ...args], { cwd: root, env, encoding: 'utf8' });
+    const passed = start('--concurrency=1');
+    assert.equal(passed.status, 0, passed.stdout + passed.stderr);
+    // A file without a recorded time can be slow, so it starts with the slowest file.
+    assert.equal(await readFile(join(root, 'visited'), 'utf8'), 'b new c a ');
+    for (const argument of ['--concurrency=0', '--concurrency=wat', '--shard=1/3', '--node-version']) assert.notEqual(start(argument).status, 0, argument);
+    for (const body of [`test('a', () => { throw new Error('Test failed'); });`, `process.exit(7);`, `throw new Error('File failed');`]) {
+      await write('a', body);
+      assert.notEqual(start('--concurrency=2').status, 0, body);
     }
-    assert.deepEqual(selected, [['a.test.js'], ['b.test.js'], ['c.test.js', 'd.test.js']]);
-    assert.deepEqual((await readFile(join(root, 'visited'), 'utf8')).trim().split('\n').sort(), ['a', 'b', 'c', 'd']);
-    for (const argument of ['--shard=0/3', '--shard=4/3', '--shard=1/0', '--shard=wat']) assert.notEqual(spawnSync(process.execPath, [runner, argument], { cwd: root, env }).status, 0);
-    await writeFile(join(root, 'dist/test/a.test.js'), 'process.exitCode = 7;');
-    assert.notEqual(spawnSync(process.execPath, [runner, '--shard=1/3'], { cwd: root, env }).status, 0);
     await rm(join(root, 'dist/test/a.test.js'));
-    const missing = spawnSync(process.execPath, [runner, '--shard=1/3'], { cwd: root, env, encoding: 'utf8' });
+    const missing = start();
     assert.notEqual(missing.status, 0);
     assert.match(missing.stderr, /Missing compiled tests.*a\.test\.js/);
   } finally { await rm(root, { recursive: true, force: true }); }

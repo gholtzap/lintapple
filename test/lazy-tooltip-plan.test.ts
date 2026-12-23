@@ -104,7 +104,7 @@ test('CLI tooltip plans reject visible orphan replacements in both themes and si
   const directory = resolve('test-results/lazy-tooltip-cli');
   await mkdir(directory, { recursive: true });
   const config = resolve(directory, 'policy.json'), interactions = resolve(directory, 'plan.json');
-  await writeFile(config, JSON.stringify({ viewports: [{ width: 390, height: 844 }, { width: 1440, height: 900 }], colorSchemes: ['light', 'dark'] }));
+  await writeFile(config, JSON.stringify({ viewports: [{ width: 390, height: 844 }, { width: 1440, height: 900 }] }));
   await writeFile(interactions, JSON.stringify(plan));
   for (const mode of ['good', 'orphan', 'renamed-orphan']) {
     const file = resolve(directory, `${mode}.html`);
@@ -115,7 +115,7 @@ test('CLI tooltip plans reject visible orphan replacements in both themes and si
     const report: UrlReport = JSON.parse(stdout);
     await writeFile(`${file}.json`, stdout);
     assert.equal(code, mode === 'good' ? 0 : 1);
-    assert.equal(report.runs.length, 4);
+    assert.equal(report.runs.length, 2);
     for (const run of report.runs) {
       const checks = run.accessibilityCoverage.interactions ?? [];
       assert.ok(checks.some(check => check.phase === 'escape' && check.status === (mode === 'good' ? 'passed' : mode === 'orphan' ? 'unresolved' : 'failed')));

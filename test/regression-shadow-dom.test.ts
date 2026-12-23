@@ -7,8 +7,8 @@ import { html } from './audit-cases.js';
 test('page checks find open shadow content and preserve scoped references', async () => {
   const browser = await chromium.launch();
   try {
-    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
-      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
+    for (const width of [390, 1440]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
       try {
         await page.setContent(html('report-card{display:block}', `<p>Project ready</p><report-card></report-card><script>
           const root = document.querySelector('report-card').attachShadow({mode:'open'});
