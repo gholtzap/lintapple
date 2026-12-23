@@ -395,6 +395,17 @@ test('native wheel and keyboard scrolling work and rule navigation resets the pa
       assert.deepEqual(await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(scrollY))))), 0);
       await page.setViewportSize({ width, height: 844 });
       const home = page.url();
+      const readable = page.getByRole('heading', { name: 'Readable labels', exact: true }).getByRole('link');
+      await readable.scrollIntoViewIfNeeded();
+      const place = await page.evaluate(() => scrollY);
+      assert(place > 0);
+      await readable.click();
+      await page.getByRole('heading', { name: 'Readable labels', level: 1, exact: true }).waitFor();
+      await page.waitForFunction(() => scrollY === 0);
+      await page.goBack();
+      await page.getByRole('heading', { name: 'About', level: 1, exact: true }).waitFor();
+      await page.waitForFunction(place => Math.abs(scrollY - place) <= 1, place);
+      await page.evaluate(() => window.scrollTo(0, 0));
       for (const rule of rules) {
         await page.goto(new URL(`rule/${rule.id}`, home).href);
         await page.getByRole('heading', { name: rule.title, level: 1, exact: true }).waitFor();
