@@ -39,10 +39,12 @@ for (const file of small) {
   group.files.push(file);
   group.duration += duration(file);
 }
-const entries = files.filter(file => !small.includes(file)).map(file => ({ path: `dist/test/${file}`, duration: duration(file) }));
+const entries = files.filter(file => nodeTests.includes(file)).map(file => ({ path: `dist/test/${file}`, duration: duration(file) }));
+for (const file of files) if (!small.includes(file) && !nodeTests.includes(file)) groups.push({ files: [file], duration: duration(file) });
 for (const [index, group] of groups.entries()) {
   const path = `dist/test/ci-group-${index + 1}.js`;
-  writeFileSync(path, group.files.map(file => `await import('./${file}');\n`).join(''));
+  // The page tests in a process share one Chromium. The Node.js tests check how Chromium starts, so they do not.
+  writeFileSync(path, ['shared-browser.js', ...group.files].map(file => `await import('./${file}');\n`).join(''));
   entries.push({ path, duration: group.duration });
 }
 entries.sort((a, b) => b.duration - a.duration);
