@@ -60,13 +60,15 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
+      # The Mac mini keeps installed browsers between jobs.
       - uses: actions/cache@v4
+        if: github.server_url == 'https://github.com'
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
       - name: Install Chromium and any missing system packages
         run: |
-          npx playwright install chromium
+          npx playwright install --only-shell chromium
           # The dry run fails if a package is missing. Without it, each run downloads the package lists.
           npx playwright install-deps --dry-run chromium || npx playwright install-deps chromium
       - name: Check types and build once

@@ -18,6 +18,7 @@ test('CI tests start the slowest files first, run every file once, and retain fa
     await writeFile(join(root, 'package.json'), '{"type":"module"}');
     const runner = join(root, 'dist/scripts/ci-tests.js');
     await cp(new URL('../scripts/ci-tests.js', import.meta.url), runner);
+    await writeFile(join(root, 'dist/test/shared-browser.js'), '');
     await writeFile(join(root, 'scripts/test-timings.json'), JSON.stringify({ durationsMs: { 'a.test.js': 20, 'b.test.js': 9000, 'c.test.js': 40, 'd.test.js': 10 } }));
     const write = (name: string, body: string) => writeFile(join(root, `dist/test/${name}.test.js`), `import {appendFileSync} from 'node:fs'; import {test} from 'node:test'; appendFileSync('visited', '${name} '); appendFileSync('processes', '${name}' + process.pid + ' '); ${body}`);
     for (const name of ['a', 'b', 'c', 'd', 'new']) {
