@@ -36,7 +36,12 @@ chromium.launch = async (options: LaunchOptions = {}): Promise<Browser> => {
     newPage: async contextOptions => {
       const context = await newContext(contextOptions);
       const page = await context.newPage();
-      page.on('close', () => { void context.close(); });
+      // The page owns its context, as in Playwright. The caller waits for both to close, so nothing runs after its test.
+      const closePage = page.close.bind(page);
+      page.close = async closeOptions => {
+        await closePage(closeOptions);
+        await context.close();
+      };
       return page;
     },
     contexts: () => [...own],
