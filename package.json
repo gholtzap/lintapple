@@ -36,6 +36,7 @@
     "test:playwright": "npm run build && npm run test:playwright:built",
     "demo:highlight": "npm run build && node dist/scripts/highlight-demo.js",
     "build": "tsc && node dist/scripts/build-assets.js",
+    "prepare": "git config core.hooksPath .githooks || true",
     "typecheck": "bun check --no-script",
     "prepack": "npm run build",
     "test:built": "node dist/scripts/ci-tests.js",

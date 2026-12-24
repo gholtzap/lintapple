@@ -1,0 +1,13 @@
+#!/bin/sh
+# Check types before a push, so that code that does not compile does not use a CI run.
+# To skip the check once, use git push --no-verify.
+pushed=
+while read -r _ commit _; do
+  case $commit in *[!0]*) pushed=1 ;; esac
+done
+[ -n "$pushed" ] || exit 0 # The push only deletes branches.
+if [ ! -d node_modules ] || ! command -v bun >/dev/null; then
+  echo 'Types were not checked, because the packages are not installed.' >&2
+  exit 0
+fi
+exec bun run typecheck
