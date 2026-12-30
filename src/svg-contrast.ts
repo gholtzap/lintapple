@@ -39,6 +39,13 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
         const { selector, parent } = visibility;
         const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
         const context = canvas.getContext('2d', { willReadFrequently: true })!;
+        // The outer text also measures a nested part with the same color and size.
+        const sharesPaint = (el: Element) => {
+          const outer = el.localName === 'tspan' ? el.parentElement : null;
+          if (!outer || ![...outer.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())) return false;
+          const own = getComputedStyle(el), base = getComputedStyle(outer);
+          return (['fill', 'fillOpacity', 'stroke', 'fontSize', 'fontWeight'] as const).every(name => own[name] === base[name]) && !el.hasAttribute('fill') && !(el as SVGElement).style.fill;
+        };
         const texts = [...svg.querySelectorAll<SVGTextContentElement>('text,tspan')].filter(el =>
           targets.includes(el) && !el.closest('button:disabled, [aria-disabled="true"]') &&
           [...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) &&
@@ -48,7 +55,7 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
           const style = getComputedStyle(el), bounds = el.getBoundingClientRect();
           const matrix = el.getScreenCTM();
           const size = parseFloat(style.fontSize) * (matrix ? Math.min(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d)) : 1);
-          let reason: string | null = el.querySelector('tspan') ? 'Nested SVG text needs review' : null;
+          let reason: string | null = null;
           if (!/^(rgb|hsl|color\(|#[\da-f]|[a-z]+$)/i.test(style.fill) || style.fill.startsWith('url(') || style.fill === 'none' || style.stroke !== 'none') reason = 'SVG text needs a solid fill without a stroke';
           for (let node: Element | null = el; node; node = parent(node)) {
             const effect = getComputedStyle(node);
@@ -58,7 +65,7 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
           const rgba = [...context.getImageData(0, 0, 1, 1).data];
           const alpha = rgba[3] / 255 * parseFloat(style.fillOpacity);
           const declarations = Array.from(el.style, property => ({ property, value: el.style.getPropertyValue(property), priority: el.style.getPropertyPriority(property) }));
-          return { el, selector: selector(el), originalStyle: el.getAttribute('style'), declarations, painted: false, reason,
+          return { el, selector: selector(el), originalStyle: el.getAttribute('style'), declarations, painted: false, shared: sharesPaint(el), reason,
             rgba: [...rgba.slice(0, 3), alpha], rect: { x: bounds.x + scrollX, y: bounds.y + scrollY, width: bounds.width, height: bounds.height },
             required: size >= 24 || size >= 56 / 3 && parseFloat(style.fontWeight) >= 700 ? 3 : 4.5 };
         });
@@ -72,11 +79,11 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
         return { texts, clip, viewportClip, inChildFrame };
       }, { targets: group.map(index => targets[index]), visibility, inChildFrame: childFrame !== null });
       try {
-        const info = await snapshot.evaluate(value => ({ clip: value.clip, viewportClip: value.viewportClip, count: value.texts.length, reviewed: value.texts.every(text => text.reason) }));
+        const info = await snapshot.evaluate(value => ({ clip: value.clip, viewportClip: value.viewportClip, count: value.texts.length, reviewed: value.texts.every(text => text.reason || text.shared) }));
         if (!info.count) continue;
         // No capture can resolve text that already needs review.
         if (info.reviewed) {
-          results.push(...await snapshot.evaluate(value => value.texts.map(text => ({ selector: text.selector, required: text.required, status: 'unresolved' as const, reason: text.reason! }))));
+          results.push(...await snapshot.evaluate(value => value.texts.map((text): SvgContrast => text.shared ? { selector: text.selector, required: text.required, status: 'passed' } : { selector: text.selector, required: text.required, status: 'unresolved', reason: text.reason! })));
           continue;
         }
         if (info.clip.width * info.clip.height > 4_000_000 || !info.clip.width || !info.clip.height) throw new Error('SVG capture size needs review');
@@ -106,9 +113,11 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
               rasters.push(context.getImageData(0, 0, width, height).data); bitmap.close();
             }
             const luminance = (rgb: number[]) => rgb.map(value => { value /= 255; return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4; }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
-            const stable = rasters[0].every((channel, index) => channel === rasters[3][index]);
+            // The browser can draw the same curve with a small difference between two captures.
+            const noise = 4, stable = rasters[0].every((channel, index) => Math.abs(channel - rasters[3][index]) <= noise);
             return value.texts.map((text): SvgContrast => {
               const base = { selector: text.selector, required: text.required };
+              if (text.shared) return { ...base, status: 'passed' };
               if (text.reason) return { ...base, status: 'unresolved', reason: text.reason };
               if (!stable) return { ...base, status: 'unresolved', reason: changedReason };
               const scaleX = width / value.clip.width, scaleY = height / value.clip.height;
@@ -117,7 +126,7 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
               let ratio = Infinity, pixels = 0, fgColor: string | undefined, bgColor: string | undefined;
               for (let y = startY; y < endY; y++) for (let x = startX; x < endX; x++) {
                 const i = (y * width + x) * 4;
-                if (Math.max(...[0, 1, 2].map(channel => Math.abs(rasters[1][i + channel] - rasters[2][i + channel]))) <= 2) continue;
+                if (Math.max(...[0, 1, 2].map(channel => Math.abs(rasters[1][i + channel] - rasters[2][i + channel]))) <= noise) continue;
                 const background = [...rasters[0].slice(i, i + 3)];
                 const foreground = background.map((channel, index) => text.rgba[index] * text.rgba[3] + channel * (1 - text.rgba[3]));
                 const a = luminance(background), b = luminance(foreground);

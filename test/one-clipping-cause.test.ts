@@ -25,3 +25,10 @@ test('control-state reports a child with a wrong role once', () => auditCases('o
 test('text-contrast leaves overlapping text to text-overlap', () => auditCases('overlap-contrast', 'text-contrast', [
   { name: 'text on other text', html: html('.under,.over{position:absolute;top:40px;left:24px;font-size:20px}', '<p class="under">Orders for this month</p><p class="over">Returns for this month</p>'), expected: [] },
 ]));
+
+const player = (css: string) => html(`.player{position:relative;width:300px;height:120px;overflow:hidden;background:#111;color:#fff}.controls{position:absolute;left:0;width:100%;height:32px;${css}`, '<div class="player"><div class="controls"><span>00:43</span></div></div>');
+test('content-clipping skips controls that wait outside their box', () => auditCases('waiting-controls', 'content-clipping', [
+  { name: 'controls that a state class moves in', html: player('bottom:-35px}.player.hud .controls{bottom:0}'), expected: [] },
+  { name: 'controls without an open state', html: player('bottom:-35px}'), expected: ['failed'] },
+  { name: 'controls that are partly cut', html: player('bottom:-16px}.player.hud .controls{bottom:0}'), expected: ['failed'] },
+]));

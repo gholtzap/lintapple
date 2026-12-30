@@ -56,9 +56,45 @@ test('text-contrast measures text with a shadow', () => auditCases('shadow-contr
 ]));
 
 const chart = (css: string) => html(`@keyframes appear{from{opacity:0}}@keyframes blink{50%{opacity:.5}}.chart{${css}}`, '<div class="chart"><svg width="200" height="60" role="img" aria-label="Orders"><text x="10" y="30" font-size="14" fill="#bbb">Orders</text></svg></div>');
+// Each paint step of the check changes the text style. The box then changes its color.
+const flicker = (level: number) => chart('').replace('<text', '<rect width="200" height="60" fill="#fff"/><text').replace('</div>', `</div><script>let step=0;new MutationObserver(()=>document.querySelector("rect").setAttribute("fill",++step%2?"#fff":"rgb(${level},${level},${level})")).observe(document.querySelector("text"),{attributes:true})</script>`);
 test('text-contrast measures SVG text after an animation ends', () => auditCases('animated-svg-contrast', 'text-contrast', [
   { name: 'finished animation', html: chart('animation:appear 1ms linear -1s'), expected: [failed] },
   { name: 'text before the left page edge', html: chart('margin-left:-150px'), expected: [] },
   { name: 'chart that draws again after a capture', html: chart('').replace('<text', '<rect width="200" height="60" fill="#fff"/><text').replace('</div>', '</div><script>const bar=document.querySelector("rect"),watch=new MutationObserver(()=>{watch.disconnect();const start=performance.now();requestAnimationFrame(function draw(){const part=(performance.now()-start)/400;bar.setAttribute("fill",part<1?`rgb(${Math.round(part*255)},0,0)`:"#fff");if(part<1)requestAnimationFrame(draw)})});watch.observe(document.querySelector("text"),{attributes:true})</script>'), expected: [failed] },
+  { name: 'small capture differences', html: flicker(253), expected: [failed] },
+  { name: 'background that changes in each capture', html: flicker(200), expected: [unresolved] },
   { name: 'animation that repeats', html: chart('animation:blink 1s linear infinite'), expected: [unresolved] },
+]));
+
+const nested = (outer: string, inner = '') => html('', `<svg width="200" height="60" role="img" aria-label="Orders"><rect width="200" height="60" fill="#fff"/><text x="10" y="30" font-size="14" fill="${outer}">All <tspan ${inner}>orders</tspan></text></svg>`);
+test('text-contrast measures SVG text with nested parts', () => auditCases('nested-svg-contrast', 'text-contrast', [
+  { name: 'dark text', html: nested('#111'), expected: [] },
+  { name: 'pale text is reported once', html: nested('#bbb'), expected: [failed] },
+  { name: 'pale part in dark text', html: nested('#111', 'fill="#bbb"'), expected: [failed] },
+  { name: 'pale text around a dark part', html: nested('#bbb', 'fill="#111"'), expected: [failed] },
+]));
+
+const search = (css: string) => html(`input{box-sizing:border-box;width:200px;height:32px;padding:0 8px 0 32px;border:1px solid #111;font:inherit;background:#fff url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'><rect width='16' height='16'/></svg>") no-repeat 8px 8px/16px;${css}}`, '<input aria-label="Search">');
+test('text-contrast measures a field with an icon beside its text', () => auditCases('icon-field-contrast', 'text-contrast', [
+  { name: 'dark text', html: search('color:#111'), expected: [] },
+  { name: 'pale text', html: search('color:#bbb'), expected: [failed] },
+  { name: 'icon under the text', html: search('color:#111;padding-left:4px'), expected: [unresolved] },
+  { name: 'field that shows only its icon', html: search('color:#bbb;width:42px'), expected: [] },
+  { name: 'icon without a known size', html: search('color:#111;background-size:auto'), expected: [unresolved] },
+]));
+
+const label = (css: string, inside = '') => html(`.code{position:relative;width:200px;height:80px;background:#282c34;color:#fff}.code::before{content:"json";position:absolute;top:8px;right:12px;font-size:12px;line-height:16px;${css}}`, `<div class="code">${inside}</div>`);
+test('text-contrast measures a positioned label', () => auditCases('label-contrast', 'text-contrast', [
+  { name: 'readable label', html: label('color:#fff'), expected: [] },
+  { name: 'faded label', html: label('color:rgba(255,255,255,.2)'), expected: [failed] },
+  { name: 'label over another box', html: label('color:#fff', '<div style="height:80px;background:#eee"></div>'), expected: [unresolved] },
+]));
+
+const editor = (shown: string) => html('.editor{position:relative;width:300px;height:48px}pre,textarea{position:absolute;inset:0;margin:0;padding:0;border:0;font:14px/24px monospace;resize:none;background:none}textarea{-webkit-text-fill-color:transparent;color:#111}', `<div class="editor"><textarea aria-label="Code">const total = 1</textarea><pre aria-hidden="true" style="color:#111">${shown}</pre></div>`);
+test('text-contrast skips the transparent field of a code editor', () => auditCases('editor-contrast', 'text-contrast', [
+  { name: 'same text with other line breaks', html: editor('const total<br> = 1'), expected: [] },
+  { name: 'same text behind the field', html: editor('<span>const</span> total = 1'), expected: [] },
+  { name: 'pale text behind the field', html: editor('const total = 1').replace('style="color:#111"', 'style="color:#bbb"'), expected: [failed] },
+  { name: 'other text behind the field', html: editor('Loading'), expected: [unresolved] },
 ]));

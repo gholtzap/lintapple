@@ -8,6 +8,7 @@ const failed = ['failed' as const];
 
 test('text-overlap reports text that is painted on other text', () => auditCases('text-overlap', 'text-overlap', [
   { name: 'text escapes a fixed-height card', html: html('', '<div style="width:320px"><div style="height:24px">Plan details<p>Includes unlimited projects and support.</p></div><div><b>Billing</b> is sent monthly.</div></div>'), expected: failed },
+  { name: 'two texts that cross on one line and touch on the next', html: html('p{position:absolute;top:40px;left:16px;margin:0;font-size:16px;line-height:24px;white-space:pre}', `<p id="a" style="text-indent:120px">Orders for March are ready\nTotals    </p><p id="b">It can seem complex but\nread it</p><script>const range=document.createRange();range.setStart(a.firstChild,27);range.setEnd(a.firstChild,33);b.style.left=range.getBoundingClientRect().right+4+"px"</script>`), expected: failed },
   { name: 'negative margin', html: html('', '<h1 style="font-size:40px;line-height:48px;margin:0">Ship today</h1><p style="margin-top:-30px;font-size:18px">The platform for teams.</p>'), expected: failed },
   { name: 'label wider than its column', html: html('', '<div style="display:flex;gap:8px"><span style="width:90px;white-space:nowrap">Account owner email</span><span>gavin@example.com</span></div>'), expected: failed },
   { name: 'two grid items in one cell', html: html('', '<div style="display:grid;width:300px"><div style="grid-area:1/1">Total for this month</div><div style="grid-area:1/1">$1,240.00 with tax</div></div>'), expected: failed },

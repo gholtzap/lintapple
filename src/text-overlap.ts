@@ -72,11 +72,12 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
       const baseline = line.top + metrics.fontBoundingBoxAscent * scale;
       return intersect({ left: line.left - 1, right: line.right + 1, top: baseline - metrics.actualBoundingBoxAscent * scale - 1, bottom: baseline + metrics.actualBoundingBoxDescent * scale + 1 }, clip);
     };
-    const seen = new Map<Node, Set<Node>>();
+    // Two texts can cross on more than one line. Keep the line where they share the largest area.
+    const seen = new Map<Node, Map<Node, { pair: typeof pairs[number]; size: number }>>();
     runs.sort((a, b) => a.line.left - b.line.left);
-    for (let i = 0; i < runs.length && pairs.length < maximumPairs; i++) for (let j = i + 1; j < runs.length && runs[j].line.left < runs[i].line.right; j++) {
+    for (let i = 0; i < runs.length; i++) for (let j = i + 1; j < runs.length && runs[j].line.left < runs[i].line.right; j++) {
       const a = runs[i], b = runs[j];
-      if (a.node === b.node || !area(intersect(a.line, b.line)) || seen.get(a.node)?.has(b.node) || a.block === b.block) continue;
+      if (a.node === b.node || !area(intersect(a.line, b.line)) || a.block === b.block) continue;
       // An exact copy in the same place reads as one text.
       if (a.node.data.trim() === b.node.data.trim() && Math.abs(a.line.left - b.line.left) < 1 && Math.abs(a.line.top - b.line.top) < 1) continue;
       const inkA = glyphs(a), inkB = glyphs(b), shared = intersect(intersect(inkA, inkB), page);
@@ -84,9 +85,13 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
       const height = (box: Box) => box.bottom - box.top - 2;
       if (!area(shared) || height(shared) < Math.min(height(inkA), height(inkB)) / 2) continue;
       const first = a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_PRECEDING ? b : a;
-      seen.set(a.node, (seen.get(a.node) ?? new Set()).add(b.node)); seen.set(b.node, (seen.get(b.node) ?? new Set()).add(a.node));
+      const second = first === a ? b : a, size = (shared.right - shared.left) * (shared.bottom - shared.top), known = seen.get(first.node)?.get(second.node);
+      if (known ? known.size >= size : pairs.length >= maximumPairs) continue;
       const x = Math.max(0, Math.floor(shared.left + scrollX) - 2), y = Math.max(0, Math.floor(shared.top + scrollY) - 2);
-      pairs.push({ a: first, b: first === a ? b : a, clip: { x, y, width: Math.ceil(shared.right + scrollX) + 2 - x, height: Math.ceil(shared.bottom + scrollY) + 2 - y } });
+      const pair = { a: first, b: second, clip: { x, y, width: Math.ceil(shared.right + scrollX) + 2 - x, height: Math.ceil(shared.bottom + scrollY) + 2 - y } };
+      if (known) { Object.assign(known.pair, pair); known.size = size; continue; }
+      pairs.push(pair);
+      seen.set(first.node, (seen.get(first.node) ?? new Map()).set(second.node, { pair, size }));
     }
     return pairs;
   }, maximumPairs);
