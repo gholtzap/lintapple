@@ -60,6 +60,8 @@ test('URL checks measure content that the page draws after it loads', async t =>
   const pages: Record<string, string> = {
     '/late': html('', '<main></main><script>setTimeout(()=>{document.querySelector("main").innerHTML=`<p style="color:#ccc">Late text</p>`},100)</script>'),
     '/fetched': html('', '<main></main><script>fetch("/data").then(r=>r.text()).then(text=>{document.querySelector("main").innerHTML=`<p style="color:#ccc">${text}</p>`})</script>'),
+    '/chart': html('', '<svg width="200" height="60" role="img" aria-label="Orders"><rect width="200" height="60" fill="#ccc"/><rect id="bar" x="0" width="200" height="60" fill="#111"/><text x="10" y="30" font-size="14" fill="#fff">Orders</text></svg><script>let x=0;const timer=setInterval(()=>{x+=10;document.querySelector("#bar").setAttribute("x",x);if(x>=200)clearInterval(timer)},40)</script>'),
+    '/faded-chart': html('@keyframes appear{from{opacity:0}}svg{animation:appear 300ms linear}', '<svg width="200" height="60" role="img" aria-label="Orders"><rect width="200" height="60" fill="#ccc"/><rect id="bar" x="0" width="200" height="60" fill="#111"/><text x="10" y="30" font-size="14" fill="#fff">Orders</text></svg><script>let x=0;const timer=setInterval(()=>{x+=10;document.querySelector("#bar").setAttribute("x",x);if(x>=200)clearInterval(timer)},40)</script>'),
     '/busy': html('', '<main style="color:#ccc">Clock</main><script>setInterval(()=>{document.querySelector("main").innerHTML=`<p>${Date.now()}</p>`},20)</script>'),
   };
   const server = createServer((request, response) => {
@@ -94,7 +96,8 @@ test('URL checks wait for a page that says it is busy', async t => {
 test('URL checks measure a page after its entry animations end', async t => {
   const body = '<div class="count">1.71.0</div>';
   const page = (css: string) => html(`.count{overflow:hidden;height:24px;line-height:24px;${css}}@keyframes grow{from{height:0}}@keyframes turn{to{rotate:360deg}}`, body);
-  const pages: Record<string, string> = { '/grow': page('animation:grow 2s linear'), '/spinner': page('animation:turn 1s linear infinite'), '/long': page('animation:turn 60s linear') };
+  const pages: Record<string, string> = { '/grow': page('animation:grow 2s linear'), '/spinner': page('animation:turn 1s linear infinite'), '/long': page('animation:turn 60s linear'),
+    '/script': html('.count{overflow:hidden;height:24px;line-height:24px}.count span{display:inline-block;transform:translateY(20px)}', '<div class="count"><span>1.71.0</span></div><script>const start=performance.now(),text=document.querySelector("span");requestAnimationFrame(function move(){const part=Math.min(1,(performance.now()-start)/900);text.style.transform=`translateY(${20*(1-part)}px)`;if(part<1)requestAnimationFrame(move)})</script>') };
   const server = createServer((request, response) => { response.setHeader('content-type', 'text/html'); response.end(pages[request.url!] ?? ''); });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());

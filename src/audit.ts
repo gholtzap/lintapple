@@ -1129,6 +1129,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const parts = last.match(/::?[\w-]+(?:\([^()]*\))?|\[[^\]]*\]|[.#]?(?:[\w-]|\\.)+/g) ?? [];
       try {
         if (!parts.length || parts.some(part => /^::|^:(?:hover|active|focus)/.test(part)) || el.matches(selector)) return false;
+        // A state class can also repeat the class of the element, such as .drawer-open or .drawer--open.
+        const own = parts.length === 1 && parts[0].match(/^\.(.+?)[-_]+(?:is-)?(?:on|open|opened|active|show|shown|visible|expanded)$/);
+        if (own && el.classList.contains(own[1])) return true;
         const matched = parts.filter(part => el.matches(part));
         return matched.some(part => /^[.#[]/.test(part)) && matched.length >= parts.length - 1;
       } catch { return false; }
@@ -1427,6 +1430,22 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     glyphContext.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     return { ...bounds, right: Math.min(bounds.right, bounds.left + glyphContext.measureText(text).width * scaleFor(el).x + 2) };
   };
+  // A shadow only changes the background beside the glyphs. The result is certain when the text passes, or fails, on every mix of the background and the shadows.
+  const shadowedText = (el: Element, required: number) => {
+    const color = contrast.commons.color, style = styleOf(el), rects: Bounds[] = textRects(el);
+    const shadows = style.textShadow === 'none' ? [] : style.textShadow.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsla?|hwb)\([^()]*\)/g) ?? [];
+    if (!rects.length || !shadows.length || shadows.length > 3 || parseFloat(style.webkitTextStrokeWidth) > 0 || style.backgroundClip.includes('text')) return null;
+    if (present.some(node => !node.contains(el) && !el.contains(node) && rects.some(rect => meets(boxOf(node), rect)) && paints(node))) return null;
+    const background = layeredBackground(el, rects);
+    if (!background) return null;
+    let mixes = [background];
+    for (const shadow of shadows) mixes = [...mixes, ...mixes.map(mix => color.flattenColors(new color.Color().parseString(shadow), mix))];
+    const text = new color.Color().parseString(style.webkitTextFillColor || style.color);
+    if (text.alpha !== 1) return null;
+    const ratios = mixes.map(mix => color.getContrast(mix, text)), sides = new Set(mixes.map(mix => mix.getRelativeLuminance() > text.getRelativeLuminance()));
+    if (ratios.some(ratio => !Number.isFinite(ratio)) || sides.size > 1 || new Set(ratios.map(ratio => ratio >= required)).size > 1) return null;
+    return { ratio: ratios[0], foreground: text.toHexString(), background: background.toHexString() };
+  };
   const layeredColors = (el: Element, overlapped: boolean) => {
     const color = contrast.commons.color, style = styleOf(el);
     const { ancestors } = contextFor(el);
@@ -1484,7 +1503,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (status === 'unresolved') {
         // axe does not measure text that shares its place with another box, also when that box is transparent.
         let layered: ReturnType<typeof layeredColors> = null;
-        try { layered = gradientText(el, required) ?? layeredColors(el, /^(?:elmPartially|bgImage$)/.test(data.messageKey ?? '')); } catch { /* An unparsed color stays unresolved. */ }
+        try { layered = gradientText(el, required) ?? shadowedText(el, required) ?? layeredColors(el, /^(?:elmPartially|bgImage$)/.test(data.messageKey ?? '')); } catch { /* An unparsed color stays unresolved. */ }
         if (layered && Number.isFinite(layered.ratio)) {
           if (layered.ratio < required) reportContrast(el, 'failed', { expectedContrastRatio: `${required}:1`, contrastRatio: Math.floor(layered.ratio * 100) / 100, fgColor: layered.foreground, bgColor: layered.background });
           continue;

@@ -6,15 +6,15 @@ export interface Clip { x: number; y: number; width: number; height: number }
 export interface TextTools { visibility: ReturnType<typeof createVisibility>; painter: ReturnType<typeof createTextPainter> }
 
 // Run a measurement that repaints text and captures page areas as PNG data. Always restore the page and release the browser handles.
-export async function withTextCapture<Result>(page: Page, measure: (tools: JSHandle<TextTools>, take: (clip: Clip) => Promise<string>) => Promise<Result>): Promise<Result> {
+export async function withTextCapture<Result>(page: Page, measure: (tools: JSHandle<TextTools>, take: (clip: Clip, scale?: number) => Promise<string>) => Promise<Result>): Promise<Result> {
   const tools = await page.evaluateHandle<TextTools>(`({ visibility: (${createVisibility.toString()})(), painter: (${createTextPainter.toString()})() })`);
   let session: CDPSession | null | undefined;
   try {
-    return await measure(tools, async clip => {
+    return await measure(tools, async (clip, scale = 1) => {
       // Direct captures skip slow compression. Other browsers use the standard screenshot.
       if (session === undefined) session = await page.context().newCDPSession(page).catch(() => null);
       return session
-        ? (await session.send('Page.captureScreenshot', { clip: { ...clip, scale: 1 }, captureBeyondViewport: true, optimizeForSpeed: true })).data
+        ? (await session.send('Page.captureScreenshot', { clip: { ...clip, scale }, captureBeyondViewport: true, optimizeForSpeed: true })).data
         : (await page.screenshot({ clip, fullPage: true })).toString('base64');
     });
   } finally {
