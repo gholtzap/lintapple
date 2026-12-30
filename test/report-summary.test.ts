@@ -49,4 +49,7 @@ test('summary groups elements from one template and keeps each element', () => {
   // One color pair is one problem in any place.
   const text = (pattern: string, foreground: string): Finding => ({ ...base, rule: 'text-contrast', selector: pattern, pattern, foreground, background: '#ffffff' });
   assert.equal(summarizeFindings([text('header > p', '#aaaaaa'), text('footer > a', '#aaaaaa'), text('footer > b', '#bbbbbb')]).problems, 2);
+  // A gradient or a striped row changes the measured colors, but not the change that the text needs.
+  assert.equal(summarizeFindings([{ ...text('a.btn', '#bfd9da'), textColor: 'rgba(0, 0, 0, 0.3)' }, { ...text('a.link', '#bfddd7'), textColor: 'rgba(0, 0, 0, 0.3)', background: '#fafafa' }]).problems, 1);
+  assert.equal(summarizeFindings([text('a.blue', '#ffffff'), { ...text('a.green', '#ffffff'), background: '#16a34a' }]).problems, 2);
 });

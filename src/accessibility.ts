@@ -87,6 +87,13 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
         }
         const id = rules[rule.id];
         if (id === 'form-label' && ariaHidden(el)) continue;
+        if (rule.id === 'label-content-name-mismatch') {
+          // A keyboard shortcut beside the label is a hint. It is not part of the label.
+          const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+          const shown = engine.commons.text.visible(el).trim(), keys = [...el.querySelectorAll('kbd')].map(key => key.textContent?.trim()).join('');
+          const label = plain(keys && plain(shown).endsWith(plain(keys)) ? plain(shown).slice(0, -plain(keys).length || undefined) : shown.replace(/(?:(?:[⌘⌃⌥⇧]|ctrl|cmd)[\s+-]*)+(?:[\p{L}\p{N}/.,]|enter|esc)?$/iu, ''));
+          if (label && plain(engine.commons.text.accessibleText(el)).includes(label)) continue;
+        }
         const key = `${id}:${elements.indexOf(el)}`;
         if (reported.has(key)) continue;
         reported.add(key);

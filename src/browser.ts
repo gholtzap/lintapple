@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import type { Frame, Page } from 'playwright';
+import type { Frame, Page, Request } from 'playwright';
 
 let installation: Promise<void> | undefined;
 
@@ -17,6 +17,39 @@ export async function waitForPageLayout(page: Page | Frame, timeout: number, tim
     if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error;
     throw new Error(timeoutMessage, { cause: error });
   }
+}
+
+// Requests that stay open or that do not change the page.
+const lasting = new Set(['websocket', 'eventsource', 'media', 'ping']);
+
+// An application can fetch data and draw after the load event. Wait until the page is quiet, but never wait for a page that keeps changing.
+export async function openPage(page: Page, url: string, timeout: number, { quiet = 150, limit = 3000 } = {}) {
+  const active = new Set<Request>();
+  let lastEnd = 0;
+  const start = (request: Request) => { if (!lasting.has(request.resourceType())) active.add(request); };
+  const end = (request: Request) => { if (active.delete(request)) lastEnd = performance.now(); };
+  page.on('request', start); page.on('requestfinished', end); page.on('requestfailed', end);
+  try {
+    const response = await page.goto(url, { waitUntil: 'load', timeout });
+    const deadline = performance.now() + Math.min(limit, timeout);
+    let wait = quiet;
+    for (let remaining = deadline - performance.now(); remaining > 0; remaining = deadline - performance.now()) {
+      const settled = await page.evaluate(({ wait, remaining }) => new Promise<void>(resolve => {
+        // A page without scripts does not change.
+        if (!document.scripts.length) return resolve();
+        const finish = () => { observer.disconnect(); clearTimeout(timer); clearTimeout(last); resolve(); };
+        let timer = setTimeout(finish, wait);
+        const last = setTimeout(finish, remaining);
+        const observer = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(finish, wait); });
+        observer.observe(document, { childList: true, subtree: true });
+      }), { wait, remaining }).then(() => true, () => false);
+      // The content of a response can start another request or draw, so wait only for the rest of the quiet time after it.
+      const rest = quiet - (performance.now() - lastEnd);
+      if (settled && !active.size && rest <= 0) break;
+      wait = active.size || !settled ? quiet : rest;
+    }
+    return response;
+  } finally { page.off('request', start); page.off('requestfinished', end); page.off('requestfailed', end); }
 }
 
 export async function launchBrowser() {

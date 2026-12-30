@@ -18,3 +18,10 @@ test('horizontal-overflow reports page overflow that no element finding explains
   { name: 'wide element', html: html('div{width:calc(100vw + 200px);height:40px;background:#cde}', '<div></div>'), expected: [] },
   { name: 'accepted wide element', html: html('div{width:calc(100vw + 200px);height:40px;background:#cde}', '<div></div>'), policy: { exceptions: [{ selector: 'div', rules: ['viewport-bounds'], reason: 'The board is wider than the screen.' }] }, expected: [failed] },
 ]));
+
+const waiting = (body: string, focus = '') => html(`.wait{position:fixed;left:100%;top:16px}${focus}`, body);
+test('viewport-bounds accepts a scripted skip link only with a focus style', () => auditCases('scripted-skip-link', 'viewport-bounds', [
+  { name: 'focus style', html: waiting('<div><a class="wait" href="#">Skip to main content</a></div><button>Menu</button>', '@media screen{.wait:focus{left:16px}}'), expected: [] },
+  { name: 'focus style of another link', html: waiting('<a class="wait" href="#">Skip to main content</a>', 'button:focus{left:16px}'), expected: [failed] },
+  { name: 'no focus style', html: waiting('<button>Menu</button><a class="wait" href="#">Next slide</a>'), expected: [failed] },
+]));
