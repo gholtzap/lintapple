@@ -81,7 +81,9 @@ test('text-contrast measures a field with an icon beside its text', () => auditC
   { name: 'pale text', html: search('color:#bbb'), expected: [failed] },
   { name: 'icon under the text', html: search('color:#111;padding-left:4px'), expected: [unresolved] },
   { name: 'field that shows only its icon', html: search('color:#bbb;width:42px'), expected: [] },
-  { name: 'icon without a known size', html: search('color:#111;background-size:auto'), expected: [unresolved] },
+  { name: 'icon with its own size', html: search('color:#111;background-size:auto'), expected: [] },
+  { name: 'pale placeholder beside an icon with its own size', html: search('color:#111;background-size:auto').replace('<input', '<style>input::placeholder{color:#bbb}</style><input').replace('aria-label="Search"', 'aria-label="Search" placeholder="Search orders"'), expected: [failed] },
+  { name: 'icon without a known size', html: search('color:#111;background-size:auto').replace("width='16' height='16'><rect", 'viewBox=\'0 0 16 16\'><rect'), expected: [unresolved] },
 ]));
 
 const label = (css: string, inside = '') => html(`.code{position:relative;width:200px;height:80px;background:#282c34;color:#fff}.code::before{content:"json";position:absolute;top:8px;right:12px;font-size:12px;line-height:16px;${css}}`, `<div class="code">${inside}</div>`);
@@ -97,4 +99,26 @@ test('text-contrast skips the transparent field of a code editor', () => auditCa
   { name: 'same text behind the field', html: editor('<span>const</span> total = 1'), expected: [] },
   { name: 'pale text behind the field', html: editor('const total = 1').replace('style="color:#111"', 'style="color:#bbb"'), expected: [failed] },
   { name: 'other text behind the field', html: editor('Loading'), expected: [unresolved] },
+]));
+
+const heading = (stops: string, css = '') => html(`h1{width:max-content;margin:0;font:700 40px/48px Helvetica,Arial,sans-serif;background:-webkit-linear-gradient(0deg,${stops});-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;${css}}`, '<h1>Project details</h1>');
+test('text-contrast measures each part of gradient text', () => auditCases('gradient-part-contrast', 'text-contrast', [
+  { name: 'readable gradient', html: heading('#003,#246'), expected: [] },
+  { name: 'one half is pale', html: heading('#246 40%,#cde 60%'), expected: [failed] },
+  { name: 'one letter is pale', html: heading('#246 92%,#cde 96%'), expected: [] },
+]));
+
+const skip = (css: string) => html(`a{position:absolute;top:0;left:0;color:#ddd;background:#fff;${css}}`, '<nav style="position:relative;height:24px;background:#eee"><a href="#main">Skip to content</a></nav><main id="main">Orders</main>');
+test('text-contrast skips text that waits for focus', () => auditCases('waiting-contrast', 'text-contrast', [
+  { name: 'shown link', html: skip(''), expected: [failed] },
+  { name: 'link in an empty clip', html: skip('clip-path:inset(0 100% 100% 0)'), expected: [] },
+  { name: 'link behind the page', html: skip('z-index:-1;pointer-events:none;background:none').replace('position:relative;', ''), expected: [failed] },
+  { name: 'transparent text', html: skip('color:transparent'), expected: [] },
+  { name: 'text for screen readers', html: skip('opacity:.01'), expected: [] },
+  { name: 'faint text', html: skip('opacity:.4'), expected: [failed] },
+]));
+
+test('text-contrast measures small and rotated SVG text', () => auditCases('small-svg-contrast', 'text-contrast', [
+  { name: 'text smaller than a few pixels', html: html('', '<svg width="100" height="40" viewBox="0 0 2000 800" role="img" aria-label="Keys"><rect width="2000" height="800" fill="#333"/><text x="100" y="400" font-size="60" fill="#fff">Escape</text></svg>'), expected: [] },
+  { name: 'pale text at a readable size', html: html('', '<svg width="100" height="40" role="img" aria-label="Keys"><text x="10" y="30" font-size="14" fill="#bbb">Escape</text></svg>'), expected: [failed] },
 ]));

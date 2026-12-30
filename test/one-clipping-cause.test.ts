@@ -27,8 +27,22 @@ test('text-contrast leaves overlapping text to text-overlap', () => auditCases('
 ]));
 
 const player = (css: string) => html(`.player{position:relative;width:300px;height:120px;overflow:hidden;background:#111;color:#fff}.controls{position:absolute;left:0;width:100%;height:32px;${css}`, '<div class="player"><div class="controls"><span>00:43</span></div></div>');
+const sidebar = (css: string) => html(`nav{position:relative;width:230px;height:300px;overflow:hidden}a{position:absolute;top:10px;left:20px;white-space:nowrap;${css}}a:focus{transform:none}`, '<nav><a href="#main">Skip to content</a><p>Orders</p></nav><main id="main">Orders</main>');
+test('content-clipping skips a skip link above its box', () => auditCases('waiting-skip-link', 'content-clipping', [
+  { name: 'link above the page', html: sidebar('transform:translateY(-100px)'), expected: [] },
+  { name: 'link cut by the box', html: sidebar('transform:translateY(-20px)'), expected: ['failed'] },
+]));
+
 test('content-clipping skips controls that wait outside their box', () => auditCases('waiting-controls', 'content-clipping', [
   { name: 'controls that a state class moves in', html: player('bottom:-35px}.player.hud .controls{bottom:0}'), expected: [] },
   { name: 'controls without an open state', html: player('bottom:-35px}'), expected: ['failed'] },
   { name: 'controls that are partly cut', html: player('bottom:-16px}.player.hud .controls{bottom:0}'), expected: ['failed'] },
+]));
+
+const nested = (turn: string, width = 90) => html('', `<svg width="340" height="200" role="img" aria-label="Keyboard"><g transform="${turn}"><svg x="60" y="40" width="${width}" height="40"><g><text x="5" y="25" font-size="16"><tspan>Escape</tspan></text></g></svg></g></svg>`);
+test('content-clipping uses the view of a nested svg', () => auditCases('nested-svg-clipping', 'content-clipping', [
+  { name: 'text inside the view', html: nested(''), expected: [] },
+  { name: 'text inside a turned view', html: nested('rotate(11)'), expected: [] },
+  { name: 'text wider than the view', html: nested('', 30), expected: ['failed'] },
+  { name: 'text wider than a turned view', html: nested('rotate(11)', 30), expected: ['failed'] },
 ]));

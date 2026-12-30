@@ -251,7 +251,11 @@ Gradient text passes when all colors of the gradient meet the required ratio, an
 
 Some text has a background with no single computed color, such as a gradient, an image, a pseudo-element, or an overlapping layer. For this text, the page check captures the pixels under the glyphs and compares them with the text color. Text passes when 98% of its glyph pixels meet the required ratio. It fails when 10% or more are below it, both under and beside the glyphs. The finding gives the colors at that point.
 
-The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, moving backgrounds, images that have not loaded, covered text, struck-through text, text shadows, strokes, filters, blend modes, and opacity below 30%. Text in a faded box that has its own background also stays `unresolved`. Pseudo-element text and text in child frames also stay `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. It does not change elements, attributes, or styles.
+Some text has a painted color that is different from its computed color: gradient text, text under a pale layer, and text in a faded box that has its own background. For this text, the check makes a larger capture and reads the color inside the solid parts of the glyphs. Gradient text fails when 25% of these parts are below the required ratio, and it passes when 90% meet it. Other text of this type fails when half of these parts are below the ratio, and it passes when 98% meet it. Text with an outline in another color passes when it is readable on the outline and beside it.
+
+The check skips text that is not visible: transparent text, text with an opacity below 3%, and a skip link that waits in an empty clip or behind the page.
+
+The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, moving backgrounds, images that have not loaded, covered text, struck-through text, other text shadows, strokes, filters, blend modes, and opacity below 30%. Pseudo-element text and text in child frames also stay `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. It does not change elements, attributes, or styles.
 
 ## Text painted on other text
 
