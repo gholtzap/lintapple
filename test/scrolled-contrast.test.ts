@@ -46,3 +46,19 @@ test('text-contrast measures generated text that a box cuts', () => auditCases('
   { name: 'text that is scrolled out of view', html: cutIcon('#bbb').replace('width:92px', 'width:110px').replace('overflow:hidden', 'overflow:auto'), expected: [failed] },
   { name: 'text that the box cuts fully', html: cutIcon('#bbb').replace('width:92px', 'width:110px'), expected: [] },
 ]));
+
+const shadowed = (css: string) => html('', `<button style="border:0;${css}">Apply filters</button>`);
+test('text-contrast measures text with a shadow', () => auditCases('shadow-contrast', 'text-contrast', [
+  { name: 'pale text with a light shadow', html: shadowed('color:#fff;background:#479eff;text-shadow:1px 1px 0 rgba(0,0,0,.07)'), expected: [failed] },
+  { name: 'readable text with a shadow', html: shadowed('color:#fff;background:#333;text-shadow:1px 1px 0 rgba(0,0,0,.9)'), expected: [] },
+  { name: 'shadow that makes pale text readable', html: shadowed('color:#fff;background:#bbb;text-shadow:1px 1px 0 rgba(0,0,0,.9)'), expected: [unresolved] },
+  { name: 'shadow that crosses the text color', html: shadowed('color:#777;background:#fff;text-shadow:1px 1px 0 rgba(0,0,0,.9)'), expected: [unresolved] },
+]));
+
+const chart = (css: string) => html(`@keyframes appear{from{opacity:0}}@keyframes blink{50%{opacity:.5}}.chart{${css}}`, '<div class="chart"><svg width="200" height="60" role="img" aria-label="Orders"><text x="10" y="30" font-size="14" fill="#bbb">Orders</text></svg></div>');
+test('text-contrast measures SVG text after an animation ends', () => auditCases('animated-svg-contrast', 'text-contrast', [
+  { name: 'finished animation', html: chart('animation:appear 1ms linear -1s'), expected: [failed] },
+  { name: 'text before the left page edge', html: chart('margin-left:-150px'), expected: [] },
+  { name: 'chart that draws again after a capture', html: chart('').replace('<text', '<rect width="200" height="60" fill="#fff"/><text').replace('</div>', '</div><script>const bar=document.querySelector("rect"),watch=new MutationObserver(()=>{watch.disconnect();const start=performance.now();requestAnimationFrame(function draw(){const part=(performance.now()-start)/400;bar.setAttribute("fill",part<1?`rgb(${Math.round(part*255)},0,0)`:"#fff");if(part<1)requestAnimationFrame(draw)})});watch.observe(document.querySelector("text"),{attributes:true})</script>'), expected: [failed] },
+  { name: 'animation that repeats', html: chart('animation:blink 1s linear infinite'), expected: [unresolved] },
+]));

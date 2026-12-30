@@ -44,15 +44,21 @@ export async function openPage(page: Page, url: string, timeout: number, { quiet
         // A page that says it is busy still waits for its content.
         const busy = () => [...document.querySelectorAll('[aria-busy="true"], [role="progressbar"]:not([aria-valuenow])')].some(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getClientRects().length > 0);
         const check = () => {
-          if (busy()) { clearTimeout(timer); timer = setTimeout(check, wait); return; }
+          clearTimeout(timer);
+          if (busy()) { timer = setTimeout(check, wait); return; }
+          // An animation can end while a script still changes the page.
+          const rest = changed + wait - performance.now();
+          if (rest > 0) { timer = setTimeout(check, rest); return; }
           const animations = moving();
           if (!animations.length) finish();
           else void Promise.allSettled(animations.map(animation => animation.finished)).then(() => { clearTimeout(timer); timer = setTimeout(check); });
         };
+        let changed = -Infinity;
         let timer = setTimeout(check, wait);
         const last = setTimeout(finish, remaining);
-        const observer = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(check, wait); });
-        observer.observe(document, { childList: true, subtree: true });
+        const observer = new MutationObserver(() => { changed = performance.now(); clearTimeout(timer); timer = setTimeout(check, wait); });
+        // A script can also draw a chart step by step with these attributes.
+        observer.observe(document, { childList: true, subtree: true, attributeFilter: ['d', 'points', 'transform', 'x', 'y', 'cx', 'cy', 'r', 'x1', 'x2', 'y1', 'y2'] });
       }), { wait, remaining }).then(() => true, () => false);
       // The content of a response can start another request or draw, so wait only for the rest of the quiet time after it.
       const rest = quiet - (performance.now() - lastEnd);

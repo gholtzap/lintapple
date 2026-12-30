@@ -30,6 +30,8 @@ test('viewport-bounds accepts a closed drawer that a state moves into view', () 
   { name: 'moved by its own width', html: drawer('left:0;transform:translateX(-100%)'), expected: [] },
   { name: 'moved below by its own height', html: drawer('left:0;bottom:0;top:auto;translate:0 100%'), expected: [] },
   { name: 'open state on the drawer', html: drawer('left:-300px}.drawer.open{left:0'), expected: [] },
+  { name: 'open class that extends the drawer class', html: drawer('left:-300px}.drawer-on{left:0'), expected: [] },
+  { name: 'other class that extends the drawer class', html: drawer('left:-300px}.drawer-wide{left:0'), expected: [failed] },
   { name: 'open state before the drawer', html: drawer('left:-300px}#toggle:checked~.page .drawer{transform:translateX(300px)'), expected: [] },
   { name: 'open state on another screen size', html: drawer('left:-300px}@media (min-width:9000px){.drawer.open{left:0}'), expected: [failed] },
   { name: 'only a hover effect', html: drawer('left:-300px}.drawer:hover{transform:translateX(4px)'), expected: [failed] },

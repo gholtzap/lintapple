@@ -7,8 +7,9 @@ import type { Finding } from './types.js';
 const bandPixels = 8_640_000, maximumBands = 8;
 // Slow pages keep the remaining findings unresolved instead of exceeding the page-check timeout.
 const timeLimit = 4000;
+const closeScale = 3;
 
-interface Result { index: number; status: 'passed' | 'failed'; ratio: number; foreground: string; background: string }
+interface Result { index: number; status: 'passed' | 'failed' | 'thin'; ratio: number; foreground: string; background: string }
 
 // Measure text whose background has no computed color, such as gradients, images, and overlapping layers.
 export async function measureTextContrast(page: Page | Frame, findings: Finding[]): Promise<Finding[]> {
@@ -28,7 +29,7 @@ export async function measureTextContrast(page: Page | Frame, findings: Finding[
   });
 }
 
-async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip) => Promise<string>, pending: Finding[]): Promise<Result[]> {
+async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, scale?: number) => Promise<string>, pending: Finding[]): Promise<Result[]> {
   const state = await tools.evaluateHandle(({ visibility, painter }, { selectors, required, bandPixels, maximumBands }) => {
     const { resolveSelector, textRects, parent } = visibility;
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
@@ -100,16 +101,14 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip) => 
   }, { selectors: pending.map(item => item.selector), required: pending.map(item => item.requiredContrastRatio!), bandPixels, maximumBands });
   const results: Result[] = [];
   try {
-    const clips = await state.evaluate(value => value.bands.map(band => band.clip));
     const start = performance.now();
-    for (const [band, clip] of clips.entries()) {
-      if (performance.now() - start > timeLimit) break;
+    const measureBand = async (band: number, clip: Clip, scale: number): Promise<Result[]> => {
       const images: string[] = [];
       for (const paint of ['transparent', 'black', 'white', 'transparent']) {
         await state.evaluate((value, { band, paint }) => value.painter.paint(value.bands[band].targets.flatMap(target => target.nodes), paint), { band, paint });
-        images.push(await take(clip));
+        images.push(await take(clip, scale));
       }
-      results.push(...await state.evaluate(async (value, { band, images }) => {
+      return state.evaluate(async (value, { band, images, scale }) => {
         const { targets, clip } = value.bands[band];
         const { width, height, pixels } = await value.painter.decode(images);
         const [hidden, black, white, again] = pixels;
@@ -127,7 +126,8 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip) => 
             for (let y = Math.max(0, Math.floor((rect.top - clip.y) * scaleY)); y < endY; y++) for (let x = Math.max(0, Math.floor((rect.left - clip.x) * scaleX)); x < endX; x++) {
               const i = (y * width + x) * 4;
               // A background that moves has no single contrast ratio.
-              if (hidden[i] !== again[i] || hidden[i + 1] !== again[i + 1] || hidden[i + 2] !== again[i + 2]) return [];
+              // The browser can scale a photo with a small difference between two captures.
+              if ([0, 1, 2].some(channel => Math.abs(hidden[i + channel] - again[i + channel]) > 4)) return [];
               const paint = painted(i);
               const beside = paint <= 2 && (x > 1 && painted(i - 8) > 25 || x < width - 2 && painted(i + 8) > 25);
               if (paint <= 25 && !beside) continue;
@@ -144,7 +144,9 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip) => 
             }
           }
           // Another layer covers the text, or the text is outside its clip.
-          if (strongest < 230 * target.opacity || samples.length < 8) return [];
+          if (samples.length < 8) return [];
+          // Thin glyphs do not fill a pixel. A larger capture shows if the text is thin or covered.
+          if (strongest < 230 * target.opacity) return scale === 1 ? [{ index: target.index, status: 'thin', ratio: 0, foreground: '', background: '' }] : [];
           if (target.glow && around.length < 8) return [];
           for (const list of [samples, around]) list.sort((a, b) => a.ratio - b.ratio);
           const at = (share: number, list = target.glow ? around : samples) => list[Math.floor((list.length - 1) * share)];
@@ -157,10 +159,32 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip) => 
           // A copy of the text behind itself does not make the text hard to read. The pixels beside the glyphs must fail too.
           return worst.ratio < required && worst.ratio >= 1.1 && around.length && at(share, around).ratio < required ? [{ ...result, status: 'failed' }] : [];
         });
-      }, { band, images }));
+      }, { band, images, scale });
+    };
+    const clips = await state.evaluate(value => value.bands.map(band => band.clip));
+    for (const [band, clip] of clips.entries()) {
+      if (performance.now() - start > timeLimit) break;
+      results.push(...await measureBand(band, clip, 1));
+    }
+    const thin = results.filter(result => result.status === 'thin').map(result => result.index);
+    if (thin.length) {
+      const closeClips = await state.evaluate((value, thin) => {
+        const targets = value.bands.flatMap(band => band.targets).filter(target => thin.includes(target.index));
+        value.bands = targets.map(target => {
+          const x = Math.max(0, Math.floor(Math.min(...target.rects.map(rect => rect.left)))), y = Math.max(0, Math.floor(target.top));
+          const right = Math.min(document.documentElement.clientWidth, Math.ceil(Math.max(...target.rects.map(rect => rect.right))));
+          return { targets: [target], clip: { x, y, width: right - x, height: Math.ceil(target.bottom) - y } };
+        });
+        return value.bands.map(band => band.clip);
+      }, thin);
+      for (const [band, clip] of closeClips.entries()) {
+        // A large area at this scale takes too long.
+        if (performance.now() - start > timeLimit) break;
+        if (clip.width * clip.height * closeScale ** 2 <= bandPixels) results.push(...await measureBand(band, clip, closeScale));
+      }
     }
   } finally {
     await state.dispose();
   }
-  return results;
+  return results.filter(result => result.status !== 'thin');
 }

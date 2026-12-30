@@ -1,6 +1,8 @@
 import type { Page, Frame, JSHandle } from 'playwright';
 import type { SvgContrast, Visibility } from './types.js';
 import { createVisibility } from './visibility.js';
+const changedReason = 'SVG background changed during measurement';
+
 // Rasterize only SVG text whose foreground has a known solid paint.
 // The black/white pair identifies glyph pixels; hidden text reveals their actual background.
 export async function svgTextContrast(page: Page | Frame, scope?: readonly string[]): Promise<SvgContrast[]> {
@@ -40,7 +42,9 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
         const texts = [...svg.querySelectorAll<SVGTextContentElement>('text,tspan')].filter(el =>
           targets.includes(el) && !el.closest('button:disabled, [aria-disabled="true"]') &&
           [...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) &&
-          el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getBoundingClientRect().width > 0).map(el => {
+          el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getBoundingClientRect().width > 0 &&
+          // The page cannot scroll to text before its left or top edge.
+          (inChildFrame || el.getBoundingClientRect().right + scrollX > 0 && el.getBoundingClientRect().bottom + scrollY > 0)).map(el => {
           const style = getComputedStyle(el), bounds = el.getBoundingClientRect();
           const matrix = el.getScreenCTM();
           const size = parseFloat(style.fontSize) * (matrix ? Math.min(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d)) : 1);
@@ -48,7 +52,7 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
           if (!/^(rgb|hsl|color\(|#[\da-f]|[a-z]+$)/i.test(style.fill) || style.fill.startsWith('url(') || style.fill === 'none' || style.stroke !== 'none') reason = 'SVG text needs a solid fill without a stroke';
           for (let node: Element | null = el; node; node = parent(node)) {
             const effect = getComputedStyle(node);
-            if (parseFloat(effect.opacity) !== 1 || effect.filter !== 'none' || effect.backdropFilter !== 'none' || effect.mixBlendMode !== 'normal' || effect.textShadow !== 'none' || effect.maskImage !== 'none' || effect.animationName !== 'none') reason = 'SVG text effects need review';
+            if (parseFloat(effect.opacity) !== 1 || effect.filter !== 'none' || effect.backdropFilter !== 'none' || effect.mixBlendMode !== 'normal' || effect.textShadow !== 'none' || effect.maskImage !== 'none' || node.getAnimations().some(animation => animation.playState === 'running')) reason = 'SVG text effects need review';
           }
           context.clearRect(0, 0, 1, 1); context.fillStyle = style.fill; context.fillRect(0, 0, 1, 1);
           const rgba = [...context.getImageData(0, 0, 1, 1).data];
@@ -65,7 +69,7 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
         const clip = inChildFrame
           ? { ...viewportClip, x: x + scrollX, y: y + scrollY }
           : { x: Math.max(0, Math.floor(box.x + scrollX)), y: Math.max(0, Math.floor(box.y + scrollY)), width: Math.ceil(box.width), height: Math.ceil(box.height) };
-        return { texts, clip, viewportClip };
+        return { texts, clip, viewportClip, inChildFrame };
       }, { targets: group.map(index => targets[index]), visibility, inChildFrame: childFrame !== null });
       try {
         const info = await snapshot.evaluate(value => ({ clip: value.clip, viewportClip: value.viewportClip, count: value.texts.length, reviewed: value.texts.every(text => text.reason) }));
@@ -78,52 +82,62 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
         if (info.clip.width * info.clip.height > 4_000_000 || !info.clip.width || !info.clip.height) throw new Error('SVG capture size needs review');
         const clip = childFrame ? await projectFrameClip(childFrame, info.viewportClip) : info.clip;
         if (!clip) throw new Error('SVG frame geometry needs review');
-        const images: string[] = [];
-        for (const paint of ['hidden', 'black', 'white', 'hidden']) {
-          await snapshot.evaluate((value, paint) => {
-            for (const text of value.texts) if (!text.reason) {
-              text.painted = true;
-              text.el.style.setProperty('opacity', paint === 'hidden' ? '0' : '1', 'important');
-              text.el.style.setProperty('fill', paint === 'black' ? '#000' : '#fff', 'important');
-              text.el.style.setProperty('fill-opacity', '1', 'important');
-            }
-          }, paint);
-          images.push((await screenshotPage.screenshot({ clip, fullPage: !childFrame })).toString('base64'));
-        }
-        const measured = await snapshot.evaluate(async (value, images) => {
-          const rasters: Uint8ClampedArray[] = [];
-          let width = 0, height = 0;
-          for (const encoded of images) {
-            const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
-            const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-            const canvas = document.createElement('canvas'); width = canvas.width = bitmap.width; height = canvas.height = bitmap.height;
-            const context = canvas.getContext('2d', { willReadFrequently: true })!; context.drawImage(bitmap, 0, 0);
-            rasters.push(context.getImageData(0, 0, width, height).data); bitmap.close();
+        const measure = async () => {
+          const images: string[] = [];
+          for (const paint of ['hidden', 'black', 'white', 'hidden']) {
+            await snapshot.evaluate((value, paint) => {
+              for (const text of value.texts) if (!text.reason) {
+                text.painted = true;
+                text.el.style.setProperty('opacity', paint === 'hidden' ? '0' : '1', 'important');
+                text.el.style.setProperty('fill', paint === 'black' ? '#000' : '#fff', 'important');
+                text.el.style.setProperty('fill-opacity', '1', 'important');
+              }
+            }, paint);
+            images.push((await screenshotPage.screenshot({ clip, fullPage: !childFrame })).toString('base64'));
           }
-          const luminance = (rgb: number[]) => rgb.map(value => { value /= 255; return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4; }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
-          const stable = rasters[0].every((channel, index) => channel === rasters[3][index]);
-          return value.texts.map((text): SvgContrast => {
-            const base = { selector: text.selector, required: text.required };
-            if (text.reason) return { ...base, status: 'unresolved', reason: text.reason };
-            if (!stable) return { ...base, status: 'unresolved', reason: 'SVG background changed during measurement' };
-            const scaleX = width / value.clip.width, scaleY = height / value.clip.height;
-            const startX = Math.max(0, Math.floor((text.rect.x - value.clip.x) * scaleX)), endX = Math.min(width, Math.ceil((text.rect.x + text.rect.width - value.clip.x) * scaleX));
-            const startY = Math.max(0, Math.floor((text.rect.y - value.clip.y) * scaleY)), endY = Math.min(height, Math.ceil((text.rect.y + text.rect.height - value.clip.y) * scaleY));
-            let ratio = Infinity, pixels = 0, fgColor: string | undefined, bgColor: string | undefined;
-            for (let y = startY; y < endY; y++) for (let x = startX; x < endX; x++) {
-              const i = (y * width + x) * 4;
-              if (Math.max(...[0, 1, 2].map(channel => Math.abs(rasters[1][i + channel] - rasters[2][i + channel]))) <= 2) continue;
-              const background = [...rasters[0].slice(i, i + 3)];
-              const foreground = background.map((channel, index) => text.rgba[index] * text.rgba[3] + channel * (1 - text.rgba[3]));
-              const a = luminance(background), b = luminance(foreground);
-              const sample = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
-              if (sample < ratio) { ratio = sample; fgColor = `rgb(${foreground.map(Math.round).join(', ')})`; bgColor = `rgb(${background.join(', ')})`; }
-              pixels++;
+          return snapshot.evaluate(async (value, { images, changedReason }) => {
+            const rasters: Uint8ClampedArray[] = [];
+            let width = 0, height = 0;
+            for (const encoded of images) {
+              const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
+              const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+              const canvas = document.createElement('canvas'); width = canvas.width = bitmap.width; height = canvas.height = bitmap.height;
+              const context = canvas.getContext('2d', { willReadFrequently: true })!; context.drawImage(bitmap, 0, 0);
+              rasters.push(context.getImageData(0, 0, width, height).data); bitmap.close();
             }
-            if (!pixels || !Number.isFinite(ratio)) return { ...base, status: 'unresolved', reason: 'SVG glyph pixels could not be measured' };
-            return { ...base, status: ratio < text.required ? 'failed' : 'passed', contrastRatio: Math.floor(ratio * 100) / 100, fgColor, bgColor, pixels };
-          });
-        }, images);
+            const luminance = (rgb: number[]) => rgb.map(value => { value /= 255; return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4; }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
+            const stable = rasters[0].every((channel, index) => channel === rasters[3][index]);
+            return value.texts.map((text): SvgContrast => {
+              const base = { selector: text.selector, required: text.required };
+              if (text.reason) return { ...base, status: 'unresolved', reason: text.reason };
+              if (!stable) return { ...base, status: 'unresolved', reason: changedReason };
+              const scaleX = width / value.clip.width, scaleY = height / value.clip.height;
+              const startX = Math.max(0, Math.floor((text.rect.x - value.clip.x) * scaleX)), endX = Math.min(width, Math.ceil((text.rect.x + text.rect.width - value.clip.x) * scaleX));
+              const startY = Math.max(0, Math.floor((text.rect.y - value.clip.y) * scaleY)), endY = Math.min(height, Math.ceil((text.rect.y + text.rect.height - value.clip.y) * scaleY));
+              let ratio = Infinity, pixels = 0, fgColor: string | undefined, bgColor: string | undefined;
+              for (let y = startY; y < endY; y++) for (let x = startX; x < endX; x++) {
+                const i = (y * width + x) * 4;
+                if (Math.max(...[0, 1, 2].map(channel => Math.abs(rasters[1][i + channel] - rasters[2][i + channel]))) <= 2) continue;
+                const background = [...rasters[0].slice(i, i + 3)];
+                const foreground = background.map((channel, index) => text.rgba[index] * text.rgba[3] + channel * (1 - text.rgba[3]));
+                const a = luminance(background), b = luminance(foreground);
+                const sample = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+                if (sample < ratio) { ratio = sample; fgColor = `rgb(${foreground.map(Math.round).join(', ')})`; bgColor = `rgb(${background.join(', ')})`; }
+                pixels++;
+              }
+              // The page cannot scroll to the part of the text before its left or top edge.
+              if (!pixels && !value.inChildFrame && (text.rect.x < 0 || text.rect.y < 0)) return { ...base, status: 'passed' };
+              if (!pixels || !Number.isFinite(ratio)) return { ...base, status: 'unresolved', reason: 'SVG glyph pixels could not be measured' };
+              return { ...base, status: ratio < text.required ? 'failed' : 'passed', contrastRatio: Math.floor(ratio * 100) / 100, fgColor, bgColor, pixels };
+            });
+          }, { images, changedReason });
+        };
+        let measured = await measure();
+        // A capture can send a resize event, and a chart can then repeat its entry animation. Let it finish.
+        for (let retry = 0; retry < 2 && measured.some(item => item.reason === changedReason); retry++) {
+          await new Promise(resolve => setTimeout(resolve, 500));
+          measured = await measure();
+        }
         results.push(...measured);
       } catch (error) {
         results.push(...await snapshot.evaluate((value, reason) => value.texts.map(text => ({ selector: text.selector, required: text.required, status: 'unresolved' as const, reason })), error instanceof Error ? error.message : String(error)));
