@@ -29,10 +29,20 @@ test('text-contrast measures a select with an arrow image', () => auditCases('se
   { name: 'faint text', html: select('color:#aaa'), expected: [failed] },
   { name: 'arrow at the full end', html: select('color:#aaa;background-position:100% 50%'), expected: [failed] },
   { name: 'image below the text', html: select('color:#aaa;background-position:14px 50%'), expected: [unresolved] },
+  { name: 'short option that ends before the arrow', html: select('color:#aaa;padding:0 12px'), expected: [failed] },
+  { name: 'option that reaches the arrow', html: select('color:#aaa;padding:0 12px;width:60px'), expected: [unresolved] },
   { name: 'image that repeats', html: select('color:#aaa;background-repeat:repeat'), expected: [unresolved] },
 ]));
 
 test('text-contrast measures a placeholder in a closed menu', () => auditCases('closed-placeholder-contrast', 'text-contrast', [
   { name: 'faint placeholder', html: html('nav{position:fixed;top:0;left:0;width:280px;height:100px;transform:translateX(-100%);background:#fff}input::placeholder{color:#bbb}', '<nav><input aria-label="Search" placeholder="Search docs"></nav>'), expected: [failed] },
   { name: 'readable placeholder', html: html('nav{position:fixed;top:0;left:0;width:280px;height:100px;transform:translateX(-100%);background:#fff}input::placeholder{color:#555}', '<nav><input aria-label="Search" placeholder="Search docs"></nav>'), expected: [] },
+]));
+
+const cutIcon = (color: string) => html(`.table{width:100px;overflow:hidden;background:#fff}.row{display:flex;width:200px}.name{flex:none;width:92px}.icon::before{content:"Sort";color:${color}}body{background:#456}`, '<div class="table"><div class="row"><span class="name">Name</span><span class="icon"></span></div></div>');
+test('text-contrast measures generated text that a box cuts', () => auditCases('cut-generated-contrast', 'text-contrast', [
+  { name: 'faint text', html: cutIcon('#bbb'), expected: [failed] },
+  { name: 'readable text', html: cutIcon('#333'), expected: [] },
+  { name: 'text that is scrolled out of view', html: cutIcon('#bbb').replace('width:92px', 'width:110px').replace('overflow:hidden', 'overflow:auto'), expected: [failed] },
+  { name: 'text that the box cuts fully', html: cutIcon('#bbb').replace('width:92px', 'width:110px'), expected: [] },
 ]));

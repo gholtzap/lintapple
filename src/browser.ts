@@ -41,7 +41,10 @@ export async function openPage(page: Page, url: string, timeout: number, { quiet
         // A page without scripts does not change after its animations.
         if (!document.scripts.length && !moving().length) return resolve();
         const finish = () => { observer.disconnect(); clearTimeout(timer); clearTimeout(last); resolve(); };
+        // A page that says it is busy still waits for its content.
+        const busy = () => [...document.querySelectorAll('[aria-busy="true"], [role="progressbar"]:not([aria-valuenow])')].some(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getClientRects().length > 0);
         const check = () => {
+          if (busy()) { clearTimeout(timer); timer = setTimeout(check, wait); return; }
           const animations = moving();
           if (!animations.length) finish();
           else void Promise.allSettled(animations.map(animation => animation.finished)).then(() => { clearTimeout(timer); timer = setTimeout(check); });

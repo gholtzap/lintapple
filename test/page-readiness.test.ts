@@ -75,6 +75,22 @@ test('URL checks measure content that the page draws after it loads', async t =>
   }));
 });
 
+test('URL checks wait for a page that says it is busy', async t => {
+  const pages: Record<string, string> = {
+    '/busy-region': html('', '<main aria-busy="true"><p style="color:#ccc">Loading</p></main><script>setTimeout(()=>{const main=document.querySelector("main");main.removeAttribute("aria-busy");main.firstElementChild.style.color="#111"},900)</script>'),
+    '/progress': html('', '<main><div role="progressbar" aria-label="Loading"><p style="color:#ccc">Loading</p></div></main><script>setTimeout(()=>{document.querySelector("main").innerHTML="<p>Orders</p>"},900)</script>'),
+    '/always': html('', '<main aria-busy="true"><p>Orders</p></main><script></script>'),
+  };
+  const server = createServer((request, response) => { response.setHeader('content-type', 'text/html'); response.end(pages[request.url!] ?? ''); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  await Promise.all(Object.keys(pages).map(async path => {
+    const report = await checkUrl(origin + path, { viewports: [{ width: 390, height: 844 }], colorSchemes: ['light'] });
+    assert.deepEqual(report.findings.filter(item => item.rule === 'text-contrast'), [], path);
+  }));
+});
+
 test('URL checks measure a page after its entry animations end', async t => {
   const body = '<div class="count">1.71.0</div>';
   const page = (css: string) => html(`.count{overflow:hidden;height:24px;line-height:24px;${css}}@keyframes grow{from{height:0}}@keyframes turn{to{rotate:360deg}}`, body);

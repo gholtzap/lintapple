@@ -47,7 +47,7 @@ To check another URL or save a JSON report:
 npx lintapple http://localhost:3000 --json
 ```
 
-The URL check waits up to 3 seconds after the page loads until its requests and entry animations finish and it adds no elements for 150 ms. For a page that needs more time, add `--ready '[data-app-ready]'` with a selector that is visible when the page is ready.
+The URL check waits up to 3 seconds after the page loads until its requests and entry animations finish and it adds no elements for 150 ms. It also waits for a visible `aria-busy="true"` element, or a visible progress bar without `aria-valuenow`, to go away. For a page that needs more time, add `--ready '[data-app-ready]'` with a selector that is visible when the page is ready.
 
 ## Check source code
 
@@ -362,7 +362,7 @@ An `image-distortion` finding means that an `img` box stretches or squashes a ph
 
 ## Clipped text
 
-`content-clipping` reports text that an `overflow` or paint clip cuts. Above and below the text, the check measures the painted glyphs. A tight line height can clip the empty space in a line without a finding, but a cut capital, accent, or descender fails. The check uses the full line box for rotated text, vertical writing, underlined text, SVG text, and generated text.
+`content-clipping` reports text that an `overflow` or paint clip cuts. Above and below the text, the check measures the painted glyphs. A tight line height can clip the empty space in a line without a finding, but a cut capital, accent, or descender fails. When the same container cuts an element and the content inside it, the check reports the outer element only. The check uses the full line box for rotated text, vertical writing, underlined text, SVG text, and generated text.
 
 The check skips text that is inside `aria-hidden="true"` and has no visible part, such as a carousel slide that waits outside its frame. It still reports a slide that shows only part of its text.
 

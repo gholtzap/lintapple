@@ -62,6 +62,7 @@
     "layout-separation.test.js": 1200,
     "lazy-tooltip-plan.test.js": 17990,
     "numeric-cell-values.test.js": 2970,
+    "one-clipping-cause.test.js": 8570,
     "outside-viewport.test.js": 1410,
     "page-readiness.test.js": 1130,
     "page-states.test.js": 12510,
