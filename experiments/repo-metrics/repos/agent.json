@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/UltimateHackingKeyboard/agent",
+ "commit": "01c0794bf71017245ef022c89394a8490949ca30",
+ "site": "agent",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/"
+ ]
+}

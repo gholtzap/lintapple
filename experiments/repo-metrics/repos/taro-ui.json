@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/jd-opensource/taro-ui",
+ "commit": "182b5c7872be36e34ef2ec6f1ed400aa039a0c53",
+ "site": "taro-ui",
+ "base": "/taro-ui",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/taro-ui/",
+  "/taro-ui/components/tag.html",
+  "/taro-ui/components/curtain.html",
+  "/taro-ui/components/rate.html",
+  "/taro-ui/guide/introduction.html",
+  "/taro-ui/components/range.html"
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/IJMacD/rfc3339-iso8601",
+ "commit": "1e08d373b3073a53f738fc12bdab220429eec871",
+ "site": "rfc3339-iso8601",
+ "base": "/rfc3339-iso8601",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/rfc3339-iso8601/"
+ ]
+}

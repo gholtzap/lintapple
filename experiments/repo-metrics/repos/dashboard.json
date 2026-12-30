@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/zce/dashboard",
+ "commit": "2bde42783436359426df9b14d05d32972a655471",
+ "site": "dashboard",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

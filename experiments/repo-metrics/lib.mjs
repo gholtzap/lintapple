@@ -37,6 +37,8 @@ export async function serve() {
 const trackers = /(^|\.)(hm\.baidu\.com|google-analytics\.com|analytics\.google\.com|doubleclick\.net|googletagmanager\.com|cnzz\.com|mmstat\.com|clarity\.ms|hotjar\.com|plausible\.io|umami\.is|matomo\.cloud)$/;
 // Replay the first response from every other host, so each run sees the same page.
 export async function freeze(context) {
+  // A page that shows random values must show the same values in each run.
+  await context.addInitScript(() => { let seed = 7; Math.random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff; });
   await context.route(u => u.hostname !== '127.0.0.1' && u.protocol.startsWith('http'), async route => {
     const key = cache + createHash('sha1').update(route.request().url()).digest('hex');
     if (existsSync(key + '.json')) {

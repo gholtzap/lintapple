@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/apple-aiml-research/ml-symphony",
+ "commit": "6feef4d7b665ea2841bf72f2216e3b2c5939edbe",
+ "site": "ml-symphony",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/genindex.html",
+  "/_static/storybook-static/",
+  "/creation.html",
+  "/contributing.html",
+  "/start.html"
+ ]
+}

@@ -13,7 +13,7 @@ for full in sys.argv[1:]:
             p=os.path.relpath(os.path.join(b,f),d)
             if f.endswith('.html') and '404' not in f:
                 t=open(os.path.join(b,f),errors='replace').read(400000)
-                if (len(t)>600 or p=='index.html') and not re.search(r'http-equiv=.?refresh',t[:3000],re.I): html.append(p)
+                if (len(t)>600 or p=='index.html') and not re.search(r'http-equiv=.?refresh',re.sub(r'<noscript>.*?</noscript>','',t,flags=re.S|re.I)[:3000],re.I): html.append(p)
     html.sort(); R=random.Random(20261230)
     first=[p for p in html if p=='index.html']; rest=[p for p in html if p!='index.html']
     pages=first+R.sample(rest,min(5,len(rest)))

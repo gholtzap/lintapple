@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/cssnano/cssnano",
+ "commit": "1f9ff1494a473c15c3acd19baa99b5925ab8c99b",
+ "site": "cssnano",
+ "base": "/cssnano",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/cssnano/",
+  "/cssnano/docs/optimisations/minifyparams/",
+  "/cssnano/styles/docs/optimisations/normalizecharset/",
+  "/cssnano/styles/docs/optimisations/minifyselectors/",
+  "/cssnano/styles/docs/presets/",
+  "/cssnano/docs/optimisations/normalizetimingfunctions/"
+ ]
+}

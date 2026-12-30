@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/gsi-cyberjapan/gsimaps",
+ "commit": "238505f49cf738a6b0ad0330c968aaebc100006c",
+ "site": "gsimaps",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/globe/Apps/Sandcastle/gallery/Spheres and Ellipsoids.html",
+  "/globe/Apps/Sandcastle/gallery/CZML Cones and Cylinders.html",
+  "/globe/Apps/Sandcastle/gallery/KML.html",
+  "/link.html",
+  "/globe/Apps/Sandcastle/gallery/KML Tours.html"
+ ]
+}

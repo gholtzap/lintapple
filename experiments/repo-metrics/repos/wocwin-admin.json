@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/wocwin/wocwin-admin",
+ "commit": "81b52ebd8a17974b963b25c7b90079565def5aed",
+ "site": "wocwin-admin",
+ "base": "/wocwin-admin",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/wocwin-admin/"
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/maplibre/maputnik",
+ "commit": "8c77c87ab1c4c02a62f36c7a1df2a3d88e0b73cb",
+ "site": "maputnik",
+ "base": "/maputnik",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/maputnik/"
+ ]
+}

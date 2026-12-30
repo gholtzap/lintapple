@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/Esri/arcgis-rest-js",
+ "commit": "d4e7690fef1d968edd9e92e3a7ad504a07b5a731",
+ "site": "arcgis-rest-js",
+ "base": "/arcgis-rest-js",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/arcgis-rest-js/",
+  "/arcgis-rest-js/api/types/IExtent/",
+  "/arcgis-rest-js/api/feature-layer/updateAttachment/",
+  "/arcgis-rest-js/api/request/ArcGISRequestError/",
+  "/arcgis-rest-js/api/types/ISlide/",
+  "/arcgis-rest-js/api/portal/updateItemResource/"
+ ]
+}

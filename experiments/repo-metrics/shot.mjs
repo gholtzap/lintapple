@@ -1,0 +1,4 @@
+// Usage: REPO=… node shot.mjs route width selector out.png [scale]. Saves a close picture of one element.
+import { chromium } from 'playwright'; import { serve, freeze } from './lib.mjs';
+const [route, w, sel, file, k = 4] = process.argv.slice(2); const s = await serve(), b = await chromium.launch(); const x = await b.newContext({ viewport: { width: +w, height: +w < 500 ? 844 : 900 }, deviceScaleFactor: +k, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC' }); await freeze(x); const p = await x.newPage(); await p.goto(s.origin + route); await p.waitForTimeout(1500);
+const r = await p.evaluate(q => { const e = document.querySelector(q), z = e.getBoundingClientRect(); return [z.left + scrollX, z.top + scrollY, z.width, z.height]; }, sel); await p.screenshot({ path: file, fullPage: true, clip: { x: Math.max(0, r[0] - 30), y: Math.max(0, r[1] - 40), width: r[2] + 60, height: r[3] + 60 } }); console.log(r); await b.close(); s.close();

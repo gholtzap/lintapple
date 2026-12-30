@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/glumb/haa-configurator",
+ "commit": "16276ca149ba3f6ebb668746442fdbcc2f92ebfb",
+ "site": "haa-configurator",
+ "base": "/haa-configurator",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/haa-configurator/"
+ ]
+}
