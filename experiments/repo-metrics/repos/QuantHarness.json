@@ -1,0 +1,15 @@
+{
+ "url": "https://github.com/Y-Research-SBU/QuantHarness",
+ "commit": "aa6c669d0eb1a156bec04c70508980f525157141",
+ "site": "QuantHarness",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/templates/output.html",
+  "/templates/demo.html",
+  "/templates/demo_new.html"
+ ]
+}

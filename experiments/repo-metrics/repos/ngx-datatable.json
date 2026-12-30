@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/swimlane/ngx-datatable",
+ "commit": "46a4e51299ca6bbaf90a76bb2469ed654e1d3b2d",
+ "site": "ngx-datatable",
+ "base": "/ngx-datatable",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/ngx-datatable/",
+  "/ngx-datatable/assets/icons-reference.html"
+ ]
+}

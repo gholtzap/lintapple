@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/chbrown/rfc6902",
+ "commit": "4cd5f6f92a46ec48af31117405226d464e833dff",
+ "site": "rfc6902",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

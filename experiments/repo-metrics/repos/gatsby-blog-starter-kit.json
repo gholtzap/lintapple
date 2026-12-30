@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/DSchau/gatsby-blog-starter-kit",
+ "commit": "6d051562570e1362e7c13d260acb5637ff3b0610",
+ "site": "gatsby-blog-starter-kit",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/sample-post/",
+  "/tags/first/",
+  "/tags/latin/",
+  "/hello-world.html",
+  "/tags/"
+ ]
+}
