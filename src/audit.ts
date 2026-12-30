@@ -1160,6 +1160,16 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const inside = left - moveX < viewport.right && right - moveX > viewport.left && top - moveY < viewport.bottom && bottom - moveY > viewport.top;
     return inside && (Math.abs(moveX) >= width - 1 || Math.abs(moveY) >= height - 1) || movedByRule(el);
   };
+  // A bar can wait outside the box that clips it, such as the controls of a video player. A CSS rule for its open state moves it back.
+  const waitsOutside = (el: Element, clip: ReturnType<typeof contextFor>['clips'][number]) => {
+    for (let node: Element | null = el; node && node !== clip.element; node = parent(node)) {
+      if (!['absolute', 'fixed'].includes(styleOf(node).position)) continue;
+      const box = node.getBoundingClientRect();
+      const beyond = clip.x && (box.right <= clip.bounds.left || box.left >= clip.bounds.right) || clip.y && (box.bottom <= clip.bounds.top || box.top >= clip.bounds.bottom);
+      if (beyond && movedByRule(node)) return true;
+    }
+    return false;
+  };
   // A box that leaves the viewport takes its content with it. Report the box, and a child only when the child goes further.
   // A box that is fully outside covers its content at any distance.
   const outsideEdges = new Map<Element, Map<string, number>>();
@@ -1242,7 +1252,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const outer = ancestor !== el && reportedCuts.get(ancestor);
       return !!outer && outer.container === tightest!.element && [...cuts].every(([edge, amount]) => outer.cuts.has(edge) && (inline || amount <= outer.cuts.get(edge)! + 1));
     });
-    if (tightest && !sameCut) {
+    if (tightest && !sameCut && !context.clips.some(clip => waitsOutside(el, clip))) {
       const before = findings.length;
       add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
       if (findings.length > before) reportedCuts.set(el, { container: tightest.element, cuts });
@@ -1389,6 +1399,19 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     return below;
   };
+  // The background behind one part of an element, when no other box paints there.
+  const boxBackground = (el: Element, bounds: Bounds, inside = false) =>
+    present.some(node => !node.contains(el) && (inside || !el.contains(node)) && meets(boxOf(node), bounds) && paints(node)) ? null : layeredBackground(el, [bounds]);
+  // The place of a positioned label, such as the language name in the corner of a code block.
+  const generatedBox = (el: Element, style: CSSStyleDeclaration): Bounds | null => {
+    const { a, b, c, d } = transformFor(el);
+    if (style.position !== 'absolute' || styleOf(el).position === 'static' || parseFloat(style.zIndex) < 0 || a !== 1 || b || c || d !== 1 ||
+        ![style.transform, style.translate, style.rotate, style.scale].every(value => value === 'none')) return null;
+    const box = clientBounds(el), sum = (...names: string[]) => names.reduce((total, name) => total + parseFloat(style.getPropertyValue(name)), 0);
+    const left = box.left + sum('left', 'margin-left', 'border-left-width', 'padding-left'), top = box.top + sum('top', 'margin-top', 'border-top-width', 'padding-top');
+    const place = { left, top, right: left + sum('width'), bottom: top + sum('height') };
+    return Object.values(place).every(Number.isFinite) && place.right > place.left ? place : null;
+  };
   const paints = (node: Element) => node.matches('img, video, canvas, iframe, object, embed, svg') || paintsBackground(styleOf(node)) || ['::before', '::after'].some(pseudo => paintsBackground(getComputedStyle(node, pseudo)));
   // Generated text has no box of its own. Its area is the lines of its element, or the space beside a list item.
   const generatedBackground = (el: Element, pseudo: string) => {
@@ -1490,6 +1513,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         required = 3;
         if (data.messageKey === 'nonBmp') { deferred.push({ el, required }); continue; }
       }
+      // A code editor draws its colored text in another box behind a field with transparent text.
+      if (status === 'unresolved' && el instanceof HTMLTextAreaElement && el.value.trim() && clearColor(styleOf(el).webkitTextFillColor) &&
+          present.some(node => !node.contains(el) && node.textContent?.replace(/\s+/g, '') === el.value.replace(/\s+/g, '') && meets(boxOf(node), boxOf(el)))) continue;
       if (status === 'unresolved' && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && !el.value) {
         const field = styleOf(el);
         // Editors use a transparent field to receive keys. It never shows text.
@@ -1548,11 +1574,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // Use its color and background primitives without changing form values.
   contrast.setup(document);
   try {
+    // A search field can shrink to its icon until it has focus. It shows no text.
+    const collapsed = (el: Element) => { const { left, right } = clientBounds(el, 'content-box'); return right - left < 1; };
     for (const { el, required } of deferred) {
+      if (el instanceof HTMLInputElement && collapsed(el)) continue;
       const data = { expectedContrastRatio: `${required}:1` };
       try {
         const color = contrast.commons.color;
-        const background = color.getBackgroundColor(el), foreground = background && color.getForegroundColor(el, false, background);
+        const background = color.getBackgroundColor(el) ?? (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? boxBackground(el, clientBounds(el, 'content-box')) : null), foreground = background && color.getForegroundColor(el, false, background);
         const ratio = background && foreground ? color.getContrast(background, foreground) : NaN;
         if (!Number.isFinite(ratio)) reportContrast(el, 'unresolved', data, 'symbol or field background needs review');
         else if (ratio < required) reportContrast(el, 'failed', { ...data, contrastRatio: Math.floor(ratio * 100) / 100, fgColor: foreground!.toHexString(), bgColor: background!.toHexString() });
@@ -1653,11 +1682,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
           const own = new color.Color().parseString(textStyle.backgroundColor);
           let background = own.alpha === 1 && pseudo !== '::first-line' && pseudo !== '::first-letter' ? own : null;
           if (!background) {
-            if (['absolute', 'fixed'].includes(textStyle.position)) { reportContrast(el, 'unresolved', data, 'positioned pseudo-element background needs review', pseudo); continue; }
             // A boxless element paints its generated text on its parent box.
             let box: Element | null = el;
             while (box && styleOf(box).display === 'contents') box = parent(box);
-            let base = box && color.getBackgroundColor(box);
+            const positioned = ['absolute', 'fixed'].includes(textStyle.position), place = positioned ? generatedBox(el, textStyle) : null;
+            let base = positioned ? place && boxBackground(el, place, true) : box && color.getBackgroundColor(box);
+            if (positioned && !base) { reportContrast(el, 'unresolved', data, 'positioned pseudo-element background needs review', pseudo); continue; }
             if (!base && box === document.body && styleOf(document.documentElement).backgroundImage === 'none') {
               base = new color.Color().parseString(styleOf(document.documentElement).backgroundColor);
               if (base.alpha !== 1) base = null;
@@ -1699,6 +1729,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const data = { expectedContrastRatio: `${required}:1`, textColor: style.webkitTextFillColor || style.color };
       let unsupported = false, opaqueBackdrop = false;
       const content = clientBounds(el, 'content-box');
+      if (collapsed(el)) continue;
       for (let node: Element | null = el; node; node = parent(node)) {
         const nodeStyle = getComputedStyle(node);
         if (!opaqueBackdrop) {
@@ -1713,8 +1744,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       }
       try {
         // A closed menu can hold the field outside the viewport, where axe finds no background.
-        const covered = present.some(node => !node.contains(el) && !el.contains(node) && meets(boxOf(node), content) && paints(node));
-        const background = contrast.commons.color.getBackgroundColor(el) ?? (covered ? null : layeredBackground(el, [content]));
+        const background = contrast.commons.color.getBackgroundColor(el) ?? boxBackground(el, content);
         if (!background) { reportContrast(el, 'unresolved', data, 'placeholder background needs review'); continue; }
         const foreground = new contrast.commons.color.Color().parseString(style.webkitTextFillColor || style.color);
         foreground.alpha *= parseFloat(style.opacity);
