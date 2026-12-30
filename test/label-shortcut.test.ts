@@ -22,3 +22,8 @@ test('target-size measures the space around the whole target', () => auditCases(
   { name: 'items of an arrow-key list without space', html: rows(0, '<button class="item" tabindex="-1">NAME</button>'), expected: ['failed', 'failed', 'failed'] },
   { name: 'items of an arrow-key list with space', html: rows(4, '<button class="item" tabindex="-1">NAME</button>'), expected: [] },
 ]));
+
+test('label-consistency ignores a symbol without words', () => auditCases('symbol-label', 'label-consistency', [
+  { name: 'arrow', html: html('', '<button aria-label="Previous lesson">←</button><button aria-label="Close">✕</button>'), expected: [] },
+  { name: 'arrow and another word', html: html('', '<button aria-label="Previous lesson">← Next</button>'), expected: ['failed'] },
+]));

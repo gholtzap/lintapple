@@ -31,9 +31,8 @@ test('an opaque background isolates placeholder contrast from ancestor backdrop 
       [document.querySelector(f.selector)?.id ?? '', [f.status, f.contrastRatio]] as const)), findings);
     assert.deepEqual(results, {
       faint: ['failed', 1.66],
-      transparent: ['unresolved', undefined],
-      opacity: ['unresolved', undefined],
-      clipped: ['unresolved', undefined],
+      // The faded placeholder is #838980 on #f1f2f0. The other two are readable on the header.
+      opacity: ['failed', 3.2],
     });
   } finally { await browser.close(); }
 });

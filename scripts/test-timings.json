@@ -157,6 +157,7 @@
     "report-summary.test.js": 210,
     "scoped-page-audit.test.js": 690,
     "scrolled-contrast.test.js": 5400,
+    "small-screen.test.js": 5000,
     "source-cli.test.js": 7750,
     "source-rules.test.js": 7300,
     "stable-bounds-visibility.test.js": 900,

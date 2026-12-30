@@ -1499,6 +1499,49 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const foreground = color.flattenColors(new color.Color().parseString(style.webkitTextFillColor || style.color), background);
     return { ratio: color.getContrast(background, foreground), foreground: foreground.toHexString(), background: background.toHexString() };
   };
+  // A translucent panel can be opaque enough for each color behind it. The text on it is then readable when the page behind it moves or is blurred.
+  const panelText = (el: Element, required: number) => {
+    const color = contrast.commons.color, style = styleOf(el), rects: Bounds[] = textRects(el);
+    if (!(el instanceof HTMLElement) || !rects.length || style.textShadow !== 'none' || parseFloat(style.webkitTextStrokeWidth) > 0 || style.backgroundClip.includes('text')) return null;
+    // A panel can scroll. Text outside the part that shows comes into view at the same place as the other text.
+    const scroller = contextFor(el).ancestors.find(node => node !== el && !node.matches('html, body') && (scrolls(node, 'X') || scrolls(node, 'Y')));
+    const area = scroller && clientBounds(scroller), hidden = !!area && rects.some(rect => outside(area, rect, true, true).length);
+    const near = (value: number, start: number, end: number) => Math.min(Math.max(value, start + 1), end - 1);
+    const shown = hidden ? rects.map(rect => ({ left: near(rect.left, area!.left, area!.right), right: near(rect.right, area!.left, area!.right), top: near(rect.top, area!.top, area!.bottom), bottom: near(rect.bottom, area!.top, area!.bottom) })) : rects;
+    const panels: { node: Element; layer: ReturnType<InstanceType<typeof color.Color>['parseString']> }[] = [];
+    let covered = true;
+    for (let node: Element | null = el; node; node = parent(node)) {
+      const own = styleOf(node);
+      if (own.mixBlendMode !== 'normal' || !identityFilter(own.filter) || own.maskImage !== 'none' || own.display !== 'contents' && parseFloat(own.opacity) !== 1) return null;
+      const generated = ['::before', '::after'].some(pseudo => paintsBackground(getComputedStyle(node!, pseudo)));
+      const box = node.getBoundingClientRect(), place = hidden && node.contains(scroller!) ? shown : rects;
+      covered &&= !generated && own.backgroundImage === 'none' && (clearColor(own.backgroundColor) || !place.some(rect => outside(box, rect, true, true).length));
+      if (generated && !panels.length) return null;
+      if (covered && !clearColor(own.backgroundColor)) panels.push({ node, layer: new color.Color().parseString(own.backgroundColor) });
+      // This filter can change each color behind the box.
+      covered &&= identityFilter(own.backdropFilter);
+    }
+    const draws = (node: Element) => paints(node) || !!ownText(node).trim();
+    if (hidden && present.some(node => !node.contains(el) && !el.contains(node) && scroller!.contains(node) && rects.some(rect => meets(boxOf(node), rect)) && draws(node))) return null;
+    const covers = (node: Element) => !node.contains(el) && !el.contains(node) && !(hidden && scroller!.contains(node)) && draws(node);
+    const stacks = shown.flatMap(rect => [rect.left + 1, (rect.left + rect.right) / 2, rect.right - 1].map(x => document.elementsFromPoint(x, (rect.top + rect.bottom) / 2)));
+    // A box that ignores the pointer, or that is behind an open dialog, is not in these lists. It can be above or below the panel.
+    if (present.some(node => shown.some(rect => meets(boxOf(node), rect)) && covers(node) && !stacks.some(stack => stack.includes(node)))) return null;
+    const text = new color.Color().parseString(style.webkitTextFillColor || style.color);
+    for (const [index, { node }] of panels.entries()) {
+      if (hidden && !node.contains(scroller!)) continue;
+      // Each other box at the place of the text must be behind the panel.
+      if (stacks.some(stack => !stack.includes(node) || stack.slice(0, stack.indexOf(node)).some(covers))) return null;
+      // The page behind the panel has a color between black and white.
+      const ends = ['#000', '#fff'].map(value => panels.slice(0, index + 1).reduceRight((below, { layer }) => color.flattenColors(layer, below), new color.Color().parseString(value)));
+      const painted = ends.map(end => color.flattenColors(text, end)), ratios = ends.map((end, side) => color.getContrast(end, painted[side])), worst = ratios[0] < ratios[1] ? 0 : 1;
+      const [dark, light] = ends.map(end => end.getRelativeLuminance());
+      const between = painted.some(paint => { const level = paint.getRelativeLuminance(); return level >= dark && level <= light; });
+      if (Math.max(...ratios) < required || !between && Math.min(...ratios) >= required)
+        return { ratio: ratios[worst], foreground: painted[worst].toHexString(), background: ends[worst].toHexString() };
+    }
+    return null;
+  };
   // A separator or an arrow beside text is decoration. A symbol that is the only content of a control, or that has a name, must reach 3:1.
   const symbols = (text: string) => !!text.trim() && !/[\p{L}\p{N}*]/u.test(text);
   const ownText = (el: Element) => [...el.childNodes].map(node => node.nodeType === Node.TEXT_NODE ? node.textContent : '').join('');
@@ -1544,7 +1587,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (status === 'unresolved') {
         // axe does not measure text that shares its place with another box, also when that box is transparent.
         let layered: ReturnType<typeof layeredColors> = null;
-        try { layered = gradientText(el, required) ?? shadowedText(el, required) ?? layeredColors(el, (el instanceof HTMLInputElement ? /^(?:elmPartially|bgImage$|pseudoContent|bgOverlap)/ : /^(?:elmPartially|bgImage$|pseudoContent)/).test(data.messageKey ?? '')); } catch { /* An unparsed color stays unresolved. */ }
+        try { layered = gradientText(el, required) ?? shadowedText(el, required) ?? layeredColors(el, (el instanceof HTMLInputElement ? /^(?:elmPartially|bgImage$|pseudoContent|bgOverlap)/ : /^(?:elmPartially|bgImage$|pseudoContent)/).test(data.messageKey ?? '')) ?? panelText(el, required); } catch { /* An unparsed color stays unresolved. */ }
         if (layered && Number.isFinite(layered.ratio)) {
           if (layered.ratio < required) reportContrast(el, 'failed', { expectedContrastRatio: `${required}:1`, contrastRatio: Math.floor(layered.ratio * 100) / 100, fgColor: layered.foreground, bgColor: layered.background });
           continue;
@@ -1577,6 +1620,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (!repainted) continue;
     axeReported.add(el);
     const required = requiredContrast(el, styleOf(el));
+    try {
+      const panel = panelText(el, required);
+      if (panel && panel.ratio < required) reportContrast(el, 'failed', { expectedContrastRatio: `${required}:1`, contrastRatio: Math.floor(panel.ratio * 100) / 100, fgColor: panel.foreground, bgColor: panel.background });
+      if (panel) continue;
+    } catch { /* An unparsed color stays unresolved. */ }
     reportContrast(el, 'unresolved', { expectedContrastRatio: `${required}:1` }, 'filters or blend modes change the painted text and background colors');
   }
   for (const result of svgContrast) {
@@ -1744,7 +1792,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const data = { expectedContrastRatio: `${required}:1`, textColor: style.webkitTextFillColor || style.color };
       let unsupported = false, opaqueBackdrop = false;
       const content = clientBounds(el, 'content-box');
-      if (collapsed(el)) continue;
+      if (collapsed(el) || visuallyHidden(el)) continue;
       for (let node: Element | null = el; node; node = parent(node)) {
         const nodeStyle = getComputedStyle(node);
         if (!opaqueBackdrop) {

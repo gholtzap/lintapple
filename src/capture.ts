@@ -5,21 +5,37 @@ export interface Clip { x: number; y: number; width: number; height: number }
 
 export interface TextTools { visibility: ReturnType<typeof createVisibility>; painter: ReturnType<typeof createTextPainter> }
 
-// Run a measurement that repaints text and captures page areas as PNG data. Always restore the page and release the browser handles.
+// The end of a session sets the screen of the page to 800 by 600 pixels. Thus each session stays open until its page closes.
+const sessions = new WeakMap<Page, Promise<CDPSession | null>>();
+
+// Run a measurement that repaints text and captures page areas as PNG data. Always restore the page and release the tools.
 export async function withTextCapture<Result>(page: Page, measure: (tools: JSHandle<TextTools>, take: (clip: Clip, scale?: number) => Promise<string>) => Promise<Result>): Promise<Result> {
   const tools = await page.evaluateHandle<TextTools>(`({ visibility: (${createVisibility.toString()})(), painter: (${createTextPainter.toString()})() })`);
   let session: CDPSession | null | undefined;
+  // A capture outside the viewport resizes the page. Editors and maps then draw their content again.
+  const view = await page.evaluate(() => ({ right: scrollX || scrollY ? 0 : innerWidth, bottom: innerHeight, density: devicePixelRatio, screenWidth: screen.width, screenHeight: screen.height, type: screen.orientation.type, angle: screen.orientation.angle }));
+  // Only a mobile page has a screen that can turn.
+  const size = page.viewportSize(), mobile = view.type !== 'landscape-primary' || view.angle !== 0;
+  const inView = (clip: Clip) => clip.x + clip.width <= view.right && clip.y + clip.height <= view.bottom;
   try {
     return await measure(tools, async (clip, scale = 1) => {
       // Direct captures skip slow compression. Other browsers use the standard screenshot.
-      if (session === undefined) session = await page.context().newCDPSession(page).catch(() => null);
+      if (session === undefined) {
+        if (!sessions.has(page)) sessions.set(page, page.context().newCDPSession(page).catch(() => null));
+        session = await sessions.get(page)!;
+        // Without these values, a capture also changes the screen size. Rules for a small screen then stop, and the layout changes.
+        if (session && size) await session.send('Emulation.setDeviceMetricsOverride', {
+          ...size, deviceScaleFactor: view.density, screenWidth: view.screenWidth, screenHeight: view.screenHeight, mobile,
+          ...mobile && { screenOrientation: { type: view.type === 'portrait-primary' ? 'portraitPrimary' : 'landscapePrimary', angle: view.angle } },
+        });
+      }
       return session
-        ? (await session.send('Page.captureScreenshot', { clip: { ...clip, scale }, captureBeyondViewport: true, optimizeForSpeed: true })).data
+        ? (await session.send('Page.captureScreenshot', { clip: { ...clip, scale: Math.max(1, scale / view.density) }, captureBeyondViewport: !inView(clip), optimizeForSpeed: true })).data
         : (await page.screenshot({ clip, fullPage: true })).toString('base64');
     });
   } finally {
     try { await tools.evaluate(({ painter }) => painter.restore()); }
-    finally { await session?.detach(); await tools.dispose(); }
+    finally { await tools.dispose(); }
   }
 }
 
@@ -29,16 +45,18 @@ export function createTextPainter() {
   const sheets = new Map<Document | ShadowRoot, CSSStyleSheet>();
   return {
     supported: 'highlights' in CSS,
-    paint: async (nodes: Node[], color: string) => {
+    // A highlight cannot reach the text of a field. A field selector, such as #name::placeholder, repaints it.
+    paint: async (nodes: Node[], color: string, fields: string[] = []) => {
       const ranges = nodes.map(node => { const range = document.createRange(); range.selectNodeContents(node); return range; });
       const highlight = new Highlight(...ranges);
       highlight.priority = 2147483647;
       CSS.highlights.set(name, highlight);
-      for (const root of new Set(nodes.map(node => node.getRootNode()))) {
+      for (const root of new Set([...nodes.map(node => node.getRootNode()), ...fields.length ? [document] : []])) {
         // The page can remove text between two captures.
         if (!(root instanceof Document || root instanceof ShadowRoot)) continue;
         const sheet = sheets.get(root) ?? new CSSStyleSheet();
-        sheet.replaceSync(`::highlight(${name}){color:${color}!important;-webkit-text-fill-color:${color}!important}`);
+        const paint = `color:${color}!important;-webkit-text-fill-color:${color}!important`;
+        sheet.replaceSync(`::highlight(${name}){${paint}}${root === document ? fields.map(field => `${field}{${paint};transition:none!important}`).join('') : ''}`);
         // Constructed sheets also work under a strict content security policy.
         if (!sheets.has(root)) { sheets.set(root, sheet); root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]; }
       }
