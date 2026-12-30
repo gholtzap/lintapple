@@ -2,7 +2,8 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join, normalize, extname } from 'node:path';
+import { createRequire } from 'node:module';
+import { join, normalize, extname, resolve } from 'node:path';
 import { chromium } from 'playwright';
 export const repo = process.env.REPO ?? 'k8s-at-home-search';
 export const config = JSON.parse(readFileSync(new URL(`./repos/${repo}.json`, import.meta.url)));
@@ -11,7 +12,8 @@ export const label = process.env.LABEL ?? 'main';
 const base = new URL(`./out/${repo}/`, import.meta.url).pathname;
 export const out = `${base}${label}/`;
 mkdirSync(out, { recursive: true });
-export const lintapple = await import(`${process.env.DIST ?? '../..'}/dist/src/index.js`);
+const checkout = resolve(process.env.DIST ?? new URL('../..', import.meta.url).pathname);
+export const lintapple = await import(`${checkout}/dist/src/index.js`);
 const cache = base + 'external/';
 mkdirSync(cache, { recursive: true });
 export const routes = config.routes;
@@ -48,7 +50,9 @@ export async function freeze(context) {
   });
 }
 // checkUrl starts its own browser. Freeze its contexts without changing the checker.
+// The checkout under test can have its own copy of Playwright.
 export function freezeLaunches() {
+  const { chromium } = createRequire(checkout + '/package.json')('playwright');
   const launch = chromium.launch.bind(chromium);
   chromium.launch = async o => { const b = await launch(o); const n = b.newContext.bind(b); b.newContext = async c => { const x = await n(c); await freeze(x); return x; }; return b; };
 }
