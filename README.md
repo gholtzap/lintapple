@@ -47,7 +47,7 @@ To check another URL or save a JSON report:
 npx lintapple http://localhost:3000 --json
 ```
 
-The URL check waits up to 3 seconds after the page loads until its requests finish and it adds no elements for 150 ms. For a page that needs more time, add `--ready '[data-app-ready]'` with a selector that is visible when the page is ready.
+The URL check waits up to 3 seconds after the page loads until its requests and entry animations finish and it adds no elements for 150 ms. For a page that needs more time, add `--ready '[data-app-ready]'` with a selector that is visible when the page is ready.
 
 ## Check source code
 
@@ -206,6 +206,8 @@ The visual checks also skip positioned content that is at least 900px before the
 
 A skip link can wait outside the viewport until it has focus. The `viewport-bounds` check skips a positioned link to a page fragment, such as `href="#main"`, while the link is fully outside. It skips a link with `href="#"` only when a CSS rule changes the link on focus. Check the link again after it receives focus.
 
+A closed drawer can also wait outside the viewport. The check skips a positioned box that is fully outside when its transform moves it by its own width or height, or when a CSS rule for another state, such as `.drawer.open`, moves it. A rule for hover, focus, or another screen size does not count. Check the drawer again after it opens.
+
 A table cell that contains only a number must show its digits at the right content edge. A number is one amount, percentage, or time, such as `1,200`, `($1,200)`, `¥1,200`, `12.5%`, or `10:30`. Dates, version numbers, IP addresses, and phone numbers are not numbers in this check. When fewer than half of the values in a column are numbers, or exactly half, the check skips the column. It also skips a first column that only counts the rows. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
 
 The `tabular-numbers` check applies to `data-ui-number` values and numeric table cells. It measures the digits 0 to 9 in the font, font features, and letter spacing that paint each number. Equal widths pass, also without `font-variant-numeric: tabular-nums`. Different widths fail, also with that declaration, for example when the font has no tabular figures. The result applies to the fonts in the checked browser. A system font can have different digit widths on a different platform.
@@ -240,6 +242,8 @@ The first rule that matches a group supplies its alignment and item selectors. N
 A symbol, such as `☆` or `✓`, must have a contrast of at least 3:1 when it is the only content of a control, or when it has a `title`, an `aria-label`, or `role="img"`. Other symbols are decoration, such as a separator or an arrow beside text. The check skips them and emoji. An empty field is checked with its text color. A transparent field is skipped.
 
 The `label-consistency` check ignores a keyboard shortcut beside a label, such as `Search ⌘K`.
+
+Text that shares its place with a transparent box, or that leaves a box onto a page of the same color, is measured against that color.
 
 ## Text contrast over images and gradients
 
