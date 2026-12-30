@@ -122,3 +122,35 @@ test('text-contrast measures small and rotated SVG text', () => auditCases('smal
   { name: 'text smaller than a few pixels', html: html('', '<svg width="100" height="40" viewBox="0 0 2000 800" role="img" aria-label="Keys"><rect width="2000" height="800" fill="#333"/><text x="100" y="400" font-size="60" fill="#fff">Escape</text></svg>'), expected: [] },
   { name: 'pale text at a readable size', html: html('', '<svg width="100" height="40" role="img" aria-label="Keys"><text x="10" y="30" font-size="14" fill="#bbb">Escape</text></svg>'), expected: [failed] },
 ]));
+
+// The page behind the panel changes all the time.
+const frosted = (css: string, extra = '') => html(`canvas{position:absolute;inset:0;width:100%;height:300px}aside{position:fixed;top:20px;left:20px;width:240px;padding:16px;backdrop-filter:blur(12px);${css}}p{margin:0;font-size:16px}`,
+  `<canvas></canvas><aside><p>Orders for this month</p>${extra}</aside><script>const c=document.querySelector('canvas').getContext('2d');setInterval(()=>{for(let x=0;x<300;x+=30){c.fillStyle='hsl(0 0% '+Math.random()*100+'%)';c.fillRect(x,0,30,300)}},30)</script>`);
+test('text-contrast measures text on a panel over a page that moves', () => auditCases('frosted-panel', 'text-contrast', [
+  { name: 'readable on each color', html: frosted('background:rgba(255,255,255,.9);color:#222'), expected: [] },
+  { name: 'faint on each color', html: frosted('background:rgba(255,255,255,.9);color:#aaa'), expected: [failed] },
+  { name: 'panel that shows too much of the page', html: frosted('background:rgba(255,255,255,.2);color:#222'), expected: [unresolved] },
+  { name: 'text that is scrolled out of the panel', html: frosted('background:rgba(255,255,255,.9);color:#222;overflow:auto;white-space:nowrap', '<p style="width:max-content;padding-left:260px">Closed orders</p>'), expected: [] },
+  { name: 'faint text that is scrolled out of the panel', html: frosted('background:rgba(255,255,255,.9);color:#222;overflow:auto;white-space:nowrap', '<p style="width:max-content;padding-left:260px;color:#aaa">Closed orders</p>'), expected: [failed] },
+  { name: 'filter that inverts the layer behind the text', html: html('div{background:#fff}section{backdrop-filter:invert(1)}p{color:#222}', '<div><section><p>Orders for this month</p></section></div>'), expected: [failed] },
+  { name: 'dark layer over the text', html: frosted('background:rgba(255,255,255,.9);color:#222', '<i style="position:absolute;inset:0;background:rgba(0,0,0,.7);pointer-events:none"></i>').replace('setInterval', 'void '), expected: [failed] },
+]));
+
+const field = (css: string, attributes = 'placeholder="Search orders"') => html(`header{padding:16px;background:linear-gradient(90deg,#9ecc4c,#45b3b2)}input{width:220px;padding:4px 8px;border:0;font:16px system-ui;color:#fff;background:rgba(0,0,0,.7)}input::placeholder{color:#eee;opacity:1}${css}`, `<header><input aria-label="Search" ${attributes}></header>`);
+test('text-contrast measures a field over a gradient', () => auditCases('field-over-gradient', 'text-contrast', [
+  { name: 'readable placeholder', html: field(''), expected: [] },
+  { name: 'faint placeholder', html: field('input{background:rgba(0,0,0,.05)}'), expected: [failed] },
+  { name: 'faded placeholder', html: field('input::placeholder{opacity:.4}'), expected: [failed] },
+  { name: 'readable part beside a box with a shadow', html: field('input{background:#fff}input::placeholder{color:#757575}i{position:absolute;left:60px;top:8px;width:60px;height:60px;background:#222;box-shadow:0 0 0 3px rgba(0,0,0,.15)}').replace('</header>', '<i></i></header>'), expected: [] },
+  { name: 'faint part beside a box', html: field('input{background:#fff}input::placeholder{color:#aaa}i{position:absolute;left:60px;top:8px;width:60px;height:60px;background:#222}').replace('</header>', '<i></i></header>'), expected: [failed] },
+  { name: 'readable value', html: field('', 'value="Orders"'), expected: [] },
+  { name: 'faint value', html: field('input{background:rgba(0,0,0,.05)}', 'value="Orders"'), expected: [failed] },
+  { name: 'field that is only for scripts', html: field('input{position:absolute;clip:rect(0,0,0,0);width:1px;overflow:hidden}'), expected: [] },
+]));
+
+// The background moves less than one pixel between two captures.
+const drifting = (color: string) => html(`div{height:200px;padding:20px;background:repeating-linear-gradient(120deg,#123 0 90px,#234 90px 180px) 0 0/400px 3000px;animation:drift 2000s linear infinite}@keyframes drift{to{background-position:0 -3000px}}p{margin:0;font-size:20px;color:${color}}`, '<div><p>Orders for this month</p></div>');
+test('text-contrast measures text on a slow background', () => auditCases('slow-background', 'text-contrast', [
+  { name: 'readable text', html: drifting('#fff'), expected: [] },
+  { name: 'faint text', html: drifting('#567'), expected: [failed] },
+]));

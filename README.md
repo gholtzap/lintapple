@@ -241,7 +241,7 @@ The first rule that matches a group supplies its alignment and item selectors. N
 
 A symbol, such as `☆` or `✓`, must have a contrast of at least 3:1 when it is the only content of a control, or when it has a `title`, an `aria-label`, or `role="img"`. Other symbols are decoration, such as a separator or an arrow beside text. The check skips them and emoji. An empty field is checked with its text color. A transparent field is skipped.
 
-The `label-consistency` check ignores a keyboard shortcut beside a label, such as `Search ⌘K`.
+The `label-consistency` check ignores a keyboard shortcut beside a label, such as `Search ⌘K`. It also ignores a visible label without letters or digits, such as `←`, when the comparison has no clear result.
 
 Text that shares its place with a transparent box, or that leaves a box onto a page of the same color, is measured against that color. A background image that sits beside the text, such as the arrow of a select, does not prevent the measurement when CSS gives its width in pixels.
 
@@ -253,9 +253,13 @@ Some text has a background with no single computed color, such as a gradient, an
 
 Some text has a painted color that is different from its computed color: gradient text, text under a pale layer, and text in a faded box that has its own background. For this text, the check makes a larger capture and reads the color inside the solid parts of the glyphs. Gradient text fails when 25% of these parts are below the required ratio, and it passes when 90% meet it. Other text of this type fails when half of these parts are below the ratio, and it passes when 98% meet it. Text with an outline in another color passes when it is readable on the outline and beside it.
 
-The check skips text that is not visible: transparent text, text with an opacity below 3%, and a skip link that waits in an empty clip or behind the page.
+A translucent panel can have a background that moves or is blurred. The check calculates the contrast on this panel over black and over white. The text passes when it is readable for each color between them, and it fails when it is readable for none. Other text on the panel is measured from pixels.
 
-The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, moving backgrounds, images that have not loaded, covered text, struck-through text, other text shadows, strokes, filters, blend modes, and opacity below 30%. Pseudo-element text and text in child frames also stay `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. It does not change elements, attributes, or styles.
+Placeholders and field values are measured in the same way as other text. When an opaque box covers a part of the text, the check measures the other part.
+
+The check skips text that is not visible: transparent text, placeholders of visually hidden fields, text with an opacity below 3%, and a skip link that waits in an empty clip or behind the page.
+
+The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, backgrounds that move fast, images that have not loaded, covered text, struck-through text, other text shadows, strokes, filters, blend modes, and opacity below 30%. Pseudo-element text and text in child frames also stay `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. For fields, a temporary style sheet changes the text color. The measurement does not change elements, attributes, or layout.
 
 ## Text painted on other text
 

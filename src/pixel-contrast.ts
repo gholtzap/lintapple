@@ -34,7 +34,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
   const state = await tools.evaluateHandle(({ visibility, painter }, { selectors, required, bandPixels, maximumBands }) => {
     const { resolveSelector, textRects, parent } = visibility;
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-    type Target = { index: number; nodes: Node[]; color: number[]; alpha: number; opacity: number; glow: boolean; halo: boolean; exact: boolean; gradient: boolean; tucked: boolean; alone: boolean; renewed: boolean; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
+    type Target = { index: number; nodes: Node[]; field: string; color: number[]; alpha: number; opacity: number; glow: boolean; halo: boolean; exact: boolean; gradient: boolean; tucked: boolean; alone: boolean; renewed: boolean; unclear: boolean; covers: { left: number; top: number; right: number; bottom: number }[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
     const targets: Target[] = [];
     const bandHeight = bandPixels / document.documentElement.clientWidth / devicePixelRatio ** 2;
     const images = [...document.images].filter(image => !image.complete).map(image => image.getBoundingClientRect());
@@ -42,7 +42,11 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     for (const [index, selector] of selectors.entries()) {
       const el = supported ? resolveSelector(selector) : null;
       if (!(el instanceof HTMLElement)) continue;
-      const style = getComputedStyle(el);
+      // The text of a field has no text node. Its placeholder has a style of its own.
+      const input = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
+      if (input && (input.getRootNode() !== document || Math.abs(input.offsetWidth - input.getBoundingClientRect().width) > 1)) continue;
+      const placeholder = input?.matches(':placeholder-shown');
+      const style = getComputedStyle(el, placeholder ? '::placeholder' : undefined);
       // The computed text color must be the painted color.
       // A thin glow in the text color makes the glyphs heavier. The background is measured beside the glyphs, where the glow does not reach.
       const glow = style.textShadow.match(/^(rgba?\([^)]*\)) 0px 0px (?:0(?:\.\d+)?|1)px$/)?.[1] === style.webkitTextFillColor;
@@ -51,11 +55,11 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       // An outline in another color is a part of the background. The text passes only when it is readable on the outline and beside it.
       const halo = !glow && /^(?:rgb\([^)]*\)(?: -?[01]px){2} [01]px(?:, )?)+$/.test(style.textShadow);
       let plain = (style.textShadow === 'none' || glow || halo) && parseFloat(style.webkitTextStrokeWidth) === 0 && (gradient || !style.backgroundClip.includes('text')) &&
-        ['::first-line', '::first-letter'].every(pseudo => getComputedStyle(el, pseudo).webkitTextFillColor === style.webkitTextFillColor);
+        (!!input || ['::first-line', '::first-letter'].every(pseudo => getComputedStyle(el, pseudo).webkitTextFillColor === style.webkitTextFillColor));
       // Opacity fades the text only, when no box inside the faded group paints a background.
       // A skip link can wait in a box without a width, or behind the page, until it has focus.
       let tucked = false;
-      let opacity = 1, ownBackground = false, exact = false;
+      let opacity = placeholder ? parseFloat(style.opacity) : 1, ownBackground = false, exact = false;
       for (let node: Element | null = el; node && plain; node = parent(node)) {
         const effect = getComputedStyle(node);
         tucked ||= effect.position !== 'static' && parseFloat(effect.zIndex) < 0 || node instanceof HTMLElement && effect.overflowX === 'hidden' && effect.display !== 'inline' && (node.clientWidth < 1 || node.clientHeight < 1);
@@ -75,16 +79,28 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       const color = [...context!.getImageData(0, 0, 1, 1).data];
       const alpha = color[3] / 255;
       color[3] *= opacity;
-      const lines = textRects(el);
+      const fieldBox = () => {
+        const { left, top } = el.getBoundingClientRect(), box = getComputedStyle(el), px = (name: string) => parseFloat(box.getPropertyValue(name));
+        const x = left + input!.clientLeft + px('padding-left'), y = top + input!.clientTop + px('padding-top');
+        return [new DOMRect(x, y, input!.clientWidth - px('padding-left') - px('padding-right'), input!.clientHeight - px('padding-top') - px('padding-bottom'))];
+      };
+      const lines = input ? fieldBox() : textRects(el);
       // An image that loads later changes the background.
       if (images.some(image => lines.some(line => image.left < line.right && image.right > line.left && image.top < line.bottom && image.bottom > line.top))) continue;
+      // An opaque box can hide a part of the text. The border and the shadow of that box are not the background of the other part.
+      const above = lines.flatMap(line => [.05, .2, .35, .5, .65, .8, .95].flatMap(part => {
+        const stack = document.elementsFromPoint(line.left + (line.right - line.left) * part, (line.top + line.bottom) / 2);
+        return stack.slice(0, Math.max(0, stack.indexOf(el))).filter(node => !node.contains(el) && !el.contains(node));
+      }));
+      const covers = [...new Set(above)].filter(node => { const box = getComputedStyle(node); return /^rgb\(/.test(box.backgroundColor) && box.opacity === '1'; })
+        .map(node => node.getBoundingClientRect()).map(box => ({ left: box.left + scrollX - 4, top: box.top + scrollY - 4, right: box.right + scrollX + 4, bottom: box.bottom + scrollY + 4 }));
       const rects = lines.map(rect => ({ left: rect.left + scrollX, top: rect.top + scrollY, right: rect.right + scrollX, bottom: rect.bottom + scrollY }))
         .filter(rect => rect.right > 0 && rect.bottom > 0 && rect.left < document.documentElement.clientWidth);
       const top = Math.min(...rects.map(rect => rect.top)), bottom = Math.max(...rects.map(rect => rect.bottom));
       // Transparent text usually has another paint source.
       if (!color[3] && !gradient || !rects.length || bottom - top > bandHeight) continue;
       const nodes = [...el.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
-      targets.push({ index, nodes, color, alpha, opacity, glow, halo, exact, gradient, tucked, alone: false, renewed: false, rects, top, bottom });
+      targets.push({ index, nodes, field: input ? `${selector}${placeholder ? '::placeholder' : ''}` : '', color, alpha, opacity, glow, halo, exact, gradient, tucked, alone: false, renewed: false, unclear: false, rects, covers, top, bottom });
     }
     // Text that overlaps other measured text would remove part of its background.
     const separate = targets.filter(target => !targets.some(other => other !== target && other.top < target.bottom && other.bottom > target.top && target.rects.some(a => other.rects.some(b => {
@@ -141,7 +157,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     const measureBand = async (band: number, clip: Clip, scale: number): Promise<Result[]> => {
       const images: string[] = [];
       for (const paint of ['transparent', 'black', 'white', 'transparent']) {
-        await state.evaluate((value, { band, paint }) => value.painter.paint(value.bands[band].targets.flatMap(value.refresh), paint), { band, paint });
+        await state.evaluate((value, { band, paint }) => value.painter.paint(value.bands[band].targets.flatMap(value.refresh), paint, value.bands[band].targets.flatMap(target => target.field || [])), { band, paint });
         images.push(await take(clip, scale));
       }
       return state.evaluate(async (value, { band, images, scale }) => {
@@ -150,13 +166,13 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         const [hidden, black, white, again] = pixels;
         const luminance = (rgb: number[]) => rgb.map(value => { value /= 255; return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4; }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
         const scaleX = width / clip.width, scaleY = height / clip.height;
+        const covered = ({ covers }: { covers: { left: number; top: number; right: number; bottom: number }[] }, x: number, y: number) =>
+          covers.some(box => x / scaleX + clip.x > box.left && x / scaleX + clip.x < box.right && y / scaleY + clip.y > box.top && y / scaleY + clip.y < box.bottom);
         const css = (rgb: number[]) => `#${rgb.map(value => Math.round(value).toString(16).padStart(2, '0')).join('')}`;
         const ratioOf = (one: number[], two: number[]) => { const a = luminance(one), b = luminance(two); return (Math.max(a, b) + .05) / (Math.min(a, b) + .05); };
         // Inside a solid part of a glyph, the black and white captures give the painted color of each layer above and below the text.
-        const exactSamples = (target: typeof targets[number], strongest: number) => {
+        const exactSamples = (target: typeof targets[number]) => {
           const found: { ratio: number; foreground: number[]; background: number[] }[] = [];
-          const level = (i: number) => Math.min(white[i] - black[i], white[i + 1] - black[i + 1], white[i + 2] - black[i + 2]) >= strongest - 2;
-          if (strongest < 60) return found;
           const strength = (i: number) => Math.max(white[i] - black[i], white[i + 1] - black[i + 1], white[i + 2] - black[i + 2]);
           // The background of gradient text is the nearest pixel in the same line without a glyph.
           const beside = (x: number, y: number) => {
@@ -167,8 +183,11 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           for (const rect of target.rects) {
             const endX = Math.min(width, Math.ceil((rect.right - clip.x) * scaleX)) - 1, endY = Math.min(height, Math.ceil((rect.bottom - clip.y) * scaleY)) - 1;
             for (let y = Math.max(1, Math.floor((rect.top - clip.y) * scaleY)); y < endY; y++) for (let x = Math.max(1, Math.floor((rect.left - clip.x) * scaleX)); x < endX; x++) {
-              if (![-1, 0, 1].every(dy => [-1, 0, 1].every(dx => level(((y + dy) * width + x + dx) * 4)))) continue;
-              const i = (y * width + x) * 4, shown = [hidden[i], hidden[i + 1], hidden[i + 2]], background = target.gradient ? beside(x, y) : shown;
+              // The paint is the same at each pixel of a solid part. It changes at the edge of a glyph.
+              if (covered(target, x, y)) continue;
+              const i = (y * width + x) * 4, level = strength(i);
+              if (level < 60 || ![-1, 0, 1].every(dy => [-1, 0, 1].every(dx => Math.abs(strength(((y + dy) * width + x + dx) * 4) - level) <= 2))) continue;
+              const shown = [hidden[i], hidden[i + 1], hidden[i + 2]], background = target.gradient ? beside(x, y) : shown;
               if (!background) continue;
               const foreground = target.gradient ? shown : background.map((channel, index) => channel * (1 - target.alpha) + (black[i + index] + (white[i + index] - black[i + index]) * target.color[index] / 255) * target.alpha);
               found.push({ ratio: ratioOf(background, foreground), foreground, background });
@@ -181,14 +200,19 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           const samples: Sample[] = [], around: Sample[] = [];
           const known = new Map<number, Sample>();
           const painted = (i: number) => Math.min(white[i] - black[i], white[i + 1] - black[i + 1], white[i + 2] - black[i + 2]);
-          let strongest = 0;
+          let strongest = 0, seen = 0, moved = 0;
           for (const rect of target.rects) {
             const endX = Math.min(width, Math.ceil((rect.right - clip.x) * scaleX)), endY = Math.min(height, Math.ceil((rect.bottom - clip.y) * scaleY));
             for (let y = Math.max(0, Math.floor((rect.top - clip.y) * scaleY)); y < endY; y++) for (let x = Math.max(0, Math.floor((rect.left - clip.x) * scaleX)); x < endX; x++) {
+              if (covered(target, x, y)) continue;
               const i = (y * width + x) * 4;
               // A background that moves has no single contrast ratio.
               // The browser can scale a photo with a small difference between two captures.
-              if ([0, 1, 2].some(channel => Math.abs(hidden[i + channel] - again[i + channel]) > 4)) return [{ index: target.index, status: 'moving', ratio: 0, foreground: '', background: '' }];
+              const change = Math.max(...[0, 1, 2].map(channel => Math.abs(hidden[i + channel] - again[i + channel])));
+              if (change > 24) return [{ index: target.index, status: 'moving', ratio: 0, foreground: '', background: '' }];
+              seen++;
+              // A slow background changes a few pixels a little. The other pixels give the result.
+              if (change > 4) { moved++; continue; }
               const paint = painted(i);
               const beside = paint <= 2 && (x > 1 && painted(i - 8) > 25 || x < width - 2 && painted(i + 8) > 25);
               if (paint <= 25 && !beside) continue;
@@ -204,21 +228,22 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
               (beside ? around : samples).push(sample);
             }
           }
+          if (moved > seen / 20) return [{ index: target.index, status: 'moving', ratio: 0, foreground: '', background: '' }];
           const unmeasured = (status: 'thin' | 'passed'): Result[] => [{ index: target.index, status, ratio: 0, foreground: '', background: '' }];
           if (target.tucked && !strongest && !samples.length && target.nodes.length && target.nodes.every(node => node.isConnected)) return unmeasured('passed');
           // The page created the text again between two captures.
           if (samples.length < 8 && target.renewed && scale === 1) return [{ index: target.index, status: 'moving', ratio: 0, foreground: '', background: '' }];
           if (samples.length < 8) return [];
           // Thin glyphs do not fill a pixel. A larger capture shows if the text is thin or covered.
-          if (target.exact || target.gradient || strongest < 230 * target.opacity) {
+          if (target.exact || target.gradient || strongest < 230 * target.opacity || target.unclear) {
             if (scale === 1) return unmeasured('thin');
-            const solid = exactSamples(target, strongest);
+            const solid = exactSamples(target);
             if (!solid.length) return unmeasured('thin');
             solid.sort((a, b) => a.ratio - b.ratio);
             // One part of a photo or a gradient can be close to the text color. Report the text when a large part of it is hard to read.
             const required = value.required[target.index], part = solid[Math.floor((solid.length - 1) * (target.gradient ? .25 : .5))];
             const status = part.ratio < required ? 'failed' : solid[Math.floor((solid.length - 1) * (target.gradient ? .1 : .02))].ratio >= required ? 'passed' : null;
-            return status && !(status === 'failed' && target.alone) ? [{ index: target.index, status, ratio: Math.floor(part.ratio * 100) / 100, foreground: css(part.foreground), background: css(part.background) }] : [];
+            return status && !(status === 'failed' && (target.alone || target.unclear)) ? [{ index: target.index, status, ratio: Math.floor(part.ratio * 100) / 100, foreground: css(part.foreground), background: css(part.background) }] : [];
           }
           if ((target.glow || target.halo) && around.length < 8) return [];
           for (const list of [samples, around]) list.sort((a, b) => a.ratio - b.ratio);
@@ -231,7 +256,10 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           if (at(.02).ratio >= required && (!target.halo || at(.02, around).ratio >= required)) return [{ ...result, status: 'passed' }];
           if (target.halo) return [];
           // A copy of the text behind itself does not make the text hard to read. The pixels beside the glyphs must fail too.
-          return !target.alone && worst.ratio < required && worst.ratio >= 1.1 && around.length && at(share, around).ratio < required ? [{ ...result, status: 'failed' }] : [];
+          if (!target.alone && worst.ratio < required && worst.ratio >= 1.1 && around.length && at(share, around).ratio < required) return [{ ...result, status: 'failed' }];
+          // A close capture can show that the text is readable. It cannot show a problem that the first capture did not show.
+          target.unclear = true;
+          return scale === 1 ? unmeasured('thin') : [];
         });
       }, { band, images, scale });
     };
