@@ -72,6 +72,18 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
       add('aria-reference', el, `${attr}: ${missing.join(', ') || 'empty reference'}`, 'ARIA references to existing element IDs', 'Correct the IDs or render the referenced elements.', null, { status: 'failed', category: 'accessibility' });
     }
   }
+  const ownText = (el: Element) => [...el.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent ?? '').join(' ').trim();
+  // WCAG 2.5.8: a circle of 24px on a small target must not touch another target, or the circle of another small target.
+  const spaced = (el: Element, neighbors: Element[]) => {
+    const size = 24, { left, right, top, bottom } = el.getBoundingClientRect(), x = (left + right) / 2, y = (top + bottom) / 2;
+    const hit = (el.getRootNode() as Document | ShadowRoot).elementFromPoint(x, y);
+    return !!hit && el.contains(hit) && neighbors.length > 0 && neighbors.every(other => {
+      const box = other.getBoundingClientRect();
+      if (Math.hypot(x - Math.min(Math.max(x, box.left), box.right), y - Math.min(Math.max(y, box.top), box.bottom)) < size / 2) return false;
+      return box.width >= size && box.height >= size || Math.hypot(x - (box.left + box.right) / 2, y - (box.top + box.bottom) / 2) >= size;
+    });
+  };
+  const listItem = (el: Element) => el.matches('button[tabindex="-1"], a[href][tabindex="-1"]') && /\p{L}{3}/u.test(el.textContent ?? '');
   const scope = new Set(elements);
   const reported = new Set<string>();
   const wrongChildren: { el: Element; children: Set<Element> }[] = [];
@@ -80,6 +92,9 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
     for (const [status, results] of [['failed', result.violations], ['unresolved', result.incomplete]] as const) {
       for (const rule of results) for (const node of rule.nodes) {
         const el = node.element;
+        // A list that uses the arrow keys keeps its items out of the tab order. A user can still select them with a pointer.
+        const listed = rule.id === 'target-size' && status === 'unresolved' && listItem(el) && rule.nodes.filter(other => listItem(other.element) && other.element.classList[0] === el.classList[0]).length > 2;
+        const close = [...node.any, ...node.all, ...node.none].flatMap(check => check.relatedNodes ?? []).flatMap(related => related.element ?? []);
         if (!scope.has(el) || !visible(el)) continue;
         // An aria-reference finding already names a missing ID. Keep the engine result only when it is about another attribute.
         if (rule.id === 'aria-valid-attr-value') {
@@ -87,14 +102,20 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
           if (attributes.length && attributes.every(attribute => brokenReferences.get(el)?.includes(attribute))) continue;
         }
         const id = rules[rule.id];
+        let visibleLabel = '';
         if (id === 'form-label' && ariaHidden(el)) continue;
         if (rule.id === 'label-content-name-mismatch') {
           // A keyboard shortcut beside the label is a hint. It is not part of the label.
           const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-          const shown = engine.commons.text.visible(el).trim(), keys = [...el.querySelectorAll('kbd')].map(key => key.textContent?.trim()).join('');
+          // Text for screen readers, such as text at an opacity of 0.01, is not part of the visible label.
+          const unseen = descendants(el).some(node => !visible(node) && getComputedStyle(node).display !== 'none' && ownText(node));
+          const shown = (unseen ? [el, ...descendants(el)].filter(visible).map(ownText).join(' ') : engine.commons.text.visible(el)).trim(), keys = [...el.querySelectorAll('kbd')].map(key => key.textContent?.trim()).join('');
           const label = plain(keys && plain(shown).endsWith(plain(keys)) ? plain(shown).slice(0, -plain(keys).length || undefined) : shown.replace(/(?:(?:[⌘⌃⌥⇧]|ctrl|cmd)[\s+-]*)+(?:[\p{L}\p{N}/.,]|enter|esc)?$/iu, ''));
-          if (label && plain(engine.commons.text.accessibleText(el)).includes(label)) continue;
+          if ((label || unseen) && plain(engine.commons.text.accessibleText(el)).includes(label)) continue;
+          visibleLabel = shown;
         }
+        // The engine cuts a target into pieces when an icon covers a part of it. It then measures from the center of a thin piece.
+        if (rule.id === 'target-size' && spaced(el, close)) continue;
         // A child with a wrong role is an error for each parent role around it. Report it once, on the outer parent.
         if (rule.id === 'aria-required-children' && status === 'failed') {
           const children = new Set([...node.any, ...node.all, ...node.none].flatMap(check => check.relatedNodes ?? []).flatMap(related => related.element ?? []));
@@ -109,10 +130,10 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
         let actual = status === 'failed' && failure || messages || rule.description;
         if (status === 'failed' && rule.id === 'label-content-name-mismatch') {
           const quote = (text: string) => `"${text.trim().length > 80 ? `${text.trim().slice(0, 79)}…` : text.trim()}"`;
-          actual = `${quote(engine.commons.text.visible(el))} with the name ${quote(engine.commons.text.accessibleText(el))}`;
+          actual = `${quote(visibleLabel)} with the name ${quote(engine.commons.text.accessibleText(el))}`;
         }
         add(id, el, actual, expected, `${fix} See ${rule.helpUrl}`, null,
-          { status, category: 'accessibility', sourceRule: rule.id, helpUrl: rule.helpUrl });
+          { status: listed && close.length ? 'failed' : status, category: 'accessibility', sourceRule: rule.id, helpUrl: rule.helpUrl });
       }
     }
     const refs = (el: Element) => (el as Element & { ariaLabelledByElements?: readonly Element[] | null }).ariaLabelledByElements ?? (el.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean).map(id => byId(el, id));

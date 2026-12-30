@@ -14,7 +14,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.before);
     document.querySelector(rule.after);
   }
-  const { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles } = visibility;
+  const { visuallyHidden, clippedAway, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles } = visibility;
   const roots = options?.scope && visibility.scopeRoots(options.scope);
   const inReportScope = (el: Element): boolean => {
     if (!roots) return true;
@@ -771,6 +771,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (position === 'fixed' && !block) break;
       containingBlock = ['absolute', 'fixed'].includes(position) ? block ?? document.documentElement : null;
     }
+    // The box of a nested svg holds its content, not its view. The view is an area in the coordinates of the outer svg.
+    const nestedView = (node: Element) => {
+      const matrix = node instanceof SVGSVGElement && node.ownerSVGElement ? (node.parentElement as Element as SVGGraphicsElement).getScreenCTM?.() : null;
+      if (!matrix) return null;
+      const { x, y, width, height } = node as SVGSVGElement, left = x.baseVal.value, top = y.baseVal.value;
+      const corners = [[left, top], [left + width.baseVal.value, top], [left, top + height.baseVal.value], [left + width.baseVal.value, top + height.baseVal.value]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(matrix));
+      return { left: Math.min(...corners.map(point => point.x)), right: Math.max(...corners.map(point => point.x)), top: Math.min(...corners.map(point => point.y)), bottom: Math.max(...corners.map(point => point.y)) };
+    };
     const clips = ancestors.filter(node => node instanceof SVGSVGElement || node instanceof HTMLElement && !['inline', 'contents'].includes(styleOf(node).display)).map(node => {
       const style = styleOf(node);
       const paint = containsPaint(style);
@@ -780,7 +788,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const overflowY = paint && viewportY === 'visible' ? 'clip' : viewportY;
       return { element: node, overflowX, overflowY, x: /^(hidden|clip)$/.test(overflowX) || /^(auto|scroll)$/.test(overflowX) && !scrolls(node, 'X'), y: /^(hidden|clip)$/.test(overflowY) || /^(auto|scroll)$/.test(overflowY) && !scrolls(node, 'Y') };
     }).filter(clip => clip.x || clip.y).map(clip => {
-      const base = clientBounds(clip.element);
+      const base = nestedView(clip.element) ?? clientBounds(clip.element);
       const x = clip.overflowX === 'clip', y = clip.overflowY === 'clip';
       const expanded = x || y ? overflowClipBounds(clip.element) : base;
       return { ...clip, bounds: {
@@ -1252,7 +1260,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const outer = ancestor !== el && reportedCuts.get(ancestor);
       return !!outer && outer.container === tightest!.element && [...cuts].every(([edge, amount]) => outer.cuts.has(edge) && (inline || amount <= outer.cuts.get(edge)! + 1));
     });
-    if (tightest && !sameCut && !context.clips.some(clip => waitsOutside(el, clip))) {
+    if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip))) {
       const before = findings.length;
       add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
       if (findings.length > before) reportedCuts.set(el, { container: tightest.element, cuts });
@@ -1347,8 +1355,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const paintsBackground = (style: CSSStyleDeclaration) => style.backgroundImage !== 'none' || !clearColor(style.backgroundColor);
   // A small image can sit beside the text, such as the arrow of a select.
   const imageBeside = (node: Element, style: CSSStyleDeclaration, rects: Bounds[]) => {
-    const width = parseFloat(style.backgroundSize);
-    if (/,(?![^(]*\))/.test(style.backgroundImage) || style.backgroundRepeat !== 'no-repeat' || !/^[\d.]+px\b/.test(style.backgroundSize) || style.backgroundOrigin !== 'padding-box' || style.backgroundAttachment !== 'scroll') return false;
+    // An inline svg without a background size keeps its own width.
+    const own = style.backgroundSize === 'auto' ? style.backgroundImage.match(/^url\("data:image\/svg\+xml[^>]*?\swidth=\\?['"]([\d.]+)(?:px)?\\?['"]/)?.[1] : undefined;
+    const width = parseFloat(own ?? style.backgroundSize), images = own ? '' : style.backgroundImage;
+    if (/,(?![^(]*\))/.test(images) || style.backgroundRepeat !== 'no-repeat' || !own && !/^[\d.]+px\b/.test(style.backgroundSize) || style.backgroundOrigin !== 'padding-box' || style.backgroundAttachment !== 'scroll') return false;
     const area = clientBounds(node), free = area.right - area.left - width, position = style.backgroundPositionX;
     const end = position.match(/^(?:right |calc\(100% - )([\d.]+)px\)?$/), share = position.match(/^([\d.]+)%$/), start = position.match(/^([\d.]+)px$/);
     if (!end && !share && !start) return false;
@@ -1432,7 +1442,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const color = contrast.commons.color, style = styleOf(el), rects: Bounds[] = textRects(el), container = parent(el);
     const image = style.backgroundImage;
     if (!rects.length || !container || style.backgroundClip !== 'text' || !clearColor(style.webkitTextFillColor || style.color) || !clearColor(style.backgroundColor)) return null;
-    if (!/^(?:linear|radial|conic)-gradient\((?:[^()]|\([^()]*\))*\)$/.test(image) || style.textShadow !== 'none' || parseFloat(style.webkitTextStrokeWidth) > 0 || parseFloat(style.opacity) !== 1 || !identityFilter(style.filter) || style.mixBlendMode !== 'normal') return null;
+    if (!/^(?:-webkit-)?(?:linear|radial|conic)-gradient\((?:[^()]|\([^()]*\))*\)$/.test(image) || style.textShadow !== 'none' || parseFloat(style.webkitTextStrokeWidth) > 0 || parseFloat(style.opacity) !== 1 || !identityFilter(style.filter) || style.mixBlendMode !== 'normal') return null;
     const stops = (image.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsla?|hwb)\([^()]*\)/g) ?? []).map(value => new color.Color().parseString(value));
     if (stops.length < 2 || stops.some(stop => stop.alpha !== 1)) return null;
     if (present.some(node => !node.contains(el) && !el.contains(node) && rects.some(rect => meets(boxOf(node), rect)) && paints(node))) return null;
@@ -1445,14 +1455,15 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const best = ratios.indexOf(Math.max(...ratios));
     return { ratio: ratios[best], foreground: stops[best].toHexString(), background: background.toHexString() };
   };
-  // The text of the chosen option can be shorter than the select, and then it does not reach the arrow.
-  const optionBounds = (el: HTMLSelectElement): Bounds => {
-    const bounds = clientBounds(el, 'content-box'), style = styleOf(el), text = el.selectedOptions[0]?.label ?? '';
+  // The text of a chosen option or a placeholder can be shorter than its field, and then it does not reach an arrow or another box at the end.
+  const lineBounds = (el: HTMLElement, style: CSSStyleDeclaration, text: string): Bounds => {
+    const bounds = clientBounds(el, 'content-box');
     glyphContext ??= document.createElement('canvas').getContext('2d');
-    if (!glyphContext || el.multiple || el.size > 1 || style.direction !== 'ltr' || !['start', 'left'].includes(style.textAlign) || style.textTransform !== 'none' || style.letterSpacing !== 'normal') return bounds;
+    if (!glyphContext || style.direction !== 'ltr' || !['start', 'left'].includes(style.textAlign) || style.textTransform !== 'none' || style.letterSpacing !== 'normal') return bounds;
     glyphContext.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     return { ...bounds, right: Math.min(bounds.right, bounds.left + glyphContext.measureText(text).width * scaleFor(el).x + 2) };
   };
+  const optionBounds = (el: HTMLSelectElement): Bounds => el.multiple || el.size > 1 ? clientBounds(el, 'content-box') : lineBounds(el, styleOf(el), el.selectedOptions[0]?.label ?? '');
   // A shadow only changes the background beside the glyphs. The result is certain when the text passes, or fails, on every mix of the background and the shadows.
   const shadowedText = (el: Element, required: number) => {
     const color = contrast.commons.color, style = styleOf(el), rects: Bounds[] = textRects(el);
@@ -1473,7 +1484,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const color = contrast.commons.color, style = styleOf(el);
     const { ancestors } = contextFor(el);
     const scroller = ancestors.find(node => node !== el && (scrolls(node, 'X') || scrolls(node, 'Y')));
-    const rects: Bounds[] = el instanceof HTMLSelectElement ? [optionBounds(el)] : textRects(el);
+    const field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+    const rects: Bounds[] = el instanceof HTMLSelectElement ? [optionBounds(el)] : field ? [clientBounds(el, 'content-box')] : textRects(el);
     if (!rects.length || !(el instanceof HTMLElement)) return null;
     const area = scroller && clientBounds(scroller);
     const scrolled = !!area && rects.some(rect => outside(area, rect, true, true).length);
@@ -1504,6 +1516,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (!inScope.has(el) || !visible(el) || el.closest('button:disabled, [aria-disabled="true"]')) continue;
       if (el.matches('input:placeholder-shown, textarea:placeholder-shown') && el.getAttribute('placeholder')?.trim()) continue;
       if (svgContrast.some(result => resolveSelector(result.selector) === el)) continue;
+      // Text in an empty clip or a transparent color is not shown. A gradient or a shadow can still draw transparent text.
+      const paint = styleOf(el);
+      if (clippedAway(el) || !el.matches('input, textarea, select') && clearColor(paint.webkitTextFillColor || paint.color) && !paint.backgroundClip.includes('text') && paint.textShadow === 'none' && parseFloat(paint.webkitTextStrokeWidth) === 0) continue;
       const check = [...node.any, ...node.all, ...node.none].find(check => check.id === 'color-contrast');
       const data = { ...check?.data };
       let required = requiredContrast(el, styleOf(el));
@@ -1529,7 +1544,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (status === 'unresolved') {
         // axe does not measure text that shares its place with another box, also when that box is transparent.
         let layered: ReturnType<typeof layeredColors> = null;
-        try { layered = gradientText(el, required) ?? shadowedText(el, required) ?? layeredColors(el, /^(?:elmPartially|bgImage$)/.test(data.messageKey ?? '')); } catch { /* An unparsed color stays unresolved. */ }
+        try { layered = gradientText(el, required) ?? shadowedText(el, required) ?? layeredColors(el, (el instanceof HTMLInputElement ? /^(?:elmPartially|bgImage$|pseudoContent|bgOverlap)/ : /^(?:elmPartially|bgImage$|pseudoContent)/).test(data.messageKey ?? '')); } catch { /* An unparsed color stays unresolved. */ }
         if (layered && Number.isFinite(layered.ratio)) {
           if (layered.ratio < required) reportContrast(el, 'failed', { expectedContrastRatio: `${required}:1`, contrastRatio: Math.floor(layered.ratio * 100) / 100, fgColor: layered.foreground, bgColor: layered.background });
           continue;
@@ -1744,7 +1759,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       }
       try {
         // A closed menu can hold the field outside the viewport, where axe finds no background.
-        const background = contrast.commons.color.getBackgroundColor(el) ?? boxBackground(el, content);
+        const background = contrast.commons.color.getBackgroundColor(el) ?? boxBackground(el, el instanceof HTMLInputElement ? lineBounds(el, style, el.placeholder) : content);
         if (!background) { reportContrast(el, 'unresolved', data, 'placeholder background needs review'); continue; }
         const foreground = new contrast.commons.color.Color().parseString(style.webkitTextFillColor || style.color);
         foreground.alpha *= parseFloat(style.opacity);

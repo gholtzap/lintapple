@@ -65,7 +65,8 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
           const rgba = [...context.getImageData(0, 0, 1, 1).data];
           const alpha = rgba[3] / 255 * parseFloat(style.fillOpacity);
           const declarations = Array.from(el.style, property => ({ property, value: el.style.getPropertyValue(property), priority: el.style.getPropertyPriority(property) }));
-          return { el, selector: selector(el), originalStyle: el.getAttribute('style'), declarations, painted: false, shared: sharesPaint(el), reason,
+          return { el, selector: selector(el), originalStyle: el.getAttribute('style'), declarations, painted: false, // Pixels cannot show the color of text this small. The font-size rule reports its size.
+            shared: size < 5 || sharesPaint(el), reason,
             rgba: [...rgba.slice(0, 3), alpha], rect: { x: bounds.x + scrollX, y: bounds.y + scrollY, width: bounds.width, height: bounds.height },
             required: size >= 24 || size >= 56 / 3 && parseFloat(style.fontWeight) >= 700 ? 3 : 4.5 };
         });
@@ -114,26 +115,28 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
             }
             const luminance = (rgb: number[]) => rgb.map(value => { value /= 255; return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4; }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
             // The browser can draw the same curve with a small difference between two captures.
-            const noise = 4, stable = rasters[0].every((channel, index) => Math.abs(channel - rasters[3][index]) <= noise);
+            const noise = 4;
             return value.texts.map((text): SvgContrast => {
               const base = { selector: text.selector, required: text.required };
               if (text.shared) return { ...base, status: 'passed' };
               if (text.reason) return { ...base, status: 'unresolved', reason: text.reason };
-              if (!stable) return { ...base, status: 'unresolved', reason: changedReason };
               const scaleX = width / value.clip.width, scaleY = height / value.clip.height;
               const startX = Math.max(0, Math.floor((text.rect.x - value.clip.x) * scaleX)), endX = Math.min(width, Math.ceil((text.rect.x + text.rect.width - value.clip.x) * scaleX));
               const startY = Math.max(0, Math.floor((text.rect.y - value.clip.y) * scaleY)), endY = Math.min(height, Math.ceil((text.rect.y + text.rect.height - value.clip.y) * scaleY));
-              let ratio = Infinity, pixels = 0, fgColor: string | undefined, bgColor: string | undefined;
+              let ratio = Infinity, pixels = 0, changed = 0, fgColor: string | undefined, bgColor: string | undefined;
               for (let y = startY; y < endY; y++) for (let x = startX; x < endX; x++) {
                 const i = (y * width + x) * 4;
                 if (Math.max(...[0, 1, 2].map(channel => Math.abs(rasters[1][i + channel] - rasters[2][i + channel]))) <= noise) continue;
                 const background = [...rasters[0].slice(i, i + 3)];
+                if (background.some((channel, index) => Math.abs(channel - rasters[3][i + index]) > noise)) changed++;
                 const foreground = background.map((channel, index) => text.rgba[index] * text.rgba[3] + channel * (1 - text.rgba[3]));
                 const a = luminance(background), b = luminance(foreground);
                 const sample = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
                 if (sample < ratio) { ratio = sample; fgColor = `rgb(${foreground.map(Math.round).join(', ')})`; bgColor = `rgb(${background.join(', ')})`; }
                 pixels++;
               }
+              // A rotated edge beside the text can change in a few pixels. A background that moves changes more.
+              if (changed > pixels / 50) return { ...base, status: 'unresolved', reason: changedReason };
               // The page cannot scroll to the part of the text before its left or top edge.
               if (!pixels && !value.inChildFrame && (text.rect.x < 0 || text.rect.y < 0)) return { ...base, status: 'passed' };
               if (!pixels || !Number.isFinite(ratio)) return { ...base, status: 'unresolved', reason: 'SVG glyph pixels could not be measured' };

@@ -53,6 +53,14 @@ export function createVisibility() {
     const bounds = node.getBoundingClientRect();
     return bounds.right + scrollX <= -distance || bounds.bottom + scrollY <= -distance;
   };
+  // An empty clip hides the element completely.
+  const clippedAway = (el: Element) => {
+    for (let node: Element | null = el; node; node = parent(node)) {
+      const style = getComputedStyle(node);
+      if (node instanceof HTMLElement && ['absolute', 'fixed'].includes(style.position) && (emptyInset(style.clipPath) || emptyClip(style.clip))) return true;
+    }
+    return false;
+  };
   const visuallyHidden = (el: Element) => {
     for (let node: Element | null = el; node; node = parent(node)) {
       const style = getComputedStyle(node);
@@ -118,6 +126,8 @@ export function createVisibility() {
     });
     return unresolved ? null : rects;
   };
+  // Some interfaces keep text for screen readers at an opacity such as 0.01. A user cannot see it.
+  const faint = .03;
   const ancestorsVisible = (el: Element): boolean => {
     for (let node: Element | null = el; node; node = parent(node)) {
       const style = getComputedStyle(node);
@@ -125,7 +135,7 @@ export function createVisibility() {
         const summary: Element | undefined = [...node.children].find(child => child.tagName === 'SUMMARY');
         if (!summary || !composedContains(summary, el)) return false;
       }
-      if (node.hasAttribute('inert') || style.display === 'none' || (style.display !== 'contents' && (style.contentVisibility === 'hidden' || parseFloat(style.opacity) === 0))) return false;
+      if (node.hasAttribute('inert') || style.display === 'none' || (style.display !== 'contents' && (style.contentVisibility === 'hidden' || parseFloat(style.opacity) < faint))) return false;
     }
     return true;
   };
@@ -145,5 +155,5 @@ export function createVisibility() {
       throw new Error(`Page scope must match one visible element: ${value}`);
     return matches[0];
   });
-  return { visuallyHidden, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots };
+  return { visuallyHidden, clippedAway, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots };
 }
