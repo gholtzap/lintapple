@@ -70,3 +70,9 @@ test('the check finishes and restores the page when measured text leaves the doc
     assert.deepEqual(await page.evaluate(() => [CSS.highlights.size, document.adoptedStyleSheets.length]), [0, 0]);
   } finally { await browser.close(); }
 });
+
+test('contrast measures faded text over a gradient', () => auditCases('faded-gradient-text', 'text-contrast', [
+  { name: 'readable', html: html('div{background:linear-gradient(#036,#024)}p{color:#fff;opacity:.8}', '<div><p>Project details and history</p></div>'), expected: [] },
+  { name: 'faint', html: html('div{background:linear-gradient(#159957,#155799)}p{color:#fff;opacity:.5}', '<div><p>Project details and history</p></div>'), expected: ['failed'] },
+  { name: 'faded group with its own background', html: html('div{background:linear-gradient(#036,#024)}p{color:#fff;background:#111;opacity:.8}p span{background:linear-gradient(#111,#222)}', '<div><p><span>Project details and history</span></p></div>'), expected: ['unresolved'] },
+]));

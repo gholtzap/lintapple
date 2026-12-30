@@ -32,7 +32,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip) => 
   const state = await tools.evaluateHandle(({ visibility, painter }, { selectors, required, bandPixels, maximumBands }) => {
     const { resolveSelector, textRects, parent } = visibility;
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-    type Target = { index: number; nodes: Node[]; color: number[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
+    type Target = { index: number; nodes: Node[]; color: number[]; opacity: number; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
     const targets: Target[] = [];
     const bandHeight = bandPixels / document.documentElement.clientWidth / devicePixelRatio ** 2;
     const images = [...document.images].filter(image => !image.complete || !image.naturalWidth).map(image => image.getBoundingClientRect());
@@ -44,16 +44,24 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip) => 
       // The computed text color must be the painted color.
       let plain = style.textShadow === 'none' && parseFloat(style.webkitTextStrokeWidth) === 0 && !style.backgroundClip.includes('text') &&
         ['::first-line', '::first-letter'].every(pseudo => getComputedStyle(el, pseudo).webkitTextFillColor === style.webkitTextFillColor);
+      // Opacity fades the text only, when no box inside the faded group paints a background.
+      let opacity = 1, ownBackground = false;
       for (let node: Element | null = el; node && plain; node = parent(node)) {
         const effect = getComputedStyle(node);
+        ownBackground ||= effect.backgroundImage !== 'none' || !/^rgba\(.*, 0\)$/.test(effect.backgroundColor);
+        if (effect.display !== 'contents' && parseFloat(effect.opacity) !== 1) {
+          opacity *= parseFloat(effect.opacity);
+          if (ownBackground || opacity < .3) plain = false;
+        }
         if (effect.textDecorationLine.includes('line-through')) plain = false;
-        else plain = effect.display === 'contents' || parseFloat(effect.opacity) === 1 && effect.filter === 'none' && effect.mixBlendMode === 'normal' && effect.maskImage === 'none';
+        else plain &&= effect.display === 'contents' || effect.filter === 'none' && effect.mixBlendMode === 'normal' && effect.maskImage === 'none';
       }
       if (!plain) continue;
       context!.clearRect(0, 0, 1, 1);
       context!.fillStyle = style.webkitTextFillColor;
       context!.fillRect(0, 0, 1, 1);
       const color = [...context!.getImageData(0, 0, 1, 1).data];
+      color[3] *= opacity;
       const lines = textRects(el);
       // An image that loads later changes the background.
       if (images.some(image => lines.some(line => image.left < line.right && image.right > line.left && image.top < line.bottom && image.bottom > line.top))) continue;
@@ -63,7 +71,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip) => 
       // Transparent text usually has another paint source.
       if (!color[3] || !rects.length || bottom - top > bandHeight) continue;
       const nodes = [...el.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
-      targets.push({ index, nodes, color, rects, top, bottom });
+      targets.push({ index, nodes, color, opacity, rects, top, bottom });
     }
     // Text that overlaps other measured text would remove part of its background.
     const separate = targets.filter(target => !targets.some(other => other !== target && other.top < target.bottom && other.bottom > target.top && target.rects.some(a => other.rects.some(b => {
@@ -134,7 +142,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip) => 
             }
           }
           // Another layer covers the text, or the text is outside its clip.
-          if (strongest < 230 || samples.length < 8) return [];
+          if (strongest < 230 * target.opacity || samples.length < 8) return [];
           for (const list of [samples, around]) list.sort((a, b) => a.ratio - b.ratio);
           const at = (share: number, list = samples) => list[Math.floor((list.length - 1) * share)];
           const required = value.required[target.index];

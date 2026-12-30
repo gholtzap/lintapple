@@ -31,7 +31,7 @@ npm run lint:ui
 
 Text reports group repeated problems and list their states, screen sizes, and themes.
 The JSON report keeps every finding and adds a `summary` with counts by rule and groups with all measurements.
-A group is one problem that one change can fix. It has the same rule, expected value, interaction phase, document, and frame path. It includes all elements that have the same tags and classes, such as the cells of a table column. Text contrast is grouped by the color pair, and font findings by the measured font or size. Missing labels, text, and images are separate problems, except in repeated table rows and list items. Findings with an `elementKey` are grouped by that key. Each group has an `elements` count, and each occurrence has its selector. Measured values can differ between occurrences.
+A group is one problem that one change can fix. It has the same rule, expected value, interaction phase, document, and frame path. It includes all elements that have the same tags and classes, such as the cells of a table column. Text contrast is grouped by the text color on similar backgrounds, and font findings by the measured font or size. Missing labels, text, and images are separate problems, except in repeated table rows and list items. Findings with an `elementKey` are grouped by that key. Each group has an `elements` count, and each occurrence has its selector. Measured values can differ between occurrences.
 When an element leaves the screen, `viewport-bounds` reports that element. It reports an element inside it only when that element goes further. `horizontal-overflow` reports page overflow that no `viewport-bounds` finding explains.
 Confirmed failures and unresolved checks have separate counts. Unresolved checks require review and still exit with code `1`.
 The CLI writes the active font policy to stderr before the check. A font mismatch means the page differs from that policy.
@@ -47,7 +47,7 @@ To check another URL or save a JSON report:
 npx lintapple http://localhost:3000 --json
 ```
 
-For a page that loads asynchronously, add `--ready '[data-app-ready]'` with a selector that is visible when the page is ready.
+The URL check waits up to 3 seconds after the page loads until its requests finish and it adds no elements for 150 ms. For a page that needs more time, add `--ready '[data-app-ready]'` with a selector that is visible when the page is ready.
 
 ## Check source code
 
@@ -204,9 +204,9 @@ Stack and alignment checks do not use visually hidden elements. These are elemen
 
 The visual checks also skip positioned content that is at least 900px before the start of the page, such as `left: -9999px`. This is a common way to hide text for screen readers, and a user cannot scroll to it. A closed drawer just outside the viewport still fails, because the check cannot tell it from a layout error.
 
-A skip link can wait outside the viewport until it has focus. The `viewport-bounds` check skips a positioned link to a page fragment, such as `href="#main"`, while the link is fully outside. Check the link again after it receives focus.
+A skip link can wait outside the viewport until it has focus. The `viewport-bounds` check skips a positioned link to a page fragment, such as `href="#main"`, while the link is fully outside. It skips a link with `href="#"` only when a CSS rule changes the link on focus. Check the link again after it receives focus.
 
-A table cell that contains only a number must show its digits at the right content edge. A number is one amount, percentage, or time, such as `1,200`, `($1,200)`, `¥1,200`, `12.5%`, or `10:30`. Dates, version numbers, IP addresses, and phone numbers are not numbers in this check. When most values in a column are not numbers, the check skips the column. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
+A table cell that contains only a number must show its digits at the right content edge. A number is one amount, percentage, or time, such as `1,200`, `($1,200)`, `¥1,200`, `12.5%`, or `10:30`. Dates, version numbers, IP addresses, and phone numbers are not numbers in this check. When fewer than half of the values in a column are numbers, or exactly half, the check skips the column. It also skips a first column that only counts the rows. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
 
 The `tabular-numbers` check applies to `data-ui-number` values and numeric table cells. It measures the digits 0 to 9 in the font, font features, and letter spacing that paint each number. Equal widths pass, also without `font-variant-numeric: tabular-nums`. Different widths fail, also with that declaration, for example when the font has no tabular figures. The result applies to the fonts in the checked browser. A system font can have different digit widths on a different platform.
 
@@ -235,11 +235,17 @@ Use `alignmentRules` to check alignment in existing groups. Each rule selects a 
 
 The first rule that matches a group supplies its alignment and item selectors. Nested groups own their items. Groups can still use `data-ui-align` and `data-ui-align-item` without a policy rule.
 
+## Text contrast of symbols and empty fields
+
+A symbol, such as `☆` or `✓`, must have a contrast of at least 3:1 when it is the only content of a control, or when it has a `title`, an `aria-label`, or `role="img"`. Other symbols are decoration, such as a separator or an arrow beside text. The check skips them and emoji. An empty field is checked with its text color. A transparent field is skipped.
+
+The `label-consistency` check ignores a keyboard shortcut beside a label, such as `Search ⌘K`.
+
 ## Text contrast over images and gradients
 
 Some text has a background with no single computed color, such as a gradient, an image, a pseudo-element, or an overlapping layer. For this text, the page check captures the pixels under the glyphs and compares them with the text color. Text passes when 98% of its glyph pixels meet the required ratio. It fails when 25% or more are below it, both under and beside the glyphs. The finding gives the colors at that point.
 
-The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, moving backgrounds, images that have not loaded, covered text, struck-through text, text shadows, strokes, gradient text, filters, blend modes, and opacity. Pseudo-element text and text in child frames also stay `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. It does not change elements, attributes, or styles.
+The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, moving backgrounds, images that have not loaded, covered text, struck-through text, text shadows, strokes, gradient text, filters, blend modes, and opacity below 30%. Text in a faded box that has its own background also stays `unresolved`. Pseudo-element text and text in child frames also stay `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. It does not change elements, attributes, or styles.
 
 ## Text painted on other text
 

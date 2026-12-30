@@ -11,27 +11,35 @@ function cause(item: Finding): unknown[] {
   // A key that the caller chose identifies one element.
   if (item.elementKey || !item.pattern) return [item.elementKey ? ['key', item.elementKey] : item.selector, item.relatedElementKey ? ['key', item.relatedElementKey] : item.relatedSelector];
   if (contentRules.has(item.rule)) return [item.pattern, item.selector.replace(/\b(tr|li):nth-of-type\(\d+\)/g, '$1'), item.actual];
-  if (item.rule === 'text-contrast' && item.foreground) return [item.foreground, item.background];
   if (item.rule === 'font-family' || item.rule === 'font-size') return [item.actual];
   return [item.pattern];
+}
+
+// One text color on similar backgrounds needs one change, also over a gradient, in a striped row, or at a different opacity.
+function sameColors(a: Finding, b: Finding): boolean {
+  const near = (first = '', second = '') => first === second || [1, 3, 5].every(at => Math.abs(parseInt(first.slice(at, at + 2), 16) - parseInt(second.slice(at, at + 2), 16)) <= 16);
+  return near(a.background, b.background) && (a.textColor ?? a.foreground) === (b.textColor ?? b.foreground);
 }
 
 export function summarizeFindings(findings: readonly (Finding & { viewport?: Policy['viewports'][number]; colorScheme?: 'light' | 'dark' })[]): FindingSummary {
   const groups = new Map<string, FindingGroup>();
   const byRule = new Map<RuleId, FindingCounts & { rule: RuleId }>();
+  const contrasts: FindingGroup[] = [];
   let unresolved = 0;
   for (const item of findings) {
     const status = item.status === 'unresolved' ? 'unresolved' : 'failed';
-    const key = JSON.stringify([item.rule, cause(item), item.expected, item.fix, status, item.phase, item.sourceRule, item.documentUrl, item.framePath, item.category, item.focusSelector, item.outcomeSelector]);
+    const colors = item.rule === 'text-contrast' && !item.elementKey && item.pattern && item.foreground ? item : null;
+    const key = colors ? '' : JSON.stringify([item.rule, cause(item), item.expected, item.fix, status, item.phase, item.sourceRule, item.documentUrl, item.framePath, item.category, item.focusSelector, item.outcomeSelector]);
     let counts = byRule.get(item.rule);
     if (!counts) { counts = { rule: item.rule, occurrences: 0, problems: 0, failed: 0, unresolved: 0 }; byRule.set(item.rule, counts); }
     counts.occurrences++; counts[status]++;
     if (status === 'unresolved') unresolved++;
-    let group = groups.get(key);
+    let group = colors ? contrasts.find(group => sameColors(group.finding, colors) && group.finding.documentUrl === item.documentUrl && group.finding.framePath === item.framePath && group.finding.phase === item.phase) : groups.get(key);
     if (!group) {
       const { viewport: _viewport, colorScheme: _scheme, state: _state, ...finding } = item;
       group = { finding, elements: 0, occurrences: [] };
-      groups.set(key, group); counts.problems++;
+      if (colors) contrasts.push(group);
+      groups.set(colors ? `colors ${contrasts.length}` : key, group); counts.problems++;
     }
     group.occurrences.push({ selector: item.selector, ...(item.elementKey ? { elementKey: item.elementKey } : {}), actual: item.actual, ...(item.state ? { state: item.state } : {}), ...(item.viewport ? { viewport: item.viewport } : {}), ...(item.colorScheme ? { colorScheme: item.colorScheme } : {}) });
   }
