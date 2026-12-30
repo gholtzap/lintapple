@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/logux/client",
+ "commit": "c507e48c90befc8b38dc2e0645f8a9dc88265cc6",
+ "site": "client",
+ "base": "/client",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/client/"
+ ]
+}

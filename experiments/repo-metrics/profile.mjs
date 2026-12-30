@@ -1,0 +1,15 @@
+import { chromium } from 'playwright';
+const H = '/Users/gavinmini/dev/worktrees/lintapple/repo-metrics/experiments/repo-metrics/';
+const { serve, freeze } = await import('file://' + H + 'lib.mjs');
+const { openPage } = await import(`file://${process.env.DIST}/dist/src/browser.js`);
+const { checkPage } = await import(`file://${process.env.DIST}/dist/src/index.js`);
+const s = await serve(), b = await chromium.launch(), x = await b.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+await freeze(x); const p = await x.newPage(); await p.goto(s.origin + process.argv[2]);
+const c = await x.newCDPSession(p); await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 1000 }); await c.send('Profiler.start');
+const t = performance.now(); try { await checkPage(p); } catch (e) { console.log(String(e).slice(0, 200)); } console.log('ms', Math.round(performance.now() - t));
+const { profile } = await c.send('Profiler.stop'); const by = new Map(), node = new Map(profile.nodes.map(n => [n.id, n])), up = new Map();
+for (const n of profile.nodes) for (const k of n.children ?? []) up.set(k, n.id);
+const dt = profile.timeDeltas, self = new Map(), total = new Map();
+profile.samples.forEach((id, i) => { const d = dt[i] / 1000; const seen = new Set(); for (let k = id, first = true; k; k = up.get(k), first = false) { const f = node.get(k).callFrame, name = `${f.functionName || '(anon)'}:${f.lineNumber + 1}:${f.columnNumber}`; if (first) self.set(name, (self.get(name) ?? 0) + d); if (!seen.has(name)) { seen.add(name); total.set(name, (total.get(name) ?? 0) + d); } } });
+const top = m => [...m].sort((a, b) => b[1] - a[1]).slice(0, 26).map(([k, v]) => `${Math.round(v)} ${k}`).join('\n');
+console.log('SELF\n' + top(self)); console.log('TOTAL\n' + top(total)); await b.close(); s.close();

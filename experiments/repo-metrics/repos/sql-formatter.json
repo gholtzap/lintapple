@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/sql-formatter-org/sql-formatter",
+ "commit": "8c08ee57d1f551d71c732c5916fc51d9e9e8af73",
+ "site": "sql-formatter",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

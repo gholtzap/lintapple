@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/OlieWu/crushcrush",
+ "commit": "308bd310842686aca5ea4cd5bb077323f363a751",
+ "site": "crushcrush",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

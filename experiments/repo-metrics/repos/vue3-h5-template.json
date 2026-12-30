@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/yulimchen/vue3-h5-template",
+ "commit": "c285b06c0c4bdaa4b1d74232f8418804f6ec2544",
+ "site": "vue3-h5-template",
+ "base": "/vue3-h5-template",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/vue3-h5-template/"
+ ]
+}

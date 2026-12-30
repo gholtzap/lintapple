@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/VictorZakharov/threejs-nanites",
+ "commit": "a3292b559dacb770f6fabcf3d02da188f65491c6",
+ "site": "threejs-nanites",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/examples/gltf.html"
+ ]
+}

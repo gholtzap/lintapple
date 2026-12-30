@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/ant-design/pro-components",
+ "commit": "04cfd98e205be6e2d8123dfa7ab18202d9514ef9",
+ "site": "pro-components",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/~demos/site-playground-pro-layout-demo-en-us-0/",
+  "/~demos/editableprotable-demo-enum-editable-type/",
+  "/~demos/site-components-layout-tab-api-demo-splitmenus/",
+  "/~demos/site-components-layout-tab-api-demo-pagesimplify/",
+  "/~demos/site-components-table-tab-api-demo-open-rules/"
+ ]
+}

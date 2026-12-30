@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/zalando/restful-api-guidelines",
+ "commit": "30784af4163293786ece552929fa1ded549f0d20",
+ "site": "restful-api-guidelines",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

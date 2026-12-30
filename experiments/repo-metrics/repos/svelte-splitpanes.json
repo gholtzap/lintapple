@@ -1,0 +1,16 @@
+{
+ "url": "https://github.com/orefalo/svelte-splitpanes",
+ "commit": "bcdb4c15c2b771dfdb35f1ddf047257587f66800",
+ "site": "svelte-splitpanes",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/docs/examples/min-max.html",
+  "/docs/minified-size.html",
+  "/docs/examples/prog-resize.html",
+  "/docs/examples/lock-layout.html",
+  "/docs/examples/styling/splitters.html"
+ ]
+}

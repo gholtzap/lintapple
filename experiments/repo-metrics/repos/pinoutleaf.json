@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/splitbrain/pinoutleaf",
+ "commit": "5ba6822309c4e91b71ad0e1df9b44cb6eb7fdb2d",
+ "site": "pinoutleaf",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

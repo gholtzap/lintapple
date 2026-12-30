@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/qgis2web/qgis2web",
+ "commit": "aa3a5ad030258ff6ee39485887fe7a135d7625c0",
+ "site": "qgis2web",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/qgis2web_1476465384.97/"
+ ]
+}

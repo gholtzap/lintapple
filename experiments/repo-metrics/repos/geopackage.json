@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/opengeospatial/geopackage",
+ "commit": "219bf965980c4389a55b488d59a942b08edc5497",
+ "site": "geopackage",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/implementations.html",
+  "/spec/2d-gridded-coverage/",
+  "/spec101/",
+  "/extensions.html",
+  "/spec120/"
+ ]
+}
