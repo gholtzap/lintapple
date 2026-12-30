@@ -22,3 +22,17 @@ test('text-contrast measures text below a transparent box', () => auditCases('ov
   { name: 'faint text that leaves a box of the same color', html: beside('p{width:60px;white-space:nowrap;background:white;color:#aaa}'), expected: [failed] },
   { name: 'text below a dark translucent box', html: beside('aside{left:60px;background:rgba(0,0,0,.8)}'), expected: [failed] },
 ]));
+
+const select = (css: string) => html(`select{appearance:none;width:160px;height:36px;padding:0 32px 0 12px;border:1px solid #888;background:white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'/%3E") no-repeat right 10px center/12px 12px;${css}}`, '<label>Size <select><option>Small</option></select></label>');
+test('text-contrast measures a select with an arrow image', () => auditCases('select-arrow-contrast', 'text-contrast', [
+  { name: 'readable text', html: select('color:#111'), expected: [] },
+  { name: 'faint text', html: select('color:#aaa'), expected: [failed] },
+  { name: 'arrow at the full end', html: select('color:#aaa;background-position:100% 50%'), expected: [failed] },
+  { name: 'image below the text', html: select('color:#aaa;background-position:14px 50%'), expected: [unresolved] },
+  { name: 'image that repeats', html: select('color:#aaa;background-repeat:repeat'), expected: [unresolved] },
+]));
+
+test('text-contrast measures a placeholder in a closed menu', () => auditCases('closed-placeholder-contrast', 'text-contrast', [
+  { name: 'faint placeholder', html: html('nav{position:fixed;top:0;left:0;width:280px;height:100px;transform:translateX(-100%);background:#fff}input::placeholder{color:#bbb}', '<nav><input aria-label="Search" placeholder="Search docs"></nav>'), expected: [failed] },
+  { name: 'readable placeholder', html: html('nav{position:fixed;top:0;left:0;width:280px;height:100px;transform:translateX(-100%);background:#fff}input::placeholder{color:#555}', '<nav><input aria-label="Search" placeholder="Search docs"></nav>'), expected: [] },
+]));

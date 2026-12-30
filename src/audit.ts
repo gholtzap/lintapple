@@ -329,9 +329,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     let numeric = columns.get(cell.cellIndex);
     if (numeric === undefined) {
       const values = [...body.rows].flatMap(row => row.cells[cell.cellIndex]?.textContent?.trim() ?? []).filter(text => /[\p{L}\p{N}]/u.test(text) && !/^(?:n\/?a|tbd)$/i.test(text));
-      // The numbers of the rows are not amounts.
+      // The numbers of the rows and years are not amounts.
       const counter = cell.cellIndex === 0 && values.length > 1 && values.every((text, index) => /^\d+$/.test(text) && Number(text) === Number(values[0]) + index);
-      columns.set(cell.cellIndex, numeric = !counter && values.filter(isNumber).length * 2 > values.length);
+      const years = values.length > 1 && values.every(text => /^(?:19|20)\d\d$/.test(text));
+      columns.set(cell.cellIndex, numeric = !counter && !years && values.filter(isNumber).length * 2 > values.length);
     }
     return numeric;
   };
@@ -1140,6 +1141,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const root = el.getRootNode() as Document | ShadowRoot;
     return [...root.styleSheets, ...root.adoptedStyleSheets].some(sheet => { try { return applies(sheet.cssRules); } catch { return false; } });
   };
+  // A box without content or paint can wait before the page, such as the glow of a loading bar. The page cannot scroll there.
+  const emptyOutside = (el: Element) => {
+    const style = styleOf(el), { left, right, bottom } = el.getBoundingClientRect();
+    return (bottom <= viewport.top || (scrollEdge === 'right' ? right <= viewport.left : left >= viewport.right)) && !el.childElementCount && !el.textContent?.trim() &&
+      !el.matches('a[href], button, input, select, textarea, img, svg, video, canvas, iframe, object, embed, [tabindex]') &&
+      style.backgroundImage === 'none' && clearColor(style.backgroundColor) && ['Top', 'Right', 'Bottom', 'Left'].every(side => !parseFloat(style.getPropertyValue(`border-${side.toLowerCase()}-width`)));
+  };
   const closedDrawer = (el: Element) => {
     const style = styleOf(el), { left, right, top, bottom, width, height } = el.getBoundingClientRect();
     if (!['absolute', 'fixed'].includes(style.position) || !(right <= viewport.left || left >= viewport.right || bottom <= viewport.top || style.position === 'fixed' && top >= viewport.bottom)) return false;
@@ -1174,7 +1182,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     for (const ancestor of context.ancestors) if (ancestor !== el) for (const [edge, amount] of outsideEdges.get(ancestor) ?? [])
       if ((escaped.get(edge) ?? 0) <= amount + 1) escaped.delete(edge);
-    const waiting = escaped.size > 0 && closedDrawer(el);
+    const waiting = escaped.size > 0 && (emptyOutside(el) || closedDrawer(el));
     if (waiting) outsideEdges.set(el, new Map([...escaped.keys()].map(edge => [edge, Infinity])));
     if (escaped.size && !waiting && !visuallyHidden(el) && !waitingSkipLink(el)) {
       const { left, right, top, bottom } = el.getBoundingClientRect();
@@ -1311,6 +1319,16 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // Its background is the layers of its ancestors, when no other box overlaps the text and no effect changes the paint.
   const meets = (a: Bounds, b: Bounds) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
   const paintsBackground = (style: CSSStyleDeclaration) => style.backgroundImage !== 'none' || !clearColor(style.backgroundColor);
+  // A small image can sit beside the text, such as the arrow of a select.
+  const imageBeside = (node: Element, style: CSSStyleDeclaration, rects: Bounds[]) => {
+    const width = parseFloat(style.backgroundSize);
+    if (/,(?![^(]*\))/.test(style.backgroundImage) || style.backgroundRepeat !== 'no-repeat' || !/^[\d.]+px\b/.test(style.backgroundSize) || style.backgroundOrigin !== 'padding-box' || style.backgroundAttachment !== 'scroll') return false;
+    const area = clientBounds(node), free = area.right - area.left - width, position = style.backgroundPositionX;
+    const end = position.match(/^(?:right |calc\(100% - )([\d.]+)px\)?$/), share = position.match(/^([\d.]+)%$/), start = position.match(/^([\d.]+)px$/);
+    if (!end && !share && !start) return false;
+    const left = area.left + (end ? free - Number(end[1]) : share ? free * Number(share[1]) / 100 : Number(start![1]));
+    return rects.every(rect => rect.right <= left || rect.left >= left + width);
+  };
   const layeredBackground = (el: Element, rects: Bounds[]) => {
     const color = contrast.commons.color;
     const layers: { color: Color; partial: boolean }[] = [];
@@ -1324,7 +1342,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       // The body background covers the page when the root element has none.
       const root = node === document.documentElement || node === document.body && !paintsBackground(styleOf(document.documentElement));
       if (!root && !rects.some(rect => meets(boxOf(node!), rect))) continue;
-      if (nodeStyle.backgroundImage !== 'none') return null;
+      if (nodeStyle.backgroundImage !== 'none' && !imageBeside(node, nodeStyle, rects)) return null;
       const layer = new color.Color().parseString(nodeStyle.backgroundColor);
       if (!layer.alpha) continue;
       const partial = !root && rects.some(rect => outside(boxOf(node!), rect, true, true).length > 0);
@@ -1361,11 +1379,29 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   };
   const boxes = new Map<Element, DOMRect>();
   const boxOf = (el: Element) => { let box = boxes.get(el); if (!box) boxes.set(el, box = el.getBoundingClientRect()); return box; };
+  // Gradient text has many colors. The result is certain when all colors of the gradient pass, or when all of them fail.
+  const gradientText = (el: Element, required: number) => {
+    const color = contrast.commons.color, style = styleOf(el), rects: Bounds[] = textRects(el), container = parent(el);
+    const image = style.backgroundImage;
+    if (!rects.length || !container || style.backgroundClip !== 'text' || !clearColor(style.webkitTextFillColor || style.color) || !clearColor(style.backgroundColor)) return null;
+    if (!/^(?:linear|radial|conic)-gradient\((?:[^()]|\([^()]*\))*\)$/.test(image) || style.textShadow !== 'none' || parseFloat(style.webkitTextStrokeWidth) > 0 || parseFloat(style.opacity) !== 1 || !identityFilter(style.filter) || style.mixBlendMode !== 'normal') return null;
+    const stops = (image.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsla?|hwb)\([^()]*\)/g) ?? []).map(value => new color.Color().parseString(value));
+    if (stops.length < 2 || stops.some(stop => stop.alpha !== 1)) return null;
+    if (present.some(node => !node.contains(el) && !el.contains(node) && rects.some(rect => meets(boxOf(node), rect)) && paints(node))) return null;
+    const background = layeredBackground(container, rects);
+    if (!background) return null;
+    const ratios = stops.map(stop => color.getContrast(background, stop)), light = background.getRelativeLuminance();
+    const sides = new Set(stops.map(stop => stop.getRelativeLuminance() > light));
+    // A gradient between a darker and a lighter color crosses the color of the background.
+    if (ratios.some(ratio => !Number.isFinite(ratio)) || sides.size > 1 || new Set(ratios.map(ratio => ratio >= required)).size > 1) return null;
+    const best = ratios.indexOf(Math.max(...ratios));
+    return { ratio: ratios[best], foreground: stops[best].toHexString(), background: background.toHexString() };
+  };
   const layeredColors = (el: Element, overlapped: boolean) => {
     const color = contrast.commons.color, style = styleOf(el);
     const { ancestors } = contextFor(el);
     const scroller = ancestors.find(node => node !== el && (scrolls(node, 'X') || scrolls(node, 'Y')));
-    const rects: Bounds[] = textRects(el);
+    const rects: Bounds[] = el instanceof HTMLSelectElement ? [clientBounds(el, 'content-box')] : textRects(el);
     if (!rects.length || !(el instanceof HTMLElement)) return null;
     const area = scroller && clientBounds(scroller);
     const scrolled = !!area && rects.some(rect => outside(area, rect, true, true).length);
@@ -1418,7 +1454,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (status === 'unresolved') {
         // axe does not measure text that shares its place with another box, also when that box is transparent.
         let layered: ReturnType<typeof layeredColors> = null;
-        try { layered = layeredColors(el, /^elmPartially/.test(data.messageKey ?? '')); } catch { /* An unparsed color stays unresolved. */ }
+        try { layered = gradientText(el, required) ?? layeredColors(el, /^(?:elmPartially|bgImage$)/.test(data.messageKey ?? '')); } catch { /* An unparsed color stays unresolved. */ }
         if (layered && Number.isFinite(layered.ratio)) {
           if (layered.ratio < required) reportContrast(el, 'failed', { expectedContrastRatio: `${required}:1`, contrastRatio: Math.floor(layered.ratio * 100) / 100, fgColor: layered.foreground, bgColor: layered.background });
           continue;
@@ -1623,7 +1659,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         continue;
       }
       try {
-        const background = contrast.commons.color.getBackgroundColor(el);
+        // A closed menu can hold the field outside the viewport, where axe finds no background.
+        const covered = present.some(node => !node.contains(el) && !el.contains(node) && meets(boxOf(node), content) && paints(node));
+        const background = contrast.commons.color.getBackgroundColor(el) ?? (covered ? null : layeredBackground(el, [content]));
         if (!background) { reportContrast(el, 'unresolved', data, 'placeholder background needs review'); continue; }
         const foreground = new contrast.commons.color.Color().parseString(style.webkitTextFillColor || style.color);
         foreground.alpha *= parseFloat(style.opacity);

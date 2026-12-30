@@ -206,9 +206,9 @@ The visual checks also skip positioned content that is at least 900px before the
 
 A skip link can wait outside the viewport until it has focus. The `viewport-bounds` check skips a positioned link to a page fragment, such as `href="#main"`, while the link is fully outside. It skips a link with `href="#"` only when a CSS rule changes the link on focus. Check the link again after it receives focus.
 
-A closed drawer can also wait outside the viewport. The check skips a positioned box that is fully outside when its transform moves it by its own width or height, or when a CSS rule for another state, such as `.drawer.open`, moves it. A rule for hover, focus, or another screen size does not count. Check the drawer again after it opens.
+A closed drawer can also wait outside the viewport. The check skips a positioned box that is fully outside when its transform moves it by its own width or height, or when a CSS rule for another state, such as `.drawer.open`, moves it. A rule for hover, focus, or another screen size does not count. It also skips an empty box that paints nothing and is fully before the page, such as the glow of a loading bar. Check the drawer again after it opens.
 
-A table cell that contains only a number must show its digits at the right content edge. A number is one amount, percentage, or time, such as `1,200`, `($1,200)`, `¥1,200`, `12.5%`, or `10:30`. Dates, version numbers, IP addresses, and phone numbers are not numbers in this check. When fewer than half of the values in a column are numbers, or exactly half, the check skips the column. It also skips a first column that only counts the rows. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
+A table cell that contains only a number must show its digits at the right content edge. A number is one amount, percentage, or time, such as `1,200`, `($1,200)`, `¥1,200`, `12.5%`, or `10:30`. Dates, version numbers, IP addresses, and phone numbers are not numbers in this check. When fewer than half of the values in a column are numbers, or exactly half, the check skips the column. It also skips a first column that only counts the rows, and a column of years. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
 
 The `tabular-numbers` check applies to `data-ui-number` values and numeric table cells. It measures the digits 0 to 9 in the font, font features, and letter spacing that paint each number. Equal widths pass, also without `font-variant-numeric: tabular-nums`. Different widths fail, also with that declaration, for example when the font has no tabular figures. The result applies to the fonts in the checked browser. A system font can have different digit widths on a different platform.
 
@@ -243,13 +243,15 @@ A symbol, such as `☆` or `✓`, must have a contrast of at least 3:1 when it i
 
 The `label-consistency` check ignores a keyboard shortcut beside a label, such as `Search ⌘K`.
 
-Text that shares its place with a transparent box, or that leaves a box onto a page of the same color, is measured against that color.
+Text that shares its place with a transparent box, or that leaves a box onto a page of the same color, is measured against that color. A background image that sits beside the text, such as the arrow of a select, does not prevent the measurement when CSS gives its width in pixels.
+
+Gradient text passes when all colors of the gradient meet the required ratio, and it fails when none of them do. Other gradient text stays `unresolved`.
 
 ## Text contrast over images and gradients
 
-Some text has a background with no single computed color, such as a gradient, an image, a pseudo-element, or an overlapping layer. For this text, the page check captures the pixels under the glyphs and compares them with the text color. Text passes when 98% of its glyph pixels meet the required ratio. It fails when 25% or more are below it, both under and beside the glyphs. The finding gives the colors at that point.
+Some text has a background with no single computed color, such as a gradient, an image, a pseudo-element, or an overlapping layer. For this text, the page check captures the pixels under the glyphs and compares them with the text color. Text passes when 98% of its glyph pixels meet the required ratio. It fails when 10% or more are below it, both under and beside the glyphs. The finding gives the colors at that point.
 
-The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, moving backgrounds, images that have not loaded, covered text, struck-through text, text shadows, strokes, gradient text, filters, blend modes, and opacity below 30%. Text in a faded box that has its own background also stays `unresolved`. Pseudo-element text and text in child frames also stay `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. It does not change elements, attributes, or styles.
+The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, moving backgrounds, images that have not loaded, covered text, struck-through text, text shadows, strokes, filters, blend modes, and opacity below 30%. Text in a faded box that has its own background also stays `unresolved`. Pseudo-element text and text in child frames also stay `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. It does not change elements, attributes, or styles.
 
 ## Text painted on other text
 

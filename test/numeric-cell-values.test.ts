@@ -17,5 +17,7 @@ test('numeric-alignment uses the column to separate versions from numbers', () =
   { name: 'half of the values are numbers', html: column(['5000', 'http://localhost', '10000', 'localhost']), expected: [] },
   { name: 'row counter', html: html('table{width:320px}', `<table><tbody>${['1', '2', '3'].map(value => `<tr><td>${value}</td><td>Name</td></tr>`).join('')}</tbody></table>`), expected: [] },
   { name: 'amounts in the first column', html: html('table{width:320px}', `<table><tbody>${['1', '2', '4'].map(value => `<tr><td>${value}</td><td>Name</td></tr>`).join('')}</tbody></table>`), expected: ['failed', 'failed', 'failed'] },
+  { name: 'years', html: column(['2018', '2017', '2017']), expected: [] },
+  { name: 'amounts near a year', html: column(['2018', '2017', '950']), expected: ['failed', 'failed', 'failed'] },
   { name: 'amounts with one note', html: column(['12', '40', 'about 3']), expected: ['failed', 'failed'] },
 ]));
