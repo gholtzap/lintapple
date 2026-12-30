@@ -1,4 +1,7 @@
+import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { chromium } from 'playwright';
+import { checkPage } from '../src/index.js';
 import { auditCases, html } from './audit-cases.js';
 
 const failed = 'failed' as const, unresolved = 'unresolved' as const;
@@ -154,3 +157,48 @@ test('text-contrast measures text on a slow background', () => auditCases('slow-
   { name: 'readable text', html: drifting('#fff'), expected: [] },
   { name: 'faint text', html: drifting('#567'), expected: [failed] },
 ]));
+
+const captioned = (color: string, page = '#fff') => html(`body{background:${page}}table{width:200px;background:#fff}caption{width:0;white-space:nowrap;text-align:left;color:${color}}`, '<main><table><caption>Orders this month</caption><tr><td>Paid</td></tr></table></main>');
+test('text-contrast measures a caption on the background of the page', () => auditCases('caption-contrast', 'text-contrast', [
+  { name: 'readable caption', html: captioned('#333'), expected: [] },
+  { name: 'faint caption', html: captioned('#bbb'), expected: [failed] },
+  { name: 'caption that is readable only on the table', html: captioned('#333', '#222').replace('<td>', '<td style="color:#111">'), expected: [failed] },
+]));
+
+const list = (color: string) => html(`table{border-collapse:collapse;width:300px}td{padding:0;background:#fff}td:first-child{background:#246;color:#fff;width:100px}ol{margin:0;padding-left:24px}li::marker{color:${color}}`, '<table><tr><td>Orders</td><td><ol><li>Paid</li><li>Open</li></ol></td></tr></table>');
+test('text-contrast measures a list marker beside another box', () => auditCases('marker-beside-contrast', 'text-contrast', [
+  { name: 'readable marker', html: list('#333'), expected: [] },
+  { name: 'faint marker', html: list('#bbb'), expected: [failed, failed] },
+]));
+
+const log = (color: string, far = '') => html(`.log{width:300px;height:60px;overflow-y:auto;background:linear-gradient(90deg,#fff,#eee)}p{margin:0;height:30px;color:${color}}.far{margin-top:200px;${far}}`, '<div class="log"><p>Orders</p><p>Billing</p><p class="far">Reports</p></div>');
+test('text-contrast uses the visible text of a panel for text that is scrolled away', () => auditCases('panel-text-contrast', 'text-contrast', [
+  { name: 'readable text', html: log('#222'), expected: [] },
+  { name: 'text with another color', html: log('#222', 'color:#aaa'), expected: [unresolved] },
+  { name: 'text with its own background', html: log('#222', 'background:#222'), expected: [failed] },
+]));
+
+const stacked = (cover: string) => html(`header{position:fixed;top:0;left:0;width:300px;height:50px;background:linear-gradient(#fff,#eee)}header p{margin:0;line-height:50px;color:#aaa}.cover{${cover}}`, '<header><p>Orders</p></header><header class="cover"></header>');
+test('text-contrast ignores text that another fixed bar hides', () => auditCases('hidden-bar-contrast', 'text-contrast', [
+  { name: 'opaque bar', html: stacked('background:#fff'), expected: [] },
+  { name: 'translucent bar', html: stacked('background:rgba(255,255,255,.3)'), expected: [unresolved] },
+]));
+
+const under = (color: string, more = '') => html(`main{height:200vh;padding-top:20px;background:#fff}h2{margin:0;font-size:16px;line-height:40px;color:${color}}nav{position:fixed;top:0;left:0;width:100%;height:40px;background:#fff}${more}`, '<main><h2>⚡ Orders</h2></main><nav></nav>');
+test('text-contrast measures text that the page scrolls away from a fixed bar', () => auditCases('fixed-bar-contrast', 'text-contrast', [
+  { name: 'readable text', html: under('#333'), expected: [] },
+  { name: 'faint text', html: under('#aaa'), expected: [failed] },
+]));
+
+test('text-contrast reports the best case of a translucent panel', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.setContent(html('section{position:fixed;inset:0;background:radial-gradient(#142418,#030604)}div{margin:40px;padding:16px;width:300px;background:rgba(2,8,4,.58);color:rgba(166,220,142,.45)}', '<section><div>Orders this month</div></section>'));
+    const [finding, ...others] = (await checkPage(page)).findings.filter(item => item.rule === 'text-contrast');
+    // The page behind the panel is almost black. A white page gives 1.7:1.
+    assert.deepEqual(others, []);
+    assert.equal(finding.status, 'failed');
+    assert.ok(finding.contrastRatio! > 2.5 && finding.contrastRatio! < 4.5, finding.actual);
+  } finally { await browser.close(); }
+});

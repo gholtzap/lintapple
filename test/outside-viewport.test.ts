@@ -11,6 +11,10 @@ test('viewport-bounds reports a box that is fully outside once', () => auditCase
   { name: 'partly visible box and a child with the same overflow', html: drawer('left:-20px', '<div style="width:100px">Orders</div>'), expected: [failed] },
   { name: 'partly visible box and a child that goes further', html: drawer('left:-20px', '<div style="width:100px;margin-left:-40px">Orders</div>'), expected: [failed, failed] },
   { name: 'wide table', html: html('table{width:calc(100vw + 200px)}', `<table>${'<tr><td>Orders</td><td>Billing</td></tr>'.repeat(20)}</table>`), expected: [failed] },
+  { name: 'panel below with a transparent child', html: drawer('left:0;top:calc(100vh - 20px)', '<div><p>Orders</p><p>Billing</p></div>'), expected: [failed] },
+  { name: 'empty height above a bar', html: html('header{position:fixed;top:0;left:0;height:56px}div{height:68px;margin-top:-6px;line-height:68px}', '<header><div>Orders</div></header>'), expected: [] },
+  { name: 'empty height of a link above a bar', html: html('header{position:fixed;top:0;left:0;height:56px}a{display:block;height:68px;margin-top:-6px;line-height:68px}', '<header><a href="#orders">Orders</a></header>'), expected: [] },
+  { name: 'painted height above a bar', html: html('header{position:fixed;top:0;left:0;height:56px}div{height:68px;margin-top:-6px;line-height:68px;background:#cde}', '<header><div>Orders</div></header>'), expected: [failed] },
   { name: 'two separate drawers', html: drawer('left:-300px', 'Orders').replace('</div>', '</div><div class="drawer">Billing</div>'), expected: [failed, failed] },
 ]));
 
