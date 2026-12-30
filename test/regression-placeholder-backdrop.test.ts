@@ -28,11 +28,12 @@ test('an opaque background isolates placeholder contrast from ancestor backdrop 
     `));
     const findings = (await checkPage(page)).findings.filter(f => f.rule === 'text-contrast');
     const results = await page.evaluate(items => Object.fromEntries(items.map(f =>
-      [document.querySelector(f.selector)?.id ?? '', [f.status, f.contrastRatio]] as const)), findings);
+      [document.querySelector(f.selector)?.id ?? '', [f.status, f.contrastRatio?.toFixed(1)]] as const)), findings);
     assert.deepEqual(results, {
-      faint: ['failed', 1.66],
+      faint: ['failed', '1.7'],
       // The faded placeholder is #838980 on #f1f2f0. The other two are readable on the header.
-      opacity: ['failed', 3.2],
+      // Pixel colors can differ by one level between systems.
+      opacity: ['failed', '3.2'],
     });
   } finally { await browser.close(); }
 });
