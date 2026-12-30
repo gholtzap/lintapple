@@ -170,7 +170,7 @@ export interface SvgContrast {
 }
 export interface ContrastData { textColor?: string; expectedContrastRatio?: string; contrastRatio?: number; fgColor?: string; bgColor?: string }
 // axe exposes these browser primitives at runtime but omits them from its public declarations.
-export interface Color { alpha: number; parseString(value: string): Color; toHexString(): string }
+export interface Color { alpha: number; parseString(value: string): Color; toHexString(): string; getRelativeLuminance(): number }
 export interface AxeNode { element: Element; any: AxeCheck[]; all: AxeCheck[]; none: AxeCheck[]; failureSummary?: string }
 export interface AxeCheck { id: string; message?: string; data?: ContrastData & { messageKey?: string; needsReview?: string } }
 export interface AxeResult { id: string; nodes: AxeNode[]; description: string; help: string; helpUrl: string }

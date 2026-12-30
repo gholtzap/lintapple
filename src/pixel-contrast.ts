@@ -32,7 +32,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip) => 
   const state = await tools.evaluateHandle(({ visibility, painter }, { selectors, required, bandPixels, maximumBands }) => {
     const { resolveSelector, textRects, parent } = visibility;
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-    type Target = { index: number; nodes: Node[]; color: number[]; opacity: number; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
+    type Target = { index: number; nodes: Node[]; color: number[]; opacity: number; glow: boolean; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
     const targets: Target[] = [];
     const bandHeight = bandPixels / document.documentElement.clientWidth / devicePixelRatio ** 2;
     const images = [...document.images].filter(image => !image.complete || !image.naturalWidth).map(image => image.getBoundingClientRect());
@@ -42,7 +42,9 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip) => 
       if (!(el instanceof HTMLElement)) continue;
       const style = getComputedStyle(el);
       // The computed text color must be the painted color.
-      let plain = style.textShadow === 'none' && parseFloat(style.webkitTextStrokeWidth) === 0 && !style.backgroundClip.includes('text') &&
+      // A thin glow in the text color makes the glyphs heavier. The background is measured beside the glyphs, where the glow does not reach.
+      const glow = style.textShadow.match(/^(rgba?\([^)]*\)) 0px 0px (?:0(?:\.\d+)?|1)px$/)?.[1] === style.webkitTextFillColor;
+      let plain = (style.textShadow === 'none' || glow) && parseFloat(style.webkitTextStrokeWidth) === 0 && !style.backgroundClip.includes('text') &&
         ['::first-line', '::first-letter'].every(pseudo => getComputedStyle(el, pseudo).webkitTextFillColor === style.webkitTextFillColor);
       // Opacity fades the text only, when no box inside the faded group paints a background.
       let opacity = 1, ownBackground = false;
@@ -71,7 +73,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip) => 
       // Transparent text usually has another paint source.
       if (!color[3] || !rects.length || bottom - top > bandHeight) continue;
       const nodes = [...el.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
-      targets.push({ index, nodes, color, opacity, rects, top, bottom });
+      targets.push({ index, nodes, color, opacity, glow, rects, top, bottom });
     }
     // Text that overlaps other measured text would remove part of its background.
     const separate = targets.filter(target => !targets.some(other => other !== target && other.top < target.bottom && other.bottom > target.top && target.rects.some(a => other.rects.some(b => {
@@ -143,15 +145,17 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip) => 
           }
           // Another layer covers the text, or the text is outside its clip.
           if (strongest < 230 * target.opacity || samples.length < 8) return [];
+          if (target.glow && around.length < 8) return [];
           for (const list of [samples, around]) list.sort((a, b) => a.ratio - b.ratio);
-          const at = (share: number, list = samples) => list[Math.floor((list.length - 1) * share)];
+          const at = (share: number, list = target.glow ? around : samples) => list[Math.floor((list.length - 1) * share)];
           const required = value.required[target.index];
-          const worst = at(.25);
+          // Report the part that fails when most of the text is readable.
+          const share = at(.25).ratio < required ? .25 : .1, worst = at(share);
           const result = { index: target.index, ratio: Math.floor(worst.ratio * 100) / 100, foreground: css(worst.foreground), background: css(worst.background) };
           // Text with the color of its background is hidden on purpose or has another paint source.
           if (at(.02).ratio >= required) return [{ ...result, status: 'passed' }];
           // A copy of the text behind itself does not make the text hard to read. The pixels beside the glyphs must fail too.
-          return worst.ratio < required && worst.ratio >= 1.1 && around.length && at(.25, around).ratio < required ? [{ ...result, status: 'failed' }] : [];
+          return worst.ratio < required && worst.ratio >= 1.1 && around.length && at(share, around).ratio < required ? [{ ...result, status: 'failed' }] : [];
         });
       }, { band, images }));
     }

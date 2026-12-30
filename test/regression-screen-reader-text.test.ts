@@ -39,7 +39,9 @@ const parked = (css: string, text = 'Your order was updated') => html(`.parked{$
 test('viewport-bounds skips content that is parked far before the page', () => auditCases('parked-text', 'viewport-bounds', [
   { name: 'left of the page', html: parked('position:absolute;left:-9999px'), expected: [] },
   { name: 'above the page', html: parked('position:fixed;top:-9999px'), expected: [] },
-  { name: 'closed drawer beside the page', html: html('', '<div style="position:fixed;top:0;left:-300px;width:300px;height:80px"></div>'), expected: ['failed'] },
+  { name: 'closed drawer beside the page', html: html('', '<div style="position:fixed;top:0;left:-300px;width:300px;height:80px">Orders</div>'), expected: ['failed'] },
+  { name: 'painted box beside the page', html: html('', '<div style="position:fixed;top:0;left:-300px;width:300px;height:80px;background:#eee"></div>'), expected: ['failed'] },
+  { name: 'empty glow of a loading bar', html: html('', '<div style="position:fixed;top:0;left:-80px;width:70px;height:3px;box-shadow:red 0 0 10px"></div>'), expected: [] },
   { name: 'wide box that reaches the page', html: html('', '<div style="position:absolute;left:-1000px;width:1100px;height:80px"></div>'), expected: ['failed'] },
   { name: 'far below the page', html: html('', '<div style="position:fixed;top:9999px;width:80px;height:80px"></div>'), expected: ['failed'] },
 ]));
