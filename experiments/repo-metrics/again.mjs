@@ -1,0 +1,5 @@
+// Usage: REPO=… DIST=… node again.mjs route width rule times. Prints the failed findings of one rule for repeated checks of one view.
+import { createRequire } from 'node:module'; import { serve, freezeLaunches, lintapple } from './lib.mjs';
+const [route, width, rule, n = 3] = process.argv.slice(2); freezeLaunches(); const s = await serve(); const seen = {};
+for (let i = 0; i < +n; i++) { const r = await lintapple.checkUrl(s.origin + route, { viewports: [{ width: +width, height: +width < 500 ? 844 : 900 }], colorSchemes: ['light'] }); for (const f of r.findings.filter(f => f.rule === rule && f.status !== 'unresolved')) { const k = f.selector.slice(-70) + ' ' + f.actual.slice(0, 80); seen[k] = (seen[k] ?? 0) + 1; } }
+const e = Object.entries(seen); console.log(e.length, 'findings;', e.filter(([, c]) => c < +n).map(([k, c]) => `${c}/${n} ${k}`).join(' ;; ') || 'all in each run'); if (process.env.SHOW) console.log(e.filter(([k]) => k.includes(process.env.SHOW)).map(([k, c]) => c + ' ' + k).join('\n')); s.close();

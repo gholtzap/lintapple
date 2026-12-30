@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/Aaryan1524/Visualize",
+ "commit": "c2654014332463fdc8b0ec7b3ae039ed9267eb13",
+ "site": "Visualize",
+ "base": "/Visualize",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/Visualize/",
+  "/Visualize/library/machines/",
+  "/Visualize/lessons/nvidia-rubin-nvl72.html",
+  "/Visualize/library/computing/datacenters/nvidia-rubin-nvl72/",
+  "/Visualize/library/computing/chips/asml-euv/",
+  "/Visualize/library/machines/automotive/v6-engine/"
+ ]
+}

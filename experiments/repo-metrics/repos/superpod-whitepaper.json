@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/DeepLink-org/superpod-whitepaper",
+ "commit": "dac1183fa6a0389077350f4c9bd6a15984f27bbb",
+ "site": "superpod-whitepaper",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/07-spi-registry/",
+  "/02-software/comm-lib/",
+  "/05-future/long-context/",
+  "/05-future/interconnect/",
+  "/07-appendix/"
+ ]
+}

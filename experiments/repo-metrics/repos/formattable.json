@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/renkun-ken/formattable",
+ "commit": "a8759b18fc583d31f9c6d012b248e23f06e016dd",
+ "site": "formattable",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/reference/renderFormattable.html",
+  "/reference/color_bar.html",
+  "/reference/num_accounting.html",
+  "/reference/normalize_bar.html",
+  "/reference/proportion_bar.html"
+ ]
+}

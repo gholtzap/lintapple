@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/qlik-oss/picasso.js",
+ "commit": "befc04f8cdc1e6c6d3fae67576b1740a54dc3251",
+ "site": "picasso.js",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/docs/component-pie.html",
+  "/en/",
+  "/en/examples.html",
+  "/docs/component-ref-line.html",
+  "/docs/component-legend-seq.html"
+ ]
+}

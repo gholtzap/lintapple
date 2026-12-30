@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/orchidjs/tom-select",
+ "commit": "9fd23f97772598f3bb056954c039c69b714d7200",
+ "site": "tom-select",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/examples/i18n/",
+  "/plugins/virtual_scroll/",
+  "/examples/optgroups/",
+  "/examples/customization/",
+  "/plugins/input-autogrow/"
+ ]
+}

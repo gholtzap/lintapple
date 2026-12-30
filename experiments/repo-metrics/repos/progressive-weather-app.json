@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/jimmerioles/progressive-weather-app",
+ "commit": "151d0f9500d8f419a739bb609f86069b68d2b929",
+ "site": "progressive-weather-app",
+ "base": "/progressive-weather-app",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/progressive-weather-app/"
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/Napster2210/ngx-spinner",
+ "commit": "b7fdf492f4c107324620608e80ad99be39731d2d",
+ "site": "ngx-spinner",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

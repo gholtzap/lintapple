@@ -1,0 +1,5 @@
+// Usage: REPO=… node settle.mjs route width selector. Prints the box of an element after load, each time it changes.
+import { chromium } from 'playwright'; import { serve, freeze } from './lib.mjs';
+const [route, w, sel] = process.argv.slice(2); const s = await serve(), b = await chromium.launch(); const x = await b.newContext({ viewport: { width: +w, height: +w < 500 ? 844 : 900 }, reducedMotion: 'reduce' }); await freeze(x); const p = await x.newPage(); p.on('console', m => m.text().startsWith('BOX') && console.log(m.text()));
+await p.addInitScript(sel => { let last = ''; const f = () => { const e = document.querySelector(sel); if (e) { const r = e.getBoundingClientRect(), t = [r.left, r.top, r.right, r.bottom].map(Math.round).join(' ') + ' ' + document.readyState + ' fonts ' + document.fonts.status + ' ' + getComputedStyle(e).minHeight + ' ' + innerHeight; if (t !== last) console.log('BOX', Math.round(performance.now()), last = t); } requestAnimationFrame(f); }; f(); }, sel);
+await p.goto(s.origin + route); await p.waitForTimeout(3500); await b.close(); s.close();
