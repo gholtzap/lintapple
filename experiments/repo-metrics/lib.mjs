@@ -1,0 +1,55 @@
+import { createServer } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join, normalize, extname } from 'node:path';
+import { chromium } from 'playwright';
+export const repo = process.env.REPO ?? 'k8s-at-home-search';
+export const config = JSON.parse(readFileSync(new URL(`./repos/${repo}.json`, import.meta.url)));
+export const site = join(new URL('.', import.meta.url).pathname, 'sites', config.site);
+export const label = process.env.LABEL ?? 'main';
+const base = new URL(`./out/${repo}/`, import.meta.url).pathname;
+export const out = `${base}${label}/`;
+mkdirSync(out, { recursive: true });
+export const lintapple = await import(`${process.env.DIST ?? '../..'}/dist/src/index.js`);
+const cache = base + 'external/';
+mkdirSync(cache, { recursive: true });
+export const routes = config.routes;
+export const viewports = [{ width: 390, height: 844 }, { width: 1440, height: 900 }];
+export const schemes = config.schemes ?? ['light'];
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.xml': 'application/xml', '.json': 'application/json', '.css': 'text/css', '.mjs': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.wasm': 'application/wasm' };
+export async function serve() {
+  const server = createServer(async (q, s) => {
+    let p = normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname));
+    if (config.base && p.startsWith(config.base)) p = p.slice(config.base.length) || '/';
+    if (p.endsWith('/')) p += 'index.html';
+    let f = join(site, p);
+    if (!(await stat(f).catch(() => null))?.isFile()) f = existsSync(f + '.html') ? f + '.html' : existsSync(join(f, 'index.html')) ? join(f, 'index.html') : config.fallback ? join(site, config.fallback) : f;
+    try { const b = await readFile(f); s.setHeader('content-type', types[extname(f)] ?? 'application/octet-stream'); s.end(b); }
+    catch { s.statusCode = 404; s.end('missing'); }
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  return { origin: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
+}
+// Replay the first response from every other host, so each run sees the same page.
+export async function freeze(context) {
+  await context.route(u => u.hostname !== '127.0.0.1' && u.protocol.startsWith('http'), async route => {
+    const key = cache + createHash('sha1').update(route.request().url()).digest('hex');
+    if (existsSync(key + '.json')) {
+      const m = JSON.parse(readFileSync(key + '.json', 'utf8'));
+      return m.failed ? route.abort() : route.fulfill({ status: m.status, headers: m.headers, body: readFileSync(key) });
+    }
+    try {
+      const r = await route.fetch(); const body = await r.body(); const headers = { ...r.headers() };
+      delete headers['content-encoding']; delete headers['content-length'];
+      writeFileSync(key, body); writeFileSync(key + '.json', JSON.stringify({ url: route.request().url(), status: r.status(), headers }));
+      await route.fulfill({ status: r.status(), headers, body });
+    } catch (e) { writeFileSync(key + '.json', JSON.stringify({ url: route.request().url(), failed: String(e).slice(0, 200) })); await route.abort().catch(() => {}); }
+  });
+}
+// checkUrl starts its own browser. Freeze its contexts without changing the checker.
+export function freezeLaunches() {
+  const launch = chromium.launch.bind(chromium);
+  chromium.launch = async o => { const b = await launch(o); const n = b.newContext.bind(b); b.newContext = async c => { const x = await n(c); await freeze(x); return x; }; return b; };
+}
+export async function pool(items, size, fn) { const q = [...items.entries()]; const r = []; await Promise.all(Array.from({ length: size }, async () => { for (let e; (e = q.shift());) r[e[0]] = await fn(e[1], e[0]); })); return r; }

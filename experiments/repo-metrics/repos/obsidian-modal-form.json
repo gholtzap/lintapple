@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/danielo515/obsidian-modal-form",
+ "commit": "2002b4c0ff74ad82f2543cc4d58a7f81fe68e5fd",
+ "site": "obsidian-modal-form",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/blog/2024/09/12/release-notes-for-1510/",
+  "/import-forms/",
+  "/dependent-dataview-fields/",
+  "/templates/",
+  "/blog/2024/09/29/release-notes-for-1520/"
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/dgadelha/knex-playground",
+ "commit": "b2311524b32357c767d2e105c73fb7481bb9dc1d",
+ "site": "knex-playground",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

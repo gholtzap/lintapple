@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/w-xuefeng/drawing",
+ "commit": "d9e98f61345b26b1bef39bab4e214652acba67bf",
+ "site": "drawing",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

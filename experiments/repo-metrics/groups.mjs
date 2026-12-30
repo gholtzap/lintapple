@@ -1,0 +1,7 @@
+// List each grouped problem per route, without the rules that depend on the default house style.
+import { readFileSync } from 'node:fs'; import { out, lintapple } from './lib.mjs';
+export const HOUSE = new Set(['font-family', 'font-size', 'content-inset', 'control-gap', 'control-inset', 'control-content-gap', 'control-size', 'copy', 'icon-button-tooltip', 'root-background', 'layout-gap']);
+const v = JSON.parse(readFileSync(out + 'run1.json')); const flat = r => v.filter(x => x.route === r).flatMap(x => (x.findings ?? []).map(f => ({ ...f, colorScheme: x.scheme })));
+let total = 0, unresolved = 0; for (const r of [...new Set(v.map(x => x.route))]) { const s = lintapple.summarizeFindings(flat(r).filter(f => !HOUSE.has(f.rule))); total += s.problems; unresolved += s.unresolved; console.log(`\n${r}: ${s.problems} problems, ${s.occurrences} findings, ${s.unresolved} unresolved`);
+  if (process.argv[2] !== 'short') for (const g of s.groups) console.log(`  ${g.finding.status === 'unresolved' ? '?' : ' '}${g.finding.rule} x${g.elements ?? 1} [${[...new Set(g.occurrences.map(o => o.viewport?.width))]}] ${g.finding.actual.slice(0, 130)} | ${(g.finding.pattern ?? g.finding.selector).slice(-120)}`); }
+console.log('\nTOTAL problems', total, 'unresolved', unresolved, 'elements', v.reduce((n, x) => n + (x.elements ?? 0), 0), 'errors', v.filter(x => x.error).map(x => x.route + ' ' + x.error));

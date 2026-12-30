@@ -1,0 +1,4 @@
+// Findings by rule and message shape, with one example each. Usage: REPO=… LABEL=… kinds.mjs [run]
+import { readFileSync } from 'node:fs'; import { out } from './lib.mjs'; const m = {}; const house = new Set(['font-family','font-size','content-inset','control-gap','control-inset','control-content-gap','control-size','copy','icon-button-tooltip','root-background','layout-gap']);
+for (const v of JSON.parse(readFileSync(`${out}${process.argv[2] ?? 'run1'}.json`))) for (const f of v.findings ?? []) { if (house.has(f.rule)) continue; const k = [f.rule, f.status, f.selector.split(' > ').slice(-2).join('>').replace(/:nth-of-type\(\d+\)/g, ''), String(f.actual).replace(/\d+(\.\d+)?/g, '#').slice(0, 70)].join(' | '); (m[k] ??= { n: 0, f, v }).n++; }
+for (const [k, x] of Object.entries(m).sort((a, b) => b[1].n - a[1].n)) console.log(x.n, k, '\n     ', x.v.route.slice(-40), x.v.width, x.v.scheme, '|', (x.f.text ?? '').slice(0, 50), '|', String(x.f.actual).slice(0, 150));

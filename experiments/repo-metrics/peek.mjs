@@ -1,0 +1,3 @@
+import { chromium } from 'playwright'; import { serve, freeze, out } from './lib.mjs';
+const [route, w, sel, expr] = process.argv.slice(2); const s = await serve(), b = await chromium.launch(); const x = await b.newContext({ viewport: { width: +w, height: +w < 500 ? 844 : 900 }, deviceScaleFactor: 2, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC' }); await freeze(x); const p = await x.newPage(); await p.goto(s.origin + route); await p.waitForTimeout(500);
+const e = p.locator(sel).first(); await e.scrollIntoViewIfNeeded().catch(() => {}); if (expr) console.log(JSON.stringify(await e.evaluate((e, q) => new Function('e', 'return ' + q)(e), expr), null, 1)); await p.screenshot({ path: out + 'peek.png' }); await b.close(); s.close();

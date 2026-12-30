@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/crazycodeboy/react-native-awesome",
+ "commit": "6201e928396da2319fd08d15aabb378cfe269ac7",
+ "site": "react-native-awesome",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

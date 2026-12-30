@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/javierjulio/textarea-autosize",
+ "commit": "d37119d1e4fea1226155a4b27efff18b18d2e33c",
+ "site": "textarea-autosize",
+ "base": "/textarea-autosize",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/textarea-autosize/"
+ ]
+}

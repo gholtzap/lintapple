@@ -1,0 +1,25 @@
+{
+ "url": "https://github.com/whazor/k8s-at-home-search",
+ "commit": "806cb7cb79552034d25387aac6e0379e5027de9d",
+ "site": "site",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/top",
+  "/image",
+  "/grep",
+  "/hr/ghcr.io-home-operations-charts-mirror-external-dns-external-dns-bind",
+  "/hr/ghcr.io-bjw-s-labs-charts-app-template-browserless",
+  "/repo/tyriis/home-ops",
+  "/repo/tholinka/home-ops"
+ ],
+ "injectRoutes": [
+  "/",
+  "/hr/ghcr.io-home-operations-charts-mirror-external-dns-external-dns-bind",
+  "/hr/ghcr.io-bjw-s-labs-charts-app-template-browserless",
+  "/repo/tyriis/home-ops"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/aalmiray/java-champions",
+ "commit": "a586dee5275f06b3fb6bb222c95979252c67b104",
+ "site": "java-champions",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/stats.html",
+  "/archive.html",
+  "/podcasts.html",
+  "/bylaws.html",
+  "/about.html"
+ ]
+}

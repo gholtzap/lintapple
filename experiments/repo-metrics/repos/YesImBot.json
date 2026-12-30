@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/YesWeAreBot/YesImBot",
+ "commit": "193efde4ef03db7b478c4fd91101210e1fb478de",
+ "site": "YesImBot",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/docs/functions/initializeErrorReporter.html",
+  "/docs/types/ProviderType.html",
+  "/docs/types/ModelDescriptor.html",
+  "/docs/functions/trim.html",
+  "/docs/functions/extractMetaFromSchema.html"
+ ]
+}

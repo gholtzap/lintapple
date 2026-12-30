@@ -1,0 +1,4 @@
+import { chromium } from 'playwright'; import { serve, freeze, out, routes, repo } from './lib.mjs';
+const s = await serve(); const b = await chromium.launch(); const w = +(process.argv[2] ?? 1440);
+for (const [i, r] of routes.slice(0, +(process.argv[3] ?? 2)).entries()) { const x = await b.newContext({ viewport: { width: w, height: 900 }, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC' }); await freeze(x); const p = await x.newPage(); const bad = []; p.on('response', q => q.status() >= 400 && bad.push(q.url().slice(0, 90))); await p.goto(s.origin + r).catch(e => bad.push(String(e).slice(0, 100))); await p.waitForTimeout(600); await p.screenshot({ path: `${out}look${w}-${i}.png` }); console.log(repo, r, await p.evaluate(() => [document.querySelectorAll('*').length, document.title.slice(0, 40), document.body.innerText.length]), bad.slice(0, 4), bad.length); await x.close(); }
+await b.close(); s.close();

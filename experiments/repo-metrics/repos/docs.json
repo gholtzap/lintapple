@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/plausible/docs",
+ "commit": "e102e995c26bc96c6f5c3c4fadd9eafdb8b693ea",
+ "site": "docs",
+ "base": "/docs",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/docs/",
+  "/docs/wix-integration",
+  "/docs/email-reports",
+  "/docs/self-hosting",
+  "/docs/self-hosting-configuration",
+  "/docs/users-roles"
+ ]
+}

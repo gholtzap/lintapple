@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/w3c-cg/aria-at",
+ "commit": "059a37e9f0bd5057fe530ccb8408951c787814eb",
+ "site": "aria-at",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/tests/menubar-editor/test-22-navigate-to-checked-menuitemcheckbox-in-submenu-interaction.html",
+  "/tests/checkbox/test-13-read-checked-checkbox-reading.html",
+  "/tests/menubar-editor/test-01-navigate-to-menubar-reading.html",
+  "/tests/menubar-editor/test-38-read-disabled-menuitem-in-a-submenu-reading.html",
+  "/tests/menubar-editor/reference/menubar-editor.html"
+ ]
+}

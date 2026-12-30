@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/box/box-node-sdk",
+ "commit": "226a097e7fca99273fd297a42a71e0ba1379b954",
+ "site": "box-node-sdk",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/box-client.js.html",
+  "/managers_events.js.html",
+  "/Users.html",
+  "/sessions_app-auth-session.js.html",
+  "/Files.html"
+ ]
+}

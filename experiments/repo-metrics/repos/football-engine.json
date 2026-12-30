@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/wlrwx/football-engine",
+ "commit": "58fb2cfc84b82c8310a6dc0f4f604e7b1a82f227",
+ "site": "football-engine",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/2026-09-06.html",
+  "/2026-12-14.html",
+  "/2026-12-12.html",
+  "/2026-09-20.html",
+  "/2026-08-30.html"
+ ]
+}

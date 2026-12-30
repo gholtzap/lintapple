@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/fastmail/Squire",
+ "commit": "6f7dc762b9ed2ff9199243a487319179ab7c5c9a",
+ "site": "Squire",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/build/Squire-UI.html",
+  "/build/document.html"
+ ]
+}
