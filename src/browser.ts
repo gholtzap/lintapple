@@ -50,15 +50,24 @@ export async function openPage(page: Page, url: string, timeout: number, { quiet
           const rest = changed + wait - performance.now();
           if (rest > 0) { timer = setTimeout(check, rest); return; }
           const animations = moving();
-          if (!animations.length) finish();
+          // A busy computer draws slowly. Movement by a script has ended only if some frames show no change.
+          if (!animations.length) {
+            const seen = changed;
+            let frames = 3;
+            const frame = () => {
+              if (changed !== seen) return;
+              if (frames-- > 0) requestAnimationFrame(frame); else finish();
+            };
+            frame();
+          }
           else void Promise.allSettled(animations.map(animation => animation.finished)).then(() => { clearTimeout(timer); timer = setTimeout(check); });
         };
         let changed = -Infinity;
         let timer = setTimeout(check, wait);
         const last = setTimeout(finish, remaining);
         const observer = new MutationObserver(() => { changed = performance.now(); clearTimeout(timer); timer = setTimeout(check, wait); });
-        // A script can also draw a chart step by step with these attributes.
-        observer.observe(document, { childList: true, subtree: true, attributeFilter: ['d', 'points', 'transform', 'x', 'y', 'cx', 'cy', 'r', 'x1', 'x2', 'y1', 'y2'] });
+        // A script can also move an element or draw a chart step by step with these attributes.
+        observer.observe(document, { childList: true, subtree: true, attributeFilter: ['style', 'd', 'points', 'transform', 'x', 'y', 'cx', 'cy', 'r', 'x1', 'x2', 'y1', 'y2'] });
       }), { wait, remaining }).then(() => true, () => false);
       // The content of a response can start another request or draw, so wait only for the rest of the quiet time after it.
       const rest = quiet - (performance.now() - lastEnd);

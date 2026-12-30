@@ -96,7 +96,8 @@ test('URL checks wait for a page that says it is busy', async t => {
 test('URL checks measure a page after its entry animations end', async t => {
   const body = '<div class="count">1.71.0</div>';
   const page = (css: string) => html(`.count{overflow:hidden;height:24px;line-height:24px;${css}}@keyframes grow{from{height:0}}@keyframes turn{to{rotate:360deg}}`, body);
-  const pages: Record<string, string> = { '/grow': page('animation:grow 2s linear'), '/spinner': page('animation:turn 1s linear infinite'), '/long': page('animation:turn 60s linear') };
+  const pages: Record<string, string> = { '/grow': page('animation:grow 2s linear'), '/spinner': page('animation:turn 1s linear infinite'), '/long': page('animation:turn 60s linear'),
+    '/script': html('.count{overflow:hidden;height:24px;line-height:24px}.count span{display:inline-block;transform:translateY(20px)}', '<div class="count"><span>1.71.0</span></div><script>const start=performance.now(),text=document.querySelector("span");requestAnimationFrame(function move(){const part=Math.min(1,(performance.now()-start)/900);text.style.transform=`translateY(${20*(1-part)}px)`;if(part<1)requestAnimationFrame(move)})</script>') };
   const server = createServer((request, response) => { response.setHeader('content-type', 'text/html'); response.end(pages[request.url!] ?? ''); });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
