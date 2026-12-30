@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/adamws/keyboard-tools",
+ "commit": "7924d2c77d2c2bfd7f3c420b85bd0f0c1af345b1",
+ "site": "keyboard-tools",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/"
+ ]
+}

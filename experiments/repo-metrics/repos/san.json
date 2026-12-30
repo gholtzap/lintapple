@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/baidu/san",
+ "commit": "3b8125c2caa0710e4911d2da397b01706dd145f5",
+ "site": "san",
+ "base": "/san",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/san/",
+  "/san/component/view/",
+  "/san/tutorial/style/",
+  "/san/tutorial/ssr/",
+  "/san/en/example/",
+  "/san/component/data/"
+ ]
+}

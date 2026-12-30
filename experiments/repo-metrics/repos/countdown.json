@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/rendro/countdown",
+ "commit": "ad9607a7d7c571a656052414c467e0789f6b0d81",
+ "site": "countdown",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

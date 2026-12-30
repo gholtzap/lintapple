@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/wjw-gavin/vue3-vite-ts-element-plus",
+ "commit": "f5ea58eef211baee639adff92173ffbecb7355a5",
+ "site": "vue3-vite-ts-element-plus",
+ "base": "/vue3-vite-ts-element-plus",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/vue3-vite-ts-element-plus/",
+  "/vue3-vite-ts-element-plus/pages/components/search.html",
+  "/vue3-vite-ts-element-plus/pages/guide/start.html",
+  "/vue3-vite-ts-element-plus/pages/components/table.html",
+  "/vue3-vite-ts-element-plus/pages/components/icons.html",
+  "/vue3-vite-ts-element-plus/pages/guide/directory-structure.html"
+ ]
+}

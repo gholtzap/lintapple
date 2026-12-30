@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/swimlane/ngx-charts",
+ "commit": "edcdb0064e9f9280c262d351918360c9fd2ca034",
+ "site": "ngx-charts",
+ "base": "/ngx-charts",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/ngx-charts/"
+ ]
+}

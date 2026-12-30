@@ -20,6 +20,7 @@ export const routes = config.routes;
 export const viewports = [{ width: 390, height: 844 }, { width: 1440, height: 900 }];
 export const schemes = config.schemes ?? ['light'];
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.xml': 'application/xml', '.json': 'application/json', '.css': 'text/css', '.mjs': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.wasm': 'application/wasm' };
+export const served = new Set();
 export async function serve() {
   const server = createServer(async (q, s) => {
     let p = normalize(decodeURIComponent(new URL(q.url, 'http://x').pathname));
@@ -27,12 +28,13 @@ export async function serve() {
     if (p.endsWith('/')) p += 'index.html';
     let f = join(site, p);
     if (!(await stat(f).catch(() => null))?.isFile()) f = existsSync(f + '.html') ? f + '.html' : existsSync(join(f, 'index.html')) ? join(f, 'index.html') : config.fallback ? join(site, config.fallback) : f;
-    try { const b = await readFile(f); s.setHeader('content-type', types[extname(f)] ?? 'application/octet-stream'); s.end(b); }
+    try { const b = await readFile(f); served.add(f); s.setHeader('content-type', types[extname(f)] ?? 'application/octet-stream'); s.end(b); }
     catch { s.statusCode = 404; s.end('missing'); }
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   return { origin: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
 }
+const trackers = /(^|\.)(hm\.baidu\.com|google-analytics\.com|analytics\.google\.com|doubleclick\.net|googletagmanager\.com|cnzz\.com|mmstat\.com|clarity\.ms|hotjar\.com|plausible\.io|umami\.is|matomo\.cloud)$/;
 // Replay the first response from every other host, so each run sees the same page.
 export async function freeze(context) {
   await context.route(u => u.hostname !== '127.0.0.1' && u.protocol.startsWith('http'), async route => {
@@ -41,6 +43,8 @@ export async function freeze(context) {
       const m = JSON.parse(readFileSync(key + '.json', 'utf8'));
       return m.failed ? route.abort() : route.fulfill({ status: m.status, headers: m.headers, body: readFileSync(key) });
     }
+    // A tracking request has a new random URL on each visit, so a replay never finds it. Do not send it.
+    if (trackers.test(new URL(route.request().url()).hostname) && route.request().resourceType() !== 'script') return route.abort();
     try {
       const r = await route.fetch(); const body = await r.body(); const headers = { ...r.headers() };
       delete headers['content-encoding']; delete headers['content-length'];
