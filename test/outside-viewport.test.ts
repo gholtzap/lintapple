@@ -8,6 +8,13 @@ test('viewport-bounds reports a box that is fully outside once', () => auditCase
   { name: 'drawer to the right', html: drawer('left:100vw'), expected: [failed] },
   { name: 'panel below', html: drawer('left:0;top:100vh'), expected: [failed] },
   { name: 'child that also leaves another edge', html: drawer('left:-300px', '<div style="margin-top:-20px">Orders</div>'), expected: [failed, failed] },
-  { name: 'partly visible box and its wide child', html: drawer('left:-20px', '<div style="width:100px">Orders</div>'), expected: [failed, failed] },
+  { name: 'partly visible box and a child with the same overflow', html: drawer('left:-20px', '<div style="width:100px">Orders</div>'), expected: [failed] },
+  { name: 'partly visible box and a child that goes further', html: drawer('left:-20px', '<div style="width:100px;margin-left:-40px">Orders</div>'), expected: [failed, failed] },
+  { name: 'wide table', html: html('table{width:calc(100vw + 200px)}', `<table>${'<tr><td>Orders</td><td>Billing</td></tr>'.repeat(20)}</table>`), expected: [failed] },
   { name: 'two separate drawers', html: drawer('left:-300px', 'Orders').replace('</div>', '</div><div class="drawer">Billing</div>'), expected: [failed, failed] },
+]));
+
+test('horizontal-overflow reports page overflow that no element finding explains', () => auditCases('explained-overflow', 'horizontal-overflow', [
+  { name: 'wide element', html: html('div{width:calc(100vw + 200px);height:40px;background:#cde}', '<div></div>'), expected: [] },
+  { name: 'accepted wide element', html: html('div{width:calc(100vw + 200px);height:40px;background:#cde}', '<div></div>'), policy: { exceptions: [{ selector: 'div', rules: ['viewport-bounds'], reason: 'The board is wider than the screen.' }] }, expected: [failed] },
 ]));

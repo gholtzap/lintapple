@@ -33,3 +33,20 @@ test('summary keeps documents, related elements, phases, and unresolved findings
   assert.match(formatSummary(summary), /unresolved/);
   assert.deepEqual(summarizeFindings([]).groups, []);
 });
+
+test('summary groups elements from one template and keeps each element', () => {
+  const cell = (row: number, details: Partial<Finding> = {}): Finding => ({ ...base, rule: 'tabular-numbers', selector: `table > tr:nth-of-type(${row}) > td:nth-of-type(1)`, pattern: 'table > tr > td.amount', ...details });
+  const cells = summarizeFindings([cell(1), cell(2), cell(2, { actual: '12px' }), cell(3, { pattern: 'table > tr > td.total' })]);
+  assert.deepEqual(cells.groups.map(group => group.elements), [2, 1]);
+  assert.deepEqual(cells.groups[0].occurrences.map(item => item.selector), [cell(1).selector, cell(2).selector, cell(2).selector]);
+  assert.match(formatSummary(cells), /2 elements, 3 occurrences/);
+
+  // Two fields need two labels. The same field in each row needs one change.
+  const field = (selector: string): Finding => ({ ...base, rule: 'form-label', selector, pattern: 'form > div > input' });
+  assert.equal(summarizeFindings([field('form > div:nth-of-type(1) > input'), field('form > div:nth-of-type(2) > input')]).problems, 2);
+  assert.equal(summarizeFindings([field('table > tr:nth-of-type(1) > input'), field('table > tr:nth-of-type(2) > input')]).problems, 1);
+
+  // One color pair is one problem in any place.
+  const text = (pattern: string, foreground: string): Finding => ({ ...base, rule: 'text-contrast', selector: pattern, pattern, foreground, background: '#ffffff' });
+  assert.equal(summarizeFindings([text('header > p', '#aaaaaa'), text('footer > a', '#aaaaaa'), text('footer > b', '#bbbbbb')]).problems, 2);
+});
