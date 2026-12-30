@@ -113,7 +113,8 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
               rasters.push(context.getImageData(0, 0, width, height).data); bitmap.close();
             }
             const luminance = (rgb: number[]) => rgb.map(value => { value /= 255; return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4; }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
-            const stable = rasters[0].every((channel, index) => channel === rasters[3][index]);
+            // The browser can draw the same curve with a small difference between two captures.
+            const noise = 4, stable = rasters[0].every((channel, index) => Math.abs(channel - rasters[3][index]) <= noise);
             return value.texts.map((text): SvgContrast => {
               const base = { selector: text.selector, required: text.required };
               if (text.shared) return { ...base, status: 'passed' };
@@ -125,7 +126,7 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
               let ratio = Infinity, pixels = 0, fgColor: string | undefined, bgColor: string | undefined;
               for (let y = startY; y < endY; y++) for (let x = startX; x < endX; x++) {
                 const i = (y * width + x) * 4;
-                if (Math.max(...[0, 1, 2].map(channel => Math.abs(rasters[1][i + channel] - rasters[2][i + channel]))) <= 2) continue;
+                if (Math.max(...[0, 1, 2].map(channel => Math.abs(rasters[1][i + channel] - rasters[2][i + channel]))) <= noise) continue;
                 const background = [...rasters[0].slice(i, i + 3)];
                 const foreground = background.map((channel, index) => text.rgba[index] * text.rgba[3] + channel * (1 - text.rgba[3]));
                 const a = luminance(background), b = luminance(foreground);

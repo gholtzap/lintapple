@@ -56,10 +56,14 @@ test('text-contrast measures text with a shadow', () => auditCases('shadow-contr
 ]));
 
 const chart = (css: string) => html(`@keyframes appear{from{opacity:0}}@keyframes blink{50%{opacity:.5}}.chart{${css}}`, '<div class="chart"><svg width="200" height="60" role="img" aria-label="Orders"><text x="10" y="30" font-size="14" fill="#bbb">Orders</text></svg></div>');
+// Each paint step of the check changes the text style. The box then changes its color.
+const flicker = (level: number) => chart('').replace('<text', '<rect width="200" height="60" fill="#fff"/><text').replace('</div>', `</div><script>let step=0;new MutationObserver(()=>document.querySelector("rect").setAttribute("fill",++step%2?"#fff":"rgb(${level},${level},${level})")).observe(document.querySelector("text"),{attributes:true})</script>`);
 test('text-contrast measures SVG text after an animation ends', () => auditCases('animated-svg-contrast', 'text-contrast', [
   { name: 'finished animation', html: chart('animation:appear 1ms linear -1s'), expected: [failed] },
   { name: 'text before the left page edge', html: chart('margin-left:-150px'), expected: [] },
   { name: 'chart that draws again after a capture', html: chart('').replace('<text', '<rect width="200" height="60" fill="#fff"/><text').replace('</div>', '</div><script>const bar=document.querySelector("rect"),watch=new MutationObserver(()=>{watch.disconnect();const start=performance.now();requestAnimationFrame(function draw(){const part=(performance.now()-start)/400;bar.setAttribute("fill",part<1?`rgb(${Math.round(part*255)},0,0)`:"#fff");if(part<1)requestAnimationFrame(draw)})});watch.observe(document.querySelector("text"),{attributes:true})</script>'), expected: [failed] },
+  { name: 'small capture differences', html: flicker(253), expected: [failed] },
+  { name: 'background that changes in each capture', html: flicker(200), expected: [unresolved] },
   { name: 'animation that repeats', html: chart('animation:blink 1s linear infinite'), expected: [unresolved] },
 ]));
 
