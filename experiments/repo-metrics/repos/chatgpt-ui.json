@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/WongSaang/chatgpt-ui",
+ "commit": "1f644a771d65bbeb2c6b5d5a9af876b3c6c1571b",
+ "site": "chatgpt-ui",
+ "base": "/chatgpt-ui",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/chatgpt-ui/",
+  "/chatgpt-ui/guide/problems.html",
+  "/chatgpt-ui/zh/guide/quick-start.html",
+  "/chatgpt-ui/zh/guide/problems.html",
+  "/chatgpt-ui/zh/",
+  "/chatgpt-ui/zh/guide/buymeacoffee.html"
+ ]
+}

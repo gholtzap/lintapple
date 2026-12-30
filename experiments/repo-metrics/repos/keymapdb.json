@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/precondition/keymapdb",
+ "commit": "532135553c6ebfaf8d9b3baef7b1e67c998ce284",
+ "site": "keymapdb",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/keymaps/dolie/",
+  "/keymaps/waffle87/",
+  "/keymaps/via-charybdis_nano/",
+  "/keymaps/godalming123/",
+  "/keymaps/datagrok/"
+ ]
+}

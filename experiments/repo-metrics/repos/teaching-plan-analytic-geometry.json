@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/Hans774882968/teaching-plan-analytic-geometry",
+ "commit": "e94495e4f1f196bcf873a5a73054090eae4e2b11",
+ "site": "teaching-plan-analytic-geometry",
+ "base": "/teaching-plan-analytic-geometry",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/teaching-plan-analytic-geometry/",
+  "/teaching-plan-analytic-geometry/geogebra/web3d/html/ggtcallback.html"
+ ]
+}

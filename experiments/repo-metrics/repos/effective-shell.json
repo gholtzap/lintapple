@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/dwmkerr/effective-shell",
+ "commit": "d6bed3138e8e03e9c93b523db54e31e4382b5c26",
+ "site": "effective-shell",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/xx-appendices/essential-manpages/",
+  "/part-2-core-skills/job-control/",
+  "/part-6-advanced-techniques/a-vim-crash-course/",
+  "/xx-appendices/zz-developer-guide/components/",
+  "/part-5-building-your-toolkit/managing-your-dotfiles/"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/4Catalyzer/found",
+ "commit": "bb29e3235b7ac5451ace94fc20f8c19505e45bcb",
+ "site": "found",
+ "base": "/found",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/found/",
+  "/found/docs/advanced/names-child-routes/",
+  "/found/docs/getting-started/how-it-works/",
+  "/found/docs/advanced/redirects/",
+  "/found/docs/advanced/minimize-bundle/",
+  "/found/docs/configuration/route-config/"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/octo-woapi/cookbook",
+ "commit": "dc64db437a2510b2f8cb634206a3ae6da17bd75e",
+ "site": "cookbook",
+ "base": "/cookbook",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/cookbook/",
+  "/cookbook/resource-existence.html",
+  "/cookbook/complex-filter.html",
+  "/cookbook/light-and-complex-resources.html",
+  "/cookbook/internationalization.html",
+  "/cookbook/resources-depending-on-authenticated-user.html"
+ ]
+}
