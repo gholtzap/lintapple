@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/brentvollebregt/monopoly-money",
+ "commit": "32728141c4982e56cb38a982d73db5a369337627",
+ "site": "monopoly-money",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/new-game/",
+  "/funds/",
+  "/join/",
+  "/settings/",
+  "/help/"
+ ]
+}

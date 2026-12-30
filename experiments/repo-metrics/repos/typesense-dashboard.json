@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/bfritscher/typesense-dashboard",
+ "commit": "aa3856cb66cb4b17f42c99885e72caccb94423c4",
+ "site": "typesense-dashboard",
+ "base": "/typesense-dashboard",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/typesense-dashboard/"
+ ]
+}

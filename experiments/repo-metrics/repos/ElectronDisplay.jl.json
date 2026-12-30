@@ -1,0 +1,16 @@
+{
+ "url": "https://github.com/queryverse/ElectronDisplay.jl",
+ "commit": "29ec1b514a3e34687a3e8992c717cb2267b4165b",
+ "site": "ElectronDisplay.jl",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/v1.0.1/",
+  "/v0.8.0/",
+  "/v0.8.1/search/",
+  "/v1.0.1/search/",
+  "/v0.8.0/search/"
+ ]
+}

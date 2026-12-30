@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/iridite/openclawer",
+ "commit": "c7db05146e9ae376333fd882290bf35e536823a0",
+ "site": "openclawer",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/app/ui/management.html",
+  "/docs/"
+ ]
+}

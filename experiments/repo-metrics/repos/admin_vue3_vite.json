@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/wudengyao/admin_vue3_vite",
+ "commit": "939bac3aadce18ae57820e618e6039a29885dbcd",
+ "site": "admin_vue3_vite",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

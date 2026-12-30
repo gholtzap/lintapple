@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/klendi/react-top-loading-bar",
+ "commit": "834bf3166fa6402b73e439383b53521480d34f5d",
+ "site": "react-top-loading-bar",
+ "base": "/react-top-loading-bar",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/react-top-loading-bar/"
+ ]
+}

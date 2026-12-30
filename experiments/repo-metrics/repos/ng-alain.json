@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/ng-alain/ng-alain",
+ "commit": "867d73f14555ecdc901551a4145fa33199170012",
+ "site": "ng-alain",
+ "base": "/ng-alain",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/ng-alain/"
+ ]
+}

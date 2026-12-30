@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/illumos/docs",
+ "commit": "947b05bdbeee60082fd1ff8a625b1e9e7d5b1313",
+ "site": "illumos-docs",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/developers/flagdays/",
+  "/about/leadership/",
+  "/contributing/docs/",
+  "/user-guide/",
+  "/community/videos/"
+ ]
+}
