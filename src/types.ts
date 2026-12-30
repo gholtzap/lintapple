@@ -45,6 +45,8 @@ export interface PageCheckOptions {
 export interface FindingDetails {
   /** Tags and classes of the element and its nearest ancestors. Elements from one template share it. */
   pattern?: string;
+  /** Computed text color before opacity. */
+  textColor?: string;
   elementKey?: string;
   relatedElementKey?: string;
   viewport?: Policy['viewports'][number];
@@ -166,7 +168,7 @@ export interface SvgContrast {
   bgColor?: string;
   pixels?: number;
 }
-export interface ContrastData { expectedContrastRatio?: string; contrastRatio?: number; fgColor?: string; bgColor?: string }
+export interface ContrastData { textColor?: string; expectedContrastRatio?: string; contrastRatio?: number; fgColor?: string; bgColor?: string }
 // axe exposes these browser primitives at runtime but omits them from its public declarations.
 export interface Color { alpha: number; parseString(value: string): Color; toHexString(): string }
 export interface AxeNode { element: Element; any: AxeCheck[]; all: AxeCheck[]; none: AxeCheck[]; failureSummary?: string }

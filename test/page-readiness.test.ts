@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { chromium, type Route } from 'playwright';
-import { checkInteractions, checkPage } from '../src/index.js';
+import { checkInteractions, checkPage, checkUrl } from '../src/index.js';
 import { expectUI } from '../src/playwright.js';
 import { digitFonts, html } from './audit-cases.js';
 
@@ -52,4 +54,23 @@ test('frame audits validate the readiness timeout and keep failed font findings'
   const report = await checkPage(frame, {}, { readyTimeout: 5000 });
   assert.equal(report.frameCoverage.checked.path, 'main/0');
   assert.ok(report.findings.some(item => item.rule === 'font-loading' && item.actual.includes('Revision')));
+});
+
+test('URL checks measure content that the page draws after it loads', async t => {
+  const pages: Record<string, string> = {
+    '/late': html('', '<main></main><script>setTimeout(()=>{document.querySelector("main").innerHTML=`<p style="color:#ccc">Late text</p>`},100)</script>'),
+    '/fetched': html('', '<main></main><script>fetch("/data").then(r=>r.text()).then(text=>{document.querySelector("main").innerHTML=`<p style="color:#ccc">${text}</p>`})</script>'),
+    '/busy': html('', '<main style="color:#ccc">Clock</main><script>setInterval(()=>{document.querySelector("main").innerHTML=`<p>${Date.now()}</p>`},20)</script>'),
+  };
+  const server = createServer((request, response) => {
+    if (request.url === '/data') return void setTimeout(() => response.end('Fetched text'), 600);
+    response.setHeader('content-type', 'text/html'); response.end(pages[request.url!] ?? '');
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  await Promise.all(Object.keys(pages).map(async path => {
+    const report = await checkUrl(origin + path, { viewports: [{ width: 390, height: 844 }], colorSchemes: ['light'] });
+    assert.ok(report.findings.some(item => item.rule === 'text-contrast' && item.status === 'failed'), path);
+  }));
 });

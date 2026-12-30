@@ -2,7 +2,7 @@ import type { Page, Frame, JSHandle } from 'playwright';
 import type { Policy, PageReport, InteractionPlan, InteractionReport, CheckOptions, PageCheckOptions, UrlReport, PageTools, Finding, SuppressedFinding } from './types.js';
 import policyDefaults from '../ui-policy.json' with { type: 'json' };
 export type * from './types.js';
-import { launchBrowser, waitForPageLayout } from './browser.js';
+import { launchBrowser, openPage, waitForPageLayout } from './browser.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { audit } from './audit.js';
@@ -223,7 +223,7 @@ export async function checkUrl(url: string, input: Partial<Policy> = {}, { ready
       try {
         const page = await context.newPage();
         page.setDefaultTimeout(timeout);
-        const response = await page.goto(url, { waitUntil: 'load', timeout });
+        const response = await openPage(page, url, timeout);
         if (response && !response.ok()) {
           if (response.status() === 404) throw new Error(`Page not found: ${response.url()} (HTTP 404). Check the page path.`);
           throw new Error(`Page returned HTTP ${response.status()} at ${response.url()}.`);

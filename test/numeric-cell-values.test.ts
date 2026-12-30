@@ -13,5 +13,9 @@ const column = (values: string[]) => html('table{width:320px}td{font-variant-num
 test('numeric-alignment uses the column to separate versions from numbers', () => auditCases('numeric-columns', 'numeric-alignment', [
   { name: 'version column with one short version', html: column(['1.2.3', 'v2.0.1', '1.2']), expected: [] },
   { name: 'amounts with empty and missing values', html: column(['12', '', 'N/A', '-', '40']), expected: ['failed', 'failed'] },
+  { name: 'settings column with a port', html: column(['--', '8000', 'false', 'localhost']), expected: [] },
+  { name: 'half of the values are numbers', html: column(['5000', 'http://localhost', '10000', 'localhost']), expected: [] },
+  { name: 'row counter', html: html('table{width:320px}', `<table><tbody>${['1', '2', '3'].map(value => `<tr><td>${value}</td><td>Name</td></tr>`).join('')}</tbody></table>`), expected: [] },
+  { name: 'amounts in the first column', html: html('table{width:320px}', `<table><tbody>${['1', '2', '4'].map(value => `<tr><td>${value}</td><td>Name</td></tr>`).join('')}</tbody></table>`), expected: ['failed', 'failed', 'failed'] },
   { name: 'amounts with one note', html: column(['12', '40', 'about 3']), expected: ['failed', 'failed'] },
 ]));

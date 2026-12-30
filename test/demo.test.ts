@@ -391,6 +391,13 @@ test('native wheel and keyboard scrolling work and rule navigation resets the pa
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.keyboard.press('PageDown');
       await page.waitForFunction(() => scrollY > 0);
+      // A key press during a scroll animation can stop the page between two positions.
+      await page.evaluate(async () => {
+        for (let last = -1, still = 0; still < 10; last = scrollY) {
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          still = scrollY === last ? still + 1 : 0;
+        }
+      });
       await page.keyboard.press('PageUp');
       await page.waitForFunction(() => scrollY === 0);
       // Keep the detail page taller than the viewport for the scroll check.
