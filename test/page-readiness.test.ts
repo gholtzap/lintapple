@@ -74,3 +74,17 @@ test('URL checks measure content that the page draws after it loads', async t =>
     assert.ok(report.findings.some(item => item.rule === 'text-contrast' && item.status === 'failed'), path);
   }));
 });
+
+test('URL checks measure a page after its entry animations end', async t => {
+  const body = '<div class="count">1.71.0</div>';
+  const page = (css: string) => html(`.count{overflow:hidden;height:24px;line-height:24px;${css}}@keyframes grow{from{height:0}}@keyframes turn{to{rotate:360deg}}`, body);
+  const pages: Record<string, string> = { '/grow': page('animation:grow 2s linear'), '/spinner': page('animation:turn 1s linear infinite'), '/long': page('animation:turn 60s linear') };
+  const server = createServer((request, response) => { response.setHeader('content-type', 'text/html'); response.end(pages[request.url!] ?? ''); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  await Promise.all(Object.keys(pages).map(async path => {
+    const report = await checkUrl(origin + path, { viewports: [{ width: 390, height: 844 }], colorSchemes: ['light'] });
+    assert.deepEqual(report.findings.filter(item => item.rule === 'content-clipping'), [], path);
+  }));
+});

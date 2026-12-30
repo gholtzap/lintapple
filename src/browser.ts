@@ -35,12 +35,20 @@ export async function openPage(page: Page, url: string, timeout: number, { quiet
     let wait = quiet;
     for (let remaining = deadline - performance.now(); remaining > 0; remaining = deadline - performance.now()) {
       const settled = await page.evaluate(({ wait, remaining }) => new Promise<void>(resolve => {
-        // A page without scripts does not change.
-        if (!document.scripts.length) return resolve();
+        // A box can grow or fade in after the page loads. Skip an animation that repeats or lasts longer than the wait.
+        const moving = () => document.getAnimations().filter(animation => animation.playState === 'running' && animation.timeline === document.timeline &&
+          Number(animation.effect?.getComputedTiming().endTime) - Number(animation.currentTime) <= remaining);
+        // A page without scripts does not change after its animations.
+        if (!document.scripts.length && !moving().length) return resolve();
         const finish = () => { observer.disconnect(); clearTimeout(timer); clearTimeout(last); resolve(); };
-        let timer = setTimeout(finish, wait);
+        const check = () => {
+          const animations = moving();
+          if (!animations.length) finish();
+          else void Promise.allSettled(animations.map(animation => animation.finished)).then(() => { clearTimeout(timer); timer = setTimeout(check); });
+        };
+        let timer = setTimeout(check, wait);
         const last = setTimeout(finish, remaining);
-        const observer = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(finish, wait); });
+        const observer = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(check, wait); });
         observer.observe(document, { childList: true, subtree: true });
       }), { wait, remaining }).then(() => true, () => false);
       // The content of a response can start another request or draw, so wait only for the rest of the quiet time after it.
