@@ -174,10 +174,10 @@ async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckO
     const result = await page.evaluate(({ tools, ...input }) => tools.audit({ ...input, contrast: tools.contrast, accessibility: tools.accessibility, format: tools.format, visibility: tools.createVisibility() }),
       { tools, policy, svgContrast, textOverlaps, options });
     reusable = true;
-    result.findings = await measureTextContrast(page, result.findings);
-    // Text on other text has no single background. The overlap is the problem to fix.
+    // Text on other text has no single background, also in the captured pixels. The overlap is the problem to fix.
     const overlapping = new Set(result.findings.filter(item => item.rule === 'text-overlap').flatMap(item => [item.selector, item.relatedSelector]));
     result.findings = result.findings.filter(item => item.rule !== 'text-contrast' || item.status !== 'unresolved' || !overlapping.has(item.selector));
+    result.findings = await measureTextContrast(page, result.findings);
     const descendants = (parent: Frame): Frame[] => parent.childFrames().flatMap(child => [child, ...descendants(child)]);
     const path = (frame: Frame): string => {
       const parent = frame.parentFrame();
