@@ -172,7 +172,7 @@ export interface ContrastData { textColor?: string; expectedContrastRatio?: stri
 // axe exposes these browser primitives at runtime but omits them from its public declarations.
 export interface Color { alpha: number; parseString(value: string): Color; toHexString(): string; getRelativeLuminance(): number }
 export interface AxeNode { element: Element; any: AxeCheck[]; all: AxeCheck[]; none: AxeCheck[]; failureSummary?: string }
-export interface AxeCheck { id: string; message?: string; data?: ContrastData & { messageKey?: string; needsReview?: string } }
+export interface AxeCheck { id: string; message?: string; relatedNodes?: { element?: Element }[]; data?: ContrastData & { messageKey?: string; needsReview?: string } }
 export interface AxeResult { id: string; nodes: AxeNode[]; description: string; help: string; helpUrl: string }
 export interface AxeEngine {
   run(context: Document, options: { runOnly: string[]; iframes: boolean; elementRef: boolean; rules?: Record<string, { enabled: boolean }>; resultTypes: string[] }): Promise<{ violations: AxeResult[]; incomplete: AxeResult[] }>;

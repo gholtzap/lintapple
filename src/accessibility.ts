@@ -74,6 +74,7 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
   }
   const scope = new Set(elements);
   const reported = new Set<string>();
+  const wrongChildren: { el: Element; children: Set<Element> }[] = [];
   engine.setup(document);
   try {
     for (const [status, results] of [['failed', result.violations], ['unresolved', result.incomplete]] as const) {
@@ -93,6 +94,12 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
           const shown = engine.commons.text.visible(el).trim(), keys = [...el.querySelectorAll('kbd')].map(key => key.textContent?.trim()).join('');
           const label = plain(keys && plain(shown).endsWith(plain(keys)) ? plain(shown).slice(0, -plain(keys).length || undefined) : shown.replace(/(?:(?:[⌘⌃⌥⇧]|ctrl|cmd)[\s+-]*)+(?:[\p{L}\p{N}/.,]|enter|esc)?$/iu, ''));
           if (label && plain(engine.commons.text.accessibleText(el)).includes(label)) continue;
+        }
+        // A child with a wrong role is an error for each parent role around it. Report it once, on the outer parent.
+        if (rule.id === 'aria-required-children' && status === 'failed') {
+          const children = new Set([...node.any, ...node.all, ...node.none].flatMap(check => check.relatedNodes ?? []).flatMap(related => related.element ?? []));
+          if (children.size && wrongChildren.some(outer => outer.el.contains(el) && [...children].every(child => outer.children.has(child)))) continue;
+          wrongChildren.push({ el, children });
         }
         const key = `${id}:${elements.indexOf(el)}`;
         if (reported.has(key)) continue;

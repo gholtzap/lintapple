@@ -1163,6 +1163,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // The page scrolls toward the end of its text direction.
   const scrollEdge = styleOf(document.documentElement).direction === 'rtl' ? 'left' : 'right';
   let reportedOverflow = 0;
+  const reportedCuts = new Map<Element, { container: Element; cuts: Map<string, number> }>();
   for (const el of elements.filter(el => el instanceof HTMLElement || el instanceof SVGSVGElement || el instanceof SVGTextContentElement)) {
     const context = contextFor(el);
     if (imageSelector && el instanceof HTMLImageElement && el.matches(imageSelector) && !visuallyHidden(el))
@@ -1190,7 +1191,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       outsideEdges.set(el, new Map([...escaped].map(([edge, amount]) => [edge, beyond[edge] ? Infinity : amount])));
       const before = findings.length;
       add('viewport-bounds', el, [...escaped].map(([edge, amount]) => `${edge} overflow ${Number(amount.toFixed(2))}px`).join(', '), 'content inside the horizontal viewport; fixed elements and open overlays also fit vertically', 'Use responsive widths and wrapping. Constrain the overlay size and use a local scroll region for long content.');
-      if (findings.length > before) reportedOverflow = Math.max(reportedOverflow, escaped.get(scrollEdge) ?? 0);
+      // The margin of the box also widens the page.
+      const margin = Math.max(0, parseFloat(scrollEdge === 'right' ? styleOf(el).marginRight : styleOf(el).marginLeft) || 0);
+      if (findings.length > before && escaped.has(scrollEdge)) reportedOverflow = Math.max(reportedOverflow, escaped.get(scrollEdge)! + margin);
     }
     const container = closest(el, '[data-ui-content]');
     if (container && rects.length) {
@@ -1229,8 +1232,18 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         if (!tightest || -distance > tightest.amount) tightest = { element: clip.element, amount: -distance };
       }
     }
-    if (tightest)
+    // A container that cuts an element also cuts the text inside that element. Report it once, on the outer element.
+    // Inline content continues the line of the outer element, so the container can cut more of it.
+    const inline = styleOf(el).display.startsWith('inline');
+    const sameCut = !!tightest && context.ancestors.some(ancestor => {
+      const outer = ancestor !== el && reportedCuts.get(ancestor);
+      return !!outer && outer.container === tightest!.element && [...cuts].every(([edge, amount]) => outer.cuts.has(edge) && (inline || amount <= outer.cuts.get(edge)! + 1));
+    });
+    if (tightest && !sameCut) {
+      const before = findings.length;
       add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
+      if (findings.length > before) reportedCuts.set(el, { container: tightest.element, cuts });
+    }
   }
   const checked = new Set(elements);
   for (const { selector, otherSelector, pixels } of textOverlaps) {
@@ -1339,6 +1352,15 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (['::before', '::after'].some(pseudo => { const own = getComputedStyle(node!, pseudo); return !['none', 'normal'].includes(own.content) && paintsBackground(own); })) return null;
       // After scrolling, the text can be anywhere in the visible part of the scroll region.
       if (scrolls(node, 'X') || scrolls(node, 'Y')) rects = [clientBounds(node)];
+      else {
+        // Only the part that the box shows needs a background.
+        const clip = contextFor(el).clips.find(item => item.element === node);
+        if (clip) rects = rects.map(rect => ({
+          left: clip.x ? Math.max(rect.left, clip.bounds.left) : rect.left, right: clip.x ? Math.min(rect.right, clip.bounds.right) : rect.right,
+          top: clip.y ? Math.max(rect.top, clip.bounds.top) : rect.top, bottom: clip.y ? Math.min(rect.bottom, clip.bounds.bottom) : rect.bottom,
+        })).filter(rect => rect.left < rect.right && rect.top < rect.bottom);
+        if (!rects.length) return null;
+      }
       // The body background covers the page when the root element has none.
       const root = node === document.documentElement || node === document.body && !paintsBackground(styleOf(document.documentElement));
       if (!root && !rects.some(rect => meets(boxOf(node!), rect))) continue;
@@ -1397,11 +1419,19 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const best = ratios.indexOf(Math.max(...ratios));
     return { ratio: ratios[best], foreground: stops[best].toHexString(), background: background.toHexString() };
   };
+  // The text of the chosen option can be shorter than the select, and then it does not reach the arrow.
+  const optionBounds = (el: HTMLSelectElement): Bounds => {
+    const bounds = clientBounds(el, 'content-box'), style = styleOf(el), text = el.selectedOptions[0]?.label ?? '';
+    glyphContext ??= document.createElement('canvas').getContext('2d');
+    if (!glyphContext || el.multiple || el.size > 1 || style.direction !== 'ltr' || !['start', 'left'].includes(style.textAlign) || style.textTransform !== 'none' || style.letterSpacing !== 'normal') return bounds;
+    glyphContext.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    return { ...bounds, right: Math.min(bounds.right, bounds.left + glyphContext.measureText(text).width * scaleFor(el).x + 2) };
+  };
   const layeredColors = (el: Element, overlapped: boolean) => {
     const color = contrast.commons.color, style = styleOf(el);
     const { ancestors } = contextFor(el);
     const scroller = ancestors.find(node => node !== el && (scrolls(node, 'X') || scrolls(node, 'Y')));
-    const rects: Bounds[] = el instanceof HTMLSelectElement ? [clientBounds(el, 'content-box')] : textRects(el);
+    const rects: Bounds[] = el instanceof HTMLSelectElement ? [optionBounds(el)] : textRects(el);
     if (!rects.length || !(el instanceof HTMLElement)) return null;
     const area = scroller && clientBounds(scroller);
     const scrolled = !!area && rects.some(rect => outside(area, rect, true, true).length);
@@ -1581,6 +1611,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
           .filter(({ style }) => (style.webkitTextFillColor || style.color) !== ownColor),
       ].filter(({ style }) => style.display !== 'none' && style.visibility === 'visible' && parseFloat(style.opacity) > 0 && parseFloat(style.fontSize) > 0);
       if (!pseudos.length) continue;
+      // A box can cut all of the generated text. Text in a scroll region can come into view.
+      const lines = [...el.getClientRects()], context = contextFor(el);
+      const scrollable = context.ancestors.some(node => scrolls(node, 'X') || scrolls(node, 'Y'));
+      if (!scrollable && lines.length && !textRects(el).length && lines.every(line => { const shown = clippedRect(line, context.clips, el, true); return shown.left >= shown.right || shown.top >= shown.bottom; })) continue;
       let effects = false;
       for (let node: Element | null = el; node; node = parent(node)) {
         const nodeStyle = styleOf(node);
