@@ -43,6 +43,8 @@ export interface PageCheckOptions {
   readyTimeout?: number;
 }
 export interface FindingDetails {
+  /** Tags and classes of the element and its nearest ancestors. Elements from one template share it. */
+  pattern?: string;
   elementKey?: string;
   relatedElementKey?: string;
   viewport?: Policy['viewports'][number];
@@ -81,12 +83,14 @@ export interface FrameCoverage {
   omitted: FrameLocation[];
 }
 export interface FindingOccurrence {
+  selector: string;
+  elementKey?: string;
   state?: string;
   viewport?: Policy['viewports'][number];
   colorScheme?: 'light' | 'dark';
   actual: string;
 }
-export interface FindingGroup { finding: Finding; occurrences: FindingOccurrence[] }
+export interface FindingGroup { finding: Finding; elements: number; occurrences: FindingOccurrence[] }
 export interface FindingCounts { occurrences: number; problems: number; failed: number; unresolved: number }
 export interface FindingSummary extends FindingCounts {
   byRule: (FindingCounts & { rule: RuleId })[];

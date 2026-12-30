@@ -31,7 +31,8 @@ npm run lint:ui
 
 Text reports group repeated problems and list their states, screen sizes, and themes.
 The JSON report keeps every finding and adds a `summary` with counts by rule and groups with all measurements.
-A group means the same rule, element, expected value, interaction phase, document, and frame path. Measured values can differ between occurrences.
+A group is one problem that one change can fix. It has the same rule, expected value, interaction phase, document, and frame path. It includes all elements that have the same tags and classes, such as the cells of a table column. Text contrast is grouped by the color pair, and font findings by the measured font or size. Missing labels, text, and images are separate problems, except in repeated table rows and list items. Findings with an `elementKey` are grouped by that key. Each group has an `elements` count, and each occurrence has its selector. Measured values can differ between occurrences.
+When an element leaves the screen, `viewport-bounds` reports that element. It reports an element inside it only when that element goes further. `horizontal-overflow` reports page overflow that no `viewport-bounds` finding explains.
 Confirmed failures and unresolved checks have separate counts. Unresolved checks require review and still exit with code `1`.
 The CLI writes the active font policy to stderr before the check. A font mismatch means the page differs from that policy.
 Text sizes are layout sizes: the computed font size multiplied by CSS `zoom` and, for SVG text and `foreignObject` content, by the SVG viewport scale. `fontSizes` and `typeRules` use this size. CSS transforms such as `scale()` do not change it, because they often change during animations. A stretched or skewed SVG scale gives an unresolved `font-size` finding.
@@ -205,7 +206,7 @@ The visual checks also skip positioned content that is at least 900px before the
 
 A skip link can wait outside the viewport until it has focus. The `viewport-bounds` check skips a positioned link to a page fragment, such as `href="#main"`, while the link is fully outside. Check the link again after it receives focus.
 
-A table cell that contains only a number must show its digits at the right content edge. A number is one amount, percentage, or time, such as `1,200`, `($1,200)`, `¥1,200`, `12.5%`, or `10:30`. Dates, version numbers, IP addresses, and phone numbers are not numbers in this check. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
+A table cell that contains only a number must show its digits at the right content edge. A number is one amount, percentage, or time, such as `1,200`, `($1,200)`, `¥1,200`, `12.5%`, or `10:30`. Dates, version numbers, IP addresses, and phone numbers are not numbers in this check. When most values in a column are not numbers, the check skips the column. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
 
 The `tabular-numbers` check applies to `data-ui-number` values and numeric table cells. It measures the digits 0 to 9 in the font, font features, and letter spacing that paint each number. Equal widths pass, also without `font-variant-numeric: tabular-nums`. Different widths fail, also with that declaration, for example when the font has no tabular figures. The result applies to the fonts in the checked browser. A system font can have different digit widths on a different platform.
 

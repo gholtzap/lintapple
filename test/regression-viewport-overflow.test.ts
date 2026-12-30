@@ -32,7 +32,7 @@ test('Viewport overflow does not shrink control hit areas', () => auditCases('vi
 ]));
 
 const wide = '<div style="width:1600px">Wide</div>';
-test('Clipped page overflow is still reported', () => auditCases('viewport-overflow-horizontal', 'horizontal-overflow', [
+test('Clipped page overflow is still reported', () => auditCases('viewport-overflow-horizontal', 'viewport-bounds', [
   { name: 'clipped html', html: html('html{overflow-x:clip}', wide), expected: ['failed'] },
   { name: 'clipped body', html: html('body{overflow-x:clip}', wide), expected: ['failed'] },
   { name: 'hidden body', html: html('body{overflow-x:hidden}', wide), expected: ['failed'] },

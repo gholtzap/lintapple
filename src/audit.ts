@@ -1,4 +1,4 @@
-import type { AuditInput, PageReport, Finding, SuppressedFinding, AddFinding, RuleId, ContrastData, PageCheckOptions } from './types.js';
+import type { AuditInput, PageReport, Finding, SuppressedFinding, AddFinding, RuleId, ContrastData, PageCheckOptions, Color } from './types.js';
 type Bounds = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
 interface Clip { element: Element; bounds: Bounds; x: boolean; y: boolean }
 // Runs in the browser. Use one report shape for all design rules.
@@ -36,6 +36,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     return undefined;
   };
+  // Elements from one template have the same tags and classes up to their list, table, or section.
+  const patternOf = (el: Element): string => {
+    const parts: string[] = [];
+    for (let node: Element | null = el; node && parts.length < 4; node = parent(node))
+      parts.unshift([node.localName, ...node.classList].join('.'));
+    return parts.join(' > ');
+  };
   const findings: Finding[] = [];
   const add: AddFinding = (rule, element, actual, expected, fix, related, details = {}) => {
     if (!inReportScope(element) && !(related && inReportScope(related))) return;
@@ -43,8 +50,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const exception = policy.exceptions.find(e => e.rules.includes(rule) && (element.matches(e.selector) || !!pseudo && e.selector.endsWith(pseudo) && element.matches(e.selector.slice(0, -pseudo.length))));
     if (exception) { suppressed.push({ rule, selector: selector(element), reason: exception.reason }); return; }
     const elementKey = options?.identityAttribute || roots ? stableKey(element) : undefined;
+    const pattern = patternOf(element) + (pseudo ?? '');
     const relatedElementKey = related && (options?.identityAttribute || roots) ? stableKey(related) : undefined;
     findings.push(format(rule, selector(element), actual, expected, fix, {
+      pattern,
       ...(related ? { relatedSelector: selector(related) } : {}),
       ...(elementKey ? { elementKey: elementKey + (pseudo ?? '') } : {}),
       ...(relatedElementKey ? { relatedElementKey } : {}),
@@ -305,16 +314,30 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // One amount, percentage, or time. Dates, versions, IP addresses, and phone numbers are identifiers and do not align as numbers.
   const isNumber = (text: string) => {
     const value = text.trim().replace(/^\((.*)\)$/s, '$1').trim();
-    const amount = /^[+−–-]?\s*\p{Sc}?\s*[+−–-]?\s*(?:\d{1,3}(?:([,.'’\s])\d{3})(?:\1\d{3})*(?:[.,]\d+)?|\d{1,3}(?:,\d{2})+,\d{3}(?:\.\d+)?|\d*[.,]?\d+)\s*(?:[%‰]|\p{Sc})?$/u;
+    const amount = /^[+−–-]?\s*\p{Sc}?\s*[+−–-]?\s*(?:\d{1,3}(?:([,.'’\s])\d{3})(?:\1\d{3})*(?:(?!\1)[.,]\d+)?|\d{1,3}(?:,\d{2})+,\d{3}(?:\.\d+)?|\d*[.,]?\d+)\s*(?:[%‰]|\p{Sc})?$/u;
     const time = /^[+−–-]?\d+(?::[0-5]\d){1,2}(?:\.\d+)?$/;
     const address = /^\d{1,3}(?:\.\d{1,3}){3}$/;
     return (amount.test(value) || time.test(value)) && !address.test(value);
+  };
+  // A version such as 1.2 looks like a number. Its column shows what it is.
+  const columnNumbers = new Map<Element, Map<number, boolean>>();
+  const inNumericColumn = (cell: Element) => {
+    const body = cell.closest('tbody, thead, tfoot, table');
+    if (!(cell instanceof HTMLTableCellElement) || !(body instanceof HTMLTableSectionElement)) return true;
+    let columns = columnNumbers.get(body);
+    if (!columns) columnNumbers.set(body, columns = new Map());
+    let numeric = columns.get(cell.cellIndex);
+    if (numeric === undefined) {
+      const values = [...body.rows].flatMap(row => row.cells[cell.cellIndex]?.textContent ?? []).filter(text => /\d/.test(text));
+      columns.set(cell.cellIndex, numeric = values.filter(isNumber).length * 2 >= values.length);
+    }
+    return numeric;
   };
   let numericElements = 0;
   for (const el of elements) {
     const style = styles.get(el)!;
     // Numeric meaning is explicit for live values. Numeric table cells are inferred.
-    const numericCell = el.matches('td') && isNumber(el.textContent ?? '');
+    const numericCell = el.matches('td') && isNumber(el.textContent ?? '') && inNumericColumn(el);
     if (el.matches('[data-ui-number]') || numericCell) {
       numericElements++;
       const numberStyles = [el, ...descendants(el)].filter(hasVisibleContent).flatMap(node => {
@@ -1082,8 +1105,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const bounds = link.getBoundingClientRect();
     return positioned && (bounds.right <= viewport.left || bounds.left >= viewport.right || bounds.bottom <= viewport.top);
   };
-  // A box that is fully outside the viewport moves its content outside too. Report the box, not each child.
-  const outsideEdges = new Map<Element, string[]>();
+  // A box that leaves the viewport takes its content with it. Report the box, and a child only when the child goes further.
+  // A box that is fully outside covers its content at any distance.
+  const outsideEdges = new Map<Element, Map<string, number>>();
+  // The page scrolls toward the end of its text direction.
+  const scrollEdge = styleOf(document.documentElement).direction === 'rtl' ? 'left' : 'right';
+  let reportedOverflow = 0;
   for (const el of elements.filter(el => el instanceof HTMLElement || el instanceof SVGSVGElement || el instanceof SVGTextContentElement)) {
     const context = contextFor(el);
     if (imageSelector && el instanceof HTMLImageElement && el.matches(imageSelector) && !visuallyHidden(el))
@@ -1101,14 +1128,16 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       for (const [edge, distance] of outside(viewport, painted, !scrollX, context.overlay && !scrollY))
         escaped.set(edge, Math.max(escaped.get(edge) ?? 0, -distance));
     }
-    for (const ancestor of context.ancestors) if (ancestor !== el) for (const edge of outsideEdges.get(ancestor) ?? []) escaped.delete(edge);
-    if (escaped.size) {
+    for (const ancestor of context.ancestors) if (ancestor !== el) for (const [edge, amount] of outsideEdges.get(ancestor) ?? [])
+      if ((escaped.get(edge) ?? 0) <= amount + 1) escaped.delete(edge);
+    if (escaped.size && !visuallyHidden(el) && !waitingSkipLink(el)) {
       const { left, right, top, bottom } = el.getBoundingClientRect();
       const beyond: Record<string, boolean> = { left: right <= viewport.left, right: left >= viewport.right, top: bottom <= viewport.top, bottom: top >= viewport.bottom };
-      outsideEdges.set(el, [...escaped.keys()].filter(edge => beyond[edge]));
-    }
-    if (escaped.size && !visuallyHidden(el) && !waitingSkipLink(el))
+      outsideEdges.set(el, new Map([...escaped].map(([edge, amount]) => [edge, beyond[edge] ? Infinity : amount])));
+      const before = findings.length;
       add('viewport-bounds', el, [...escaped].map(([edge, amount]) => `${edge} overflow ${Number(amount.toFixed(2))}px`).join(', '), 'content inside the horizontal viewport; fixed elements and open overlays also fit vertically', 'Use responsive widths and wrapping. Constrain the overlay size and use a local scroll region for long content.');
+      if (findings.length > before) reportedOverflow = Math.max(reportedOverflow, escaped.get(scrollEdge) ?? 0);
+    }
     const container = closest(el, '[data-ui-content]');
     if (container && rects.length) {
       const contract = { element: container, bounds: clientBounds(container) };
@@ -1160,7 +1189,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   if (clearColor(background))
     add('root-background', root, background, 'an explicit root background color', 'Set the page background on html. Use the active theme color.');
   const overflow = Math.max(root.scrollWidth, document.body?.scrollWidth ?? 0) - root.clientWidth;
-  if (overflow > 1) add('horizontal-overflow', root, `${overflow}px of overflow`, 'no page-level horizontal overflow', 'Fix the element that is wider than the page. Use a local scroll region for wide content.');
+  // An element finding that explains the full overflow already names the cause.
+  if (overflow > reportedOverflow + 1) add('horizontal-overflow', root, `${overflow}px of overflow`, 'no page-level horizontal overflow', 'Fix the element that is wider than the page. Use a local scroll region for wide content.');
   for (const font of document.fonts) {
     if (font.status === 'error') add('font-loading', root, `failed font ${font.family}`, 'all requested font files to load', 'Fix the font URL or font file.');
   }
@@ -1226,6 +1256,49 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       status === 'failed' ? 'Increase the contrast between the text and its background. Check text color, opacity, and background layers.' : 'Use a measurable background or review the text and background. Record a scoped exception with a reason after review.',
       null, { status, ...(pseudo ? { selector: `${selector(el)}${pseudo}` } : {}), ...(Number.isFinite(required) ? { requiredContrastRatio: required } : {}), ...(status === 'failed' ? { contrastRatio: data.contrastRatio, foreground: data.fgColor, background: data.bgColor } : {}) });
   };
+  // Filters such as blur(0) only create a containing block and keep every pixel.
+  const identityFilter = (filter: string) => filter === 'none' || (filter.match(/[a-z-]+\([^()]*\)|\S+/g) ?? []).every(part =>
+    /^(?:blur\(0(?:px)?\)|hue-rotate\(0(?:deg)?\)|(?:grayscale|invert|sepia)\(0%?\)|(?:brightness|contrast|opacity|saturate)\((?:1|100%)\))$/.test(part));
+  // axe finds the background at the screen position of the text. Text that is scrolled out of a local scroll region has no such position.
+  // Its background is the layers of its ancestors, when no other box overlaps the text and no effect changes the paint.
+  const boxes = new Map<Element, DOMRect>();
+  const boxOf = (el: Element) => { let box = boxes.get(el); if (!box) boxes.set(el, box = el.getBoundingClientRect()); return box; };
+  const scrolledColors = (el: Element) => {
+    const color = contrast.commons.color, style = styleOf(el);
+    const { ancestors } = contextFor(el);
+    const scroller = ancestors.find(node => node !== el && (scrolls(node, 'X') || scrolls(node, 'Y')));
+    let rects: Bounds[] = textRects(el);
+    if (!scroller || !rects.length || !(el instanceof HTMLElement)) return null;
+    if (!rects.some(rect => outside(clientBounds(scroller), rect, true, true).length)) return null;
+    if (style.textShadow !== 'none' || parseFloat(style.webkitTextStrokeWidth) > 0 || style.backgroundClip.includes('text')) return null;
+    const meets = (a: Bounds, b: Bounds) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+    if (present.some(node => node !== el && !node.contains(el) && scroller.contains(node) && rects.some(rect => meets(boxOf(node), rect)))) return null;
+    const layers: Color[] = [];
+    for (let node: Element | null = el; node; node = parent(node)) {
+      const nodeStyle = styleOf(node);
+      if (nodeStyle.display === 'contents') continue;
+      if (parseFloat(nodeStyle.opacity) !== 1 || !identityFilter(nodeStyle.filter) || nodeStyle.mixBlendMode !== 'normal' || nodeStyle.maskImage !== 'none' || nodeStyle.clipPath !== 'none') return null;
+      if (['::before', '::after'].some(pseudo => { const own = getComputedStyle(node!, pseudo); return !['none', 'normal'].includes(own.content) && (own.backgroundImage !== 'none' || !clearColor(own.backgroundColor)); })) return null;
+      // After scrolling, the text can be anywhere in the visible part of the scroll region.
+      if (scrolls(node, 'X') || scrolls(node, 'Y')) rects = [clientBounds(node)];
+      const root = node === document.documentElement;
+      if (!root && !rects.some(rect => meets(boxOf(node!), rect))) continue;
+      if (nodeStyle.backgroundImage !== 'none') return null;
+      const layer = new color.Color().parseString(nodeStyle.backgroundColor);
+      if (!layer.alpha) continue;
+      if (!root && rects.some(rect => outside(boxOf(node!), rect, true, true).length)) return null;
+      layers.push(layer);
+      if (layer.alpha === 1) break;
+    }
+    // The browser paints an unset light page white.
+    if (layers.at(-1)?.alpha !== 1) {
+      if (styleOf(document.documentElement).colorScheme.includes('dark')) return null;
+      layers.push(new color.Color().parseString('rgb(255, 255, 255)'));
+    }
+    const background = layers.reduceRight((below, above) => color.flattenColors(above, below));
+    const foreground = color.flattenColors(new color.Color().parseString(style.webkitTextFillColor || style.color), background);
+    return { ratio: color.getContrast(background, foreground), foreground: foreground.toHexString(), background: background.toHexString() };
+  };
   const axeReported = new Set<Element>();
   for (const [status, results] of [['failed', contrastResult.violations], ['unresolved', contrastResult.incomplete]] as const) {
     for (const result of results) for (const node of result.nodes) {
@@ -1241,13 +1314,18 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         if (status === 'failed' && Number(data.contrastRatio) >= required) continue;
         data.expectedContrastRatio = `${required}:1`;
       }
+      if (status === 'unresolved') {
+        let scrolled: ReturnType<typeof scrolledColors> = null;
+        try { scrolled = scrolledColors(el); } catch { /* An unparsed color stays unresolved. */ }
+        if (scrolled && Number.isFinite(scrolled.ratio)) {
+          if (scrolled.ratio < required) reportContrast(el, 'failed', { expectedContrastRatio: `${required}:1`, contrastRatio: Math.floor(scrolled.ratio * 100) / 100, fgColor: scrolled.foreground, bgColor: scrolled.background });
+          continue;
+        }
+      }
       reportContrast(el, status, data, check?.message ?? node.failureSummary);
     }
   }
   // axe measures text colors before filters and blend modes repaint them.
-  // Filters such as blur(0) only create a containing block and keep every pixel.
-  const identityFilter = (filter: string) => filter === 'none' || (filter.match(/[a-z-]+\([^()]*\)|\S+/g) ?? []).every(part =>
-    /^(?:blur\(0(?:px)?\)|hue-rotate\(0(?:deg)?\)|(?:grayscale|invert|sepia)\(0%?\)|(?:brightness|contrast|opacity|saturate)\((?:1|100%)\))$/.test(part));
   for (const el of present) {
     if (axeReported.has(el) || el instanceof SVGElement || visuallyHidden(el) || el.closest(':disabled, [aria-disabled="true"]')) continue;
     const rects = textRects(el);

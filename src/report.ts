@@ -3,13 +3,26 @@ export function finding(rule: RuleId, selector: string, actual: string, expected
   return { rule, selector, message: `Expected ${expected}. Found ${actual}.`, actual, expected, fix, ...details };
 }
 
+// These rules need a separate label, text, or file for each element. Only repeated table rows and list items share a cause.
+const contentRules: ReadonlySet<RuleId> = new Set(['copy', 'broken-text', 'image-loading', 'accessible-name', 'form-label', 'aria-reference', 'label-consistency', 'icon-button-tooltip', 'native-tooltip-conflict']);
+
+// One change to a shared style or template fixes every element in a group.
+function cause(item: Finding): unknown[] {
+  // A key that the caller chose identifies one element.
+  if (item.elementKey || !item.pattern) return [item.elementKey ? ['key', item.elementKey] : item.selector, item.relatedElementKey ? ['key', item.relatedElementKey] : item.relatedSelector];
+  if (contentRules.has(item.rule)) return [item.pattern, item.selector.replace(/\b(tr|li):nth-of-type\(\d+\)/g, '$1'), item.actual];
+  if (item.rule === 'text-contrast' && item.foreground) return [item.foreground, item.background];
+  if (item.rule === 'font-family' || item.rule === 'font-size') return [item.actual];
+  return [item.pattern];
+}
+
 export function summarizeFindings(findings: readonly (Finding & { viewport?: Policy['viewports'][number]; colorScheme?: 'light' | 'dark' })[]): FindingSummary {
   const groups = new Map<string, FindingGroup>();
   const byRule = new Map<RuleId, FindingCounts & { rule: RuleId }>();
   let unresolved = 0;
   for (const item of findings) {
     const status = item.status === 'unresolved' ? 'unresolved' : 'failed';
-    const key = JSON.stringify([item.rule, item.elementKey ? ['key', item.elementKey] : item.selector, item.relatedElementKey ? ['key', item.relatedElementKey] : item.relatedSelector, item.expected, item.fix, status, item.phase, item.sourceRule, item.documentUrl, item.framePath, item.category, item.focusSelector, item.outcomeSelector]);
+    const key = JSON.stringify([item.rule, cause(item), item.expected, item.fix, status, item.phase, item.sourceRule, item.documentUrl, item.framePath, item.category, item.focusSelector, item.outcomeSelector]);
     let counts = byRule.get(item.rule);
     if (!counts) { counts = { rule: item.rule, occurrences: 0, problems: 0, failed: 0, unresolved: 0 }; byRule.set(item.rule, counts); }
     counts.occurrences++; counts[status]++;
@@ -17,11 +30,12 @@ export function summarizeFindings(findings: readonly (Finding & { viewport?: Pol
     let group = groups.get(key);
     if (!group) {
       const { viewport: _viewport, colorScheme: _scheme, state: _state, ...finding } = item;
-      group = { finding, occurrences: [] };
+      group = { finding, elements: 0, occurrences: [] };
       groups.set(key, group); counts.problems++;
     }
-    group.occurrences.push({ actual: item.actual, ...(item.state ? { state: item.state } : {}), ...(item.viewport ? { viewport: item.viewport } : {}), ...(item.colorScheme ? { colorScheme: item.colorScheme } : {}) });
+    group.occurrences.push({ selector: item.selector, ...(item.elementKey ? { elementKey: item.elementKey } : {}), actual: item.actual, ...(item.state ? { state: item.state } : {}), ...(item.viewport ? { viewport: item.viewport } : {}), ...(item.colorScheme ? { colorScheme: item.colorScheme } : {}) });
   }
+  for (const group of groups.values()) group.elements = new Set(group.occurrences.map(item => item.elementKey ?? item.selector)).size;
   return { occurrences: findings.length, problems: groups.size, failed: findings.length - unresolved, unresolved, byRule: [...byRule.values()], groups: [...groups.values()] };
 }
 
@@ -32,11 +46,11 @@ export function formatSummary(summary: FindingSummary): string {
   return terminalText([
     `${summary.problems} distinct problems, ${summary.occurrences} occurrences: ${summary.failed} failed, ${summary.unresolved} unresolved.`,
     ...summary.byRule.map(count => `${count.rule}: ${count.problems} problems, ${count.failed} failed, ${count.unresolved} unresolved.`),
-    ...summary.groups.map(({ finding: f, occurrences }) => {
+    ...summary.groups.map(({ finding: f, elements, occurrences }) => {
       const states = unique(occurrences.map(item => item.state));
       const screens = unique(occurrences.map(item => item.viewport ? `${item.viewport.width}×${item.viewport.height}` : undefined));
       const schemes = unique(occurrences.map(item => item.colorScheme));
-      return `\n${f.rule} (${f.status === 'unresolved' ? 'unresolved' : 'failed'}; ${occurrences.length} occurrences)\n${f.documentUrl ? `${f.documentUrl}\n` : ''}${f.framePath ? `Frame: ${f.framePath}\n` : ''}${f.selector}${f.relatedSelector ? `; related: ${f.relatedSelector}` : ''}${f.phase ? `\nPhase: ${f.phase}` : ''}\n${occurrences.length > 1 ? 'Example: ' : ''}${f.message}\n${[states && `States: ${states}`, screens && `Screens: ${screens}`, schemes && `Themes: ${schemes}`].filter(Boolean).join('\n')}\nFix: ${f.fix}`;
+      return `\n${f.rule} (${f.status === 'unresolved' ? 'unresolved' : 'failed'}; ${elements > 1 ? `${elements} elements, ` : ''}${occurrences.length} occurrences)\n${f.documentUrl ? `${f.documentUrl}\n` : ''}${f.framePath ? `Frame: ${f.framePath}\n` : ''}${f.selector}${f.relatedSelector ? `; related: ${f.relatedSelector}` : ''}${f.phase ? `\nPhase: ${f.phase}` : ''}\n${occurrences.length > 1 ? 'Example: ' : ''}${f.message}\n${[states && `States: ${states}`, screens && `Screens: ${screens}`, schemes && `Themes: ${schemes}`].filter(Boolean).join('\n')}\nFix: ${f.fix}`;
     }),
   ].join('\n'));
 }
