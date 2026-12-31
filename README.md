@@ -185,7 +185,7 @@ In this mode, findings include an `elementKey` when the element has a unique ID 
 
 Font, contrast, control size, and screen bounds checks work without extra markup.
 
-The control size check measures the reachable hit area of each button. A button with `display: contents` has no box. The check then measures its one rendered child box or text line. If the button renders more than one box, wrapped text, or generated content, the finding is unresolved and needs visual review.
+The control size check measures the reachable hit area of each button. A button with `display: contents` has no box. The check then measures its one rendered child box or text line. If the button renders more than one box, wrapped text, or generated content, the finding is unresolved and needs visual review. The check also measures `inset()` and `polygon()` clip paths. A polygon passes when a square of the minimum size fits in its center. It fails when its outer box is too small. Other shapes need a review.
 Add these attributes for checks that need layout information:
 
 | Attribute | Use on |
@@ -253,7 +253,7 @@ Gradient text passes when all colors of the gradient meet the required ratio, an
 
 Some text has a background with no single computed color, such as a gradient, an image, a pseudo-element, or an overlapping layer. For this text, the page check captures the pixels under the glyphs and compares them with the text color. Text passes when 98% of its glyph pixels meet the required ratio. It fails when 10% or more are below it, both under and beside the glyphs. The finding gives the colors at that point.
 
-Some text has a painted color that is different from its computed color: gradient text, text under a pale layer, and text in a faded box that has its own background. For this text, the check makes a larger capture and reads the color inside the solid parts of the glyphs. Gradient text fails when 25% of these parts are below the required ratio. It also fails when two letters side by side, or a quarter of a short word, are mostly below it. It passes when 90% of these parts meet the ratio, or when most of each letter meets it. Other text of this type fails when half of these parts are below the ratio, and it passes when 98% meet it. It also passes when 90% meet it and the other parts have a contrast of at least 3:1. Text with an outline in another color passes when it is readable on the outline and beside it.
+Some text has a painted color that is different from its computed color: gradient text, text under a pale layer, and text in a faded box that has its own background. For this text, the check makes a larger capture and reads the color inside the solid parts of the glyphs. Gradient text fails when 25% of these parts are below the required ratio. It also fails when two letters side by side, or a quarter of a short word, are mostly below it. It passes when 90% of these parts meet the ratio, or when most of each letter meets it. Other text of this type fails when half of these parts are below the ratio, and it passes when 98% meet it. It also passes when 90% meet it and the other parts have a contrast of at least 3:1. Text with an outline in another color passes when it is readable on the outline and beside it. A soft glow in the text color, with a total strength of 50% or less, is a decoration. The check measures the text without it.
 
 A translucent panel can have a background that moves or is blurred. The check calculates the contrast on this panel over black and over white. The text passes when it is readable for each color between them, and it fails when it is readable for none. When the text fails, the finding gives the better of the two results. Other text on the panel is measured from pixels. The calculation also applies to a closed menu outside the window, and to a faded box without a background on the panel.
 
@@ -281,11 +281,11 @@ Placeholders and field values are measured in the same way as other text, also i
 
 The check skips text that is not visible: transparent text, placeholders of visually hidden fields, text with an opacity below 3%, and a skip link that waits in an empty clip or behind the page.
 
-A text shadow with an opacity of 20% or less is measured as a part of the background.
+A text shadow with an opacity of 30% or less is measured as a part of the background.
 
 A script can fade text in. When text with low contrast is partly transparent, the check waits up to 1.5 seconds for the end of the fade and measures the text again. Text that never stops fading stays `unresolved`.
 
-The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, backgrounds that move fast, images that have not loaded, covered text, struck-through text, text with exactly the color of its background, other text shadows, strokes, other filters, other blend modes, and opacity below 30%. Text in child frames also stays `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. For fields, a temporary style sheet changes the text color. The measurement does not change elements, attributes, or layout.
+The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, backgrounds that move fast, images that have not loaded, covered text, struck-through text, text with exactly the color of its background, other text shadows, strokes, other filters, other blend modes, and opacity below 30%. Text in child frames also stays `unresolved`. On slow pages, the measurement stops after about eight seconds, or shortly before the time limit of the page, and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. For fields, a temporary style sheet changes the text color. The measurement does not change elements, attributes, or layout.
 
 ## Text painted on other text
 
@@ -392,7 +392,7 @@ An `icon-size` finding includes the measured width and height and the configured
 
 ## Broken images
 
-A visible `img` whose file does not load gives an `image-loading` finding with the image URL. The browser shows a broken-image icon or the alternate text in its place. Lazy images that have not started to load, images without a source, hidden images, and CSS images are not checked.
+A visible `img` whose file does not load gives an `image-loading` finding with the image URL. The browser shows a broken-image icon or the alternate text in its place. When the alternate text is empty, the browser shows nothing. The check reports such an image when CSS or its attributes give it a size of at least 12px. It cannot find a failed inline image that has only a CSS size, because the browser removes this size. Lazy images that have not started to load, images without a source, hidden images, tracking images of 1px or 2px, and CSS images are not checked.
 
 An `image-distortion` finding means that an `img` box stretches or squashes a photo or other raster image by more than 10%. This often occurs when CSS sets both dimensions without `object-fit`. SVG files, images that are absolutely positioned as a background, images with `alt=""`, images inside `aria-hidden="true"`, and images with an unknown format are not checked.
 
