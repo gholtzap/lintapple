@@ -23,6 +23,7 @@ const engineSource = engineFile.replace('window.axe=axe', 'void 0');
 if (engineSource === engineFile) throw new Error('The accessibility engine export could not be isolated.');
 const defaultPageTimeout = 15000;
 
+export const toolSourceForBench = () => toolSource();
 const toolSource = () => `({
   contrast: (() => { const module = { exports: {} }; const define = undefined; ${engineSource}\n return module.exports; })(),
   accessibility: (${auditAccessibility.toString()}),
@@ -170,7 +171,7 @@ async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckO
   const svgContrast = await svgTextContrast(page, options.scope); note('svg');
   const textOverlaps = await findTextOverlaps(page); note('overlap');
   const frame = 'mainFrame' in page ? page.mainFrame() : page;
-  const kept = idleTools.has(frame); const tools = await takeTools(page, frame); note(kept ? 'tools-kept' : 'tools-new');
+  const kept = idleTools.has(frame); const tools = await takeTools(page, frame); note(kept ? 'tools-kept' : 'tools-new'); Error.stackTraceLimit = 60; appendFileSync('/tmp/lintapple-files', `${/([\w-]+)\.test\.js/.exec(new Error().stack ?? '')?.[1] ?? (process.argv[1]?.includes('ci-group') ? 'unknown' : 'cli')} ${kept ? 0 : 1}\n`);
   let reusable = false;
   try {
     const result = await page.evaluate(({ tools, ...input }) => tools.audit({ ...input, contrast: tools.contrast, accessibility: tools.accessibility, format: tools.format, visibility: tools.createVisibility() }),
