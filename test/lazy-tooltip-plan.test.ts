@@ -61,9 +61,11 @@ const policy = { viewports: [screen] };
 test('trigger-only plans check the link on each opening and the tooltip on Escape', async () => {
   const browser = await chromium.launch({ channel: process.env.LINTAPPLE_BROWSER_CHANNEL || undefined });
   try {
+    const page = await browser.newPage({ viewport: screen });
     for (const [mode, expected] of [['good', null], ['renamed-hidden', null], ['hoverable', null], ['unrelated', null], ['other-trigger', null], ['absent', 'hover'], ['unlinked', 'tooltip-link'],
       ['hover-only', 'focus'], ['persistent', 'escape'], ['renamed-orphan', 'escape'], ['replaced', 'escape'], ['orphan', 'escape'], ['orphan-self', 'escape']] as const) {
-      const page = await browser.newPage({ viewport: screen });
+      await page.goto('about:blank');
+      await page.mouse.move(-1, -1);
       await page.setContent(fixture(mode));
       const baseline = await checkPage(page);
       assert.ok(baseline.findings.some(f => f.rule === 'icon-button-tooltip'));
@@ -75,7 +77,6 @@ test('trigger-only plans check the link on each opening and the tooltip on Escap
           assert.ok(report.checks.some(check => check.phase === phase && check.status === 'passed'), phase);
       }
       assert.equal(await page.locator('body').getAttribute('data-clicked'), null, mode);
-      await page.close();
     }
   } finally { await browser.close(); }
 });

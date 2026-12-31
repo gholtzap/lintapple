@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
+import { availableParallelism, setPriority } from 'node:os';
 import { basename } from 'node:path';
 import { run } from 'node:test';
 import { spec } from 'node:test/reporters';
@@ -32,8 +32,8 @@ const duration = (file: string): number => {
 files.sort((a, b) => duration(b) - duration(a) || a.localeCompare(b));
 
 // Each test process loads Playwright and the checker again, so small files share processes. Tests that start Node.js keep their own.
-const small = files.filter(file => duration(file) < 2500 && !nodeTests.includes(file));
-const groups = Array.from({ length: Math.ceil(small.reduce((total, file) => total + duration(file), 0) / 10_000) }, () => ({ files: [] as string[], duration: 0 }));
+const small = files.filter(file => duration(file) < 8000 && !nodeTests.includes(file));
+const groups = Array.from({ length: Math.ceil(small.reduce((total, file) => total + duration(file), 0) / 15_000) }, () => ({ files: [] as string[], duration: 0 }));
 for (const file of small) {
   const group = groups.reduce((shortest, candidate) => candidate.duration < shortest.duration ? candidate : shortest);
   group.files.push(file);
@@ -55,6 +55,8 @@ writeFileSync('test-results/ci-tests.json', JSON.stringify({ node: process.versi
 const cpuSeconds = (): number | undefined => {
   try { return Number(readFileSync('/sys/fs/cgroup/cpu.stat', 'utf8').match(/^usage_usec (\d+)$/m)?.[1]) / 1e6; } catch { return undefined; }
 };
+// A local run gives way to other work, such as a CI job on the same computer.
+if (!process.env.CI) setPriority(10);
 const durations = new Map<string, number>();
 const started = performance.now(), cpuBefore = cpuSeconds();
 const results = run({ files: entries.map(entry => entry.path), concurrency });
