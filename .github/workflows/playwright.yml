@@ -95,6 +95,13 @@ jobs:
               copies+=("$copy")
             done
           fi
+          (
+            while sleep 4; do
+              c=/sys/fs/cgroup
+              echo "SAMPLE $SECONDS mem $(( $(cat $c/memory.current) / 1048576 )) file $(( $(awk '/^file /{print $2}' $c/memory.stat) / 1048576 )) dirty $(( $(awk '/^file_dirty /{print $2}' $c/memory.stat) / 1048576 )) cpu $(awk 'NR==1{print $5}' $c/cpu.pressure) io $(awk 'NR==2{print $5}' $c/io.pressure) mempsi $(awk 'NR==2{print $5}' $c/memory.pressure) refault $(awk '/^workingset_refault_file /{print $2}' $c/memory.stat) rx $(awk '/eth0|tap0|enp|:/{s+=$2} END{print int(s/1048576)}' /proc/net/dev) | $(ps -eo args | grep -oE 'dist/test/(source-cli|browser-setup|project-setup|playwright-integration)' | sort | uniq -c | tr -s ' \n' ' ')"
+            done
+          ) > test-results/samples.txt 2>&1 &
+          sampler=$!
           # Start the tests only after the last copy. They write to dist/test, and tar fails if a folder changes while it reads it.
           node dist/scripts/ci-tests.js --concurrency=9 > test-results/ci-tests-all.log 2>&1 &
           pids+=("$!")
@@ -107,6 +114,7 @@ jobs:
           for pid in "${pids[@]}"; do
             wait "$pid" || result=1
           done
+          kill "$sampler"; cat test-results/samples.txt
           cat test-results/ci-tests-*.log
           sed 's/^/TALLY /' <(sort /tmp/lintapple-tally | uniq -c)
           exit "$result"

@@ -16,7 +16,8 @@ test('CLI installs missing Chromium, retries failed setup, and reuses the cache'
     child.stdout.on('data', (chunk: Buffer) => stdout += chunk);
     child.stderr.on('data', (chunk: Buffer) => stderr += chunk);
     child.on('error', reject);
-    child.on('close', code => resolve({ code, stdout, stderr }));
+    const from = Date.now();
+    child.on('close', code => { console.log(`STEP ${process.version} setup took ${((Date.now() - from) / 1000).toFixed(1)} ${downloadHost ?? 'download'} ${stderr.slice(0, 40)}`); resolve({ code, stdout, stderr }); });
   });
   try {
     const unavailable = 'http://127.0.0.1:9';
