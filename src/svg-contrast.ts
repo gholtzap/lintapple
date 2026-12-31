@@ -59,11 +59,12 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
           if (!/^(rgb|hsl|color\(|#[\da-f]|[a-z]+$)/i.test(style.fill) || style.fill.startsWith('url(') || style.fill === 'none' || style.stroke !== 'none') reason = 'SVG text needs a solid fill without a stroke';
           for (let node: Element | null = el; node; node = parent(node)) {
             const effect = getComputedStyle(node);
-            if (parseFloat(effect.opacity) !== 1 || effect.filter !== 'none' || effect.backdropFilter !== 'none' || effect.mixBlendMode !== 'normal' || effect.textShadow !== 'none' || effect.maskImage !== 'none' || node.getAnimations().some(animation => animation.playState === 'running')) reason = 'SVG text effects need review';
+            // The opacity of the text itself only changes its color.
+            if (node !== el && parseFloat(effect.opacity) !== 1 || effect.filter !== 'none' || effect.backdropFilter !== 'none' || effect.mixBlendMode !== 'normal' || effect.textShadow !== 'none' || effect.maskImage !== 'none' || node.getAnimations().some(animation => animation.playState === 'running')) reason = 'SVG text effects need review';
           }
           context.clearRect(0, 0, 1, 1); context.fillStyle = style.fill; context.fillRect(0, 0, 1, 1);
           const rgba = [...context.getImageData(0, 0, 1, 1).data];
-          const alpha = rgba[3] / 255 * parseFloat(style.fillOpacity);
+          const alpha = rgba[3] / 255 * parseFloat(style.fillOpacity) * parseFloat(style.opacity);
           const declarations = Array.from(el.style, property => ({ property, value: el.style.getPropertyValue(property), priority: el.style.getPropertyPriority(property) }));
           return { el, selector: selector(el), originalStyle: el.getAttribute('style'), declarations, painted: false, // Pixels cannot show the color of text this small. The font-size rule reports its size.
             shared: size < 5 || sharesPaint(el), reason,

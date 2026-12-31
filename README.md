@@ -253,9 +253,15 @@ Gradient text passes when all colors of the gradient meet the required ratio, an
 
 Some text has a background with no single computed color, such as a gradient, an image, a pseudo-element, or an overlapping layer. For this text, the page check captures the pixels under the glyphs and compares them with the text color. Text passes when 98% of its glyph pixels meet the required ratio. It fails when 10% or more are below it, both under and beside the glyphs. The finding gives the colors at that point.
 
-Some text has a painted color that is different from its computed color: gradient text, text under a pale layer, and text in a faded box that has its own background. For this text, the check makes a larger capture and reads the color inside the solid parts of the glyphs. Gradient text fails when 25% of these parts are below the required ratio, and it passes when 90% meet it. Other text of this type fails when half of these parts are below the ratio, and it passes when 98% meet it. Text with an outline in another color passes when it is readable on the outline and beside it.
+Some text has a painted color that is different from its computed color: gradient text, text under a pale layer, and text in a faded box that has its own background. For this text, the check makes a larger capture and reads the color inside the solid parts of the glyphs. Gradient text fails when 25% of these parts are below the required ratio. It also fails when two letters side by side, or a quarter of a short word, are mostly below it. It passes when 90% of these parts meet the ratio, or when most of each letter meets it. Other text of this type fails when half of these parts are below the ratio, and it passes when 98% meet it. It also passes when 90% meet it and the other parts have a contrast of at least 3:1. Text with an outline in another color passes when it is readable on the outline and beside it.
 
 A translucent panel can have a background that moves or is blurred. The check calculates the contrast on this panel over black and over white. The text passes when it is readable for each color between them, and it fails when it is readable for none. When the text fails, the finding gives the better of the two results. Other text on the panel is measured from pixels. The calculation also applies to a closed menu outside the window, and to a faded box without a background on the panel.
+
+A fixed box and a box that scrolls can share the same place, such as a clear header on a banner or a page on a fixed photo. The check measures this text from pixels at the top of the page. Text below the first screen that has enough contrast with its computed background is not measured again. Text stays `unresolved` when a script has moved the fixed photo away from its place.
+
+A grayscale filter on a box changes the text and the solid background in the same way. The check calculates the contrast of the two gray colors. SVG text with an `opacity` of its own is measured with this opacity.
+
+A page can draw a part late and move the text during the captures. The check then measures the text again at its new place.
 
 A pale shape can move slowly behind text without a panel. The text gets a result when it is readable, or hard to read, on each shade that the captures show. A background that visibly changes its color during the captures stays `unresolved` when the text is readable at that time. The check cannot see a slower change.
 
@@ -269,7 +275,7 @@ A field that a user can type in fails when its text has the color of its own sol
 
 Text that is scrolled out of a panel has no pixels. The same is true for text under a box that stays at the end of a scrolling row, such as an arrow, and for text under a heading that sticks to the edge of the panel. This text passes when all visible text of the same color in this panel passes. It fails when at least three visible texts of the same color are in this panel and all of them fail. A mask that fades the end of a row does not change the result. Text that another fixed bar hides fully is not measured.
 
-Placeholders and field values are measured in the same way as other text. When an opaque box covers a part of the text, the check measures the other part.
+Placeholders and field values are measured in the same way as other text, also in a component with a shadow root. Text from `::before` and `::after` is measured when the check can calculate its place. When an opaque box covers a part of the text, the check measures the other part.
 
 The check skips text that is not visible: transparent text, placeholders of visually hidden fields, text with an opacity below 3%, and a skip link that waits in an empty clip or behind the page.
 
@@ -277,7 +283,7 @@ A text shadow with an opacity of 20% or less is measured as a part of the backgr
 
 A script can fade text in. When text with low contrast is partly transparent, the check waits up to 1.5 seconds for the end of the fade and measures the text again. Text that never stops fading stays `unresolved`.
 
-The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, backgrounds that move fast, images that have not loaded, covered text, struck-through text, text with exactly the color of its background, other text shadows, strokes, filters, blend modes, and opacity below 30%. Pseudo-element text and text in child frames also stay `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. For fields, a temporary style sheet changes the text color. The measurement does not change elements, attributes, or layout.
+The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, backgrounds that move fast, images that have not loaded, covered text, struck-through text, text with exactly the color of its background, other text shadows, strokes, other filters, other blend modes, and opacity below 30%. Text in child frames also stays `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. For fields, a temporary style sheet changes the text color. The measurement does not change elements, attributes, or layout.
 
 ## Text painted on other text
 
