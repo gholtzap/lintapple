@@ -32,5 +32,5 @@ button{box-sizing:border-box;height:40px;padding:0 16px;border:1px solid #888;bo
 #save{position:${entry.position};left:${entry.position === 'fixed' ? 24 : 0}px;top:${entry.position === 'fixed' ? 124 : 0}px;width:128px}
 #cancel{${entry.overflow ? 'margin-left:120px;' : ''}}button:focus-visible{outline:2px solid #171717;outline-offset:2px}
 </style><body><main data-ui-stack><h1>Project settings</h1><p id="name">Project name: Field notes</p>
-<div id="actions" data-ui-actions><div id="frame"><button id="save" type="button" onclick="document.querySelector('#name').textContent='Changes saved'">Save changes</button></div><button id="cancel" type="button" onclick="document.querySelector('#name').textContent='Project name: Field notes'">Cancel</button></div>
+<div id="actions" data-ui-actions><div id="frame"><button data-static id="save" type="button" onclick="document.querySelector('#name').textContent='Changes saved'">Save changes</button></div><button data-static id="cancel" type="button" onclick="document.querySelector('#name').textContent='Project name: Field notes'">Cancel</button></div>
 </main></body></html>`;

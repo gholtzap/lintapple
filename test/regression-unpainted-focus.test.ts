@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { checkInteractions } from '../src/index.js';
-import { html } from './audit-cases.js';
+import { html, showCase } from './audit-cases.js';
 
 const base = '#subject{outline:none;border:0;background:#eee;color:#111;padding:8px 12px}';
 const ring = '#subject:focus-visible{outline:3px solid #1565c0;outline-offset:2px}';
@@ -33,8 +33,7 @@ test('focus indicators must paint visible pixels', async () => {
     for (const width of [390, 1440]) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       for (const [name, content, expected] of cases) {
-        await page.goto('about:blank');
-        await page.setContent(content);
+        await showCase(page, content);
         const report = await checkInteractions(page, { focus: [{ selector: '#subject' }], timeout: 150 });
         const check = report.checks.find(c => c.rule === 'focus-visible');
         results.push({ name, width, check });
