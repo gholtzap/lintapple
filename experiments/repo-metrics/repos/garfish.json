@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/web-infra-dev/garfish",
+ "commit": "eb87ab14c3e0c689e95428106a169ecb1fec94c2",
+ "site": "garfish",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/blog/hmr/",
+  "/search/",
+  "/resource/",
+  "/garfish-plugins/es-module.md/",
+  "/api/setOptions/"
+ ]
+}

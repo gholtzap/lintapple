@@ -25,6 +25,11 @@ for full in sys.argv[1:]:
     if not base:
         m=re.search(r'(?:src|href)=["\']?/([\w.-]+)/(?:_?assets|js|css|_next|static)/',t); 
         if m and not os.path.exists(f'{d}/{m[1]}'): base='/'+m[1]
+    # The path can have several parts, such as /sdk/js. Use the part before the first file that the site has.
+    for u in re.findall(r'(?:src|href)=["\']?(/[\w./@-]+\.(?:css|js))\b',t):
+        parts=u.strip('/').split('/')
+        k=next((i for i in range(len(parts)) if os.path.isfile(os.path.join(d,*parts[i:]))),None)
+        if k is not None: base='/'+'/'.join(parts[:k]) if k else ''; break
     css=' '.join(open(os.path.join(b,f),errors='replace').read() for b,ds,fs in os.walk(d) if '.git' not in b for f in fs if f.endswith('.css'))[:8000000]
     dark='prefers-color-scheme' in css or 'prefers-color-scheme' in t
     routes=[base+'/'+re.sub(r'(^|/)index\.html$',r'\1',p) for p in pages]

@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/canada-ca/aia-eia-js",
+ "commit": "a953747071811e625d3717a8fc46b6cdf2f13bf0",
+ "site": "aia-eia-js",
+ "base": "/aia-eia-js",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/aia-eia-js/"
+ ]
+}

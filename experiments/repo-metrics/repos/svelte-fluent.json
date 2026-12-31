@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/nubolab-ffwd/svelte-fluent",
+ "commit": "3c5f7973743a2f3c5f14d10b8bd9acc84846e6c0",
+ "site": "svelte-fluent",
+ "base": "/svelte-fluent",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/svelte-fluent/",
+  "/svelte-fluent/docs/reference/FluentProvider/",
+  "/svelte-fluent/docs/reference/SvelteFluent/",
+  "/svelte-fluent/docs/reference/initFluentContext/",
+  "/svelte-fluent/docs/reference/Overlay/",
+  "/svelte-fluent/docs/reference/getFluentContext/"
+ ]
+}

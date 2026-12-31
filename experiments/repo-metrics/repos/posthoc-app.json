@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/ShortestPathLab/posthoc-app",
+ "commit": "031de0b21d357647a5c731db86a931dd3c33b220",
+ "site": "posthoc-app",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

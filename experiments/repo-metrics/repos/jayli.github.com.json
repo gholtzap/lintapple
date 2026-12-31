@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/jayli/jayli.github.com",
+ "commit": "3334edec1da7896d31c7eb26e1d9ec7fd1ceb22d",
+ "site": "jayli.github.com",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/blog/links.html",
+  "/maintainable.javascript/",
+  "/kissydoc/src/tools/tt.html",
+  "/gallery/encode/unicodeEncode.html",
+  "/blog/data/2011/04/17/qcon.html"
+ ]
+}

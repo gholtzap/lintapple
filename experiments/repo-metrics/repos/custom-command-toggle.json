@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/StorageB/custom-command-toggle",
+ "commit": "3e223df6ba0249062d7fb93bd9ac3769ba3af89f",
+ "site": "custom-command-toggle",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/icons-adwaita/",
+  "/troubleshooting/",
+  "/icons-light/",
+  "/changelog/",
+  "/installation/"
+ ]
+}
