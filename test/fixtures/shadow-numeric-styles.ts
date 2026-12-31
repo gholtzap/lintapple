@@ -25,7 +25,7 @@ button{font:inherit;color:inherit;box-sizing:border-box;height:40px;padding:0 16
 button:focus-visible{outline:2px solid #171717;outline-offset:2px}
 </style><body><main data-ui-stack><header data-ui-stack><h1>Project activity</h1><p id="project">Field notes</p></header>
 <p id="metric"><span id="total" data-ui-number></span><span>open tasks</span></p>
-<div data-ui-actions><button id="next" type="button">Next project</button></div></main><script>
+<div data-ui-actions><button id="next" type="button">Next project</button></div></main><script data-static>{
 const entry=${JSON.stringify(entry)};
 const host=document.querySelector('#total');
 let root=entry.tree==='light'?host:host.attachShadow({mode:'open'});
@@ -38,4 +38,4 @@ let second=false;
 const render=()=>{const text=second?'888':'111';document.querySelector('#project').textContent=second?'Release plan':'Field notes';
 if(entry.tree==='generated'){value.dataset.value=text;sheet.textContent='#value::before{content:attr(data-value)}';}else value.textContent=text;};
 document.querySelector('#next').onclick=()=>{second=!second;render();};render();
-</script></body></html>`;
+}</script></body></html>`;

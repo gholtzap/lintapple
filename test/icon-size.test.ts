@@ -3,14 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { checkPage, checkUrl, validatePolicy } from '../src/index.js';
-import { assertProcessError } from './assert-process-error.js';
+import { showCase } from './audit-cases.js';
+import { lintapple } from './cli.js';
 
-const execute = promisify(execFile);
 const rule = { selector: '.icon', sizes: [18] };
 const policy: Partial<Policy> = { iconSizeRules: [rule] };
 const fixture = (size = 22, css = '', body = '<span class="icon" aria-hidden="true"></span>') => `<!doctype html><html lang="en"><style>
@@ -87,10 +85,7 @@ test('icon-size API and CLI retain opt-in reports and corrected controls', async
       assert.equal(api.findings.filter(item => item.rule === 'icon-size').length, expected);
       assert.equal(api.findings.length, expected);
       await writeFile(`test-results/icon-size/${version}-api.json`, JSON.stringify(api, null, 2));
-      let stdout: string;
-      let exitCode = 0;
-      try { ({ stdout } = await execute(process.execPath, ['dist/bin/lintapple.js', url, '--config', config, '--json'])); }
-      catch (error) { assertProcessError(error); assert.equal(error.code, 1); stdout = error.stdout; exitCode = 1; }
+      const { code: exitCode, stdout } = await lintapple(url, '--config', config, '--json');
       const report: UrlReport = JSON.parse(stdout);
       assert.equal(report.findings.length, expected);
       assert.equal(exitCode, expected ? 1 : 0);
@@ -105,7 +100,7 @@ test('icon-size API and CLI retain opt-in reports and corrected controls', async
     }
     const file = pathToFileURL(resolve('test-results/icon-size/before.html')).href;
     assert.deepEqual((await checkUrl(file)).findings, []);
-    const result = await execute(process.execPath, ['dist/bin/lintapple.js', file, '--json']);
+    const result = await lintapple(file, '--json');
     const defaultReport: UrlReport = JSON.parse(result.stdout);
     assert.deepEqual(defaultReport.findings, []);
     await writeFile('test-results/icon-size/default-cli.json', result.stdout);
@@ -121,6 +116,7 @@ test('icon sizes stay stable through single and nested scrolling without accepti
   await writeFile(config, JSON.stringify(scrollingPolicy));
   const browser = await chromium.launch();
   try {
+    const pages = await Promise.all(scrollingPolicy.viewports!.map(viewport => browser.newPage({ viewport })));
     for (const axis of ['X', 'Y']) for (const mode of ['single', 'nested', 'permanent', 'unreachable']) {
       const offset = mode === 'unreachable' ? -4 : 100;
       const pageHtml = `<!doctype html><html lang="en"><title>Scrollable icon</title><style>
@@ -133,24 +129,19 @@ html{background:white;color:#111;font:16px system-ui}body{margin:24px}
       const file = resolve(directory, `${axis}-${mode}.html`);
       await writeFile(file, pageHtml);
       const fails = mode === 'permanent' || mode === 'unreachable';
-      for (const viewport of scrollingPolicy.viewports!) {
-        const page = await browser.newPage({ viewport });
-        try {
-          await page.goto(pathToFileURL(file).href);
-          for (const scroll of [0, 10000]) {
-            await page.locator('#outer, #scroll').evaluateAll((elements, scroll) => elements.forEach(el => { el.scrollLeft = el.scrollTop = scroll; }), scroll);
-            const positions = await page.locator('#outer, #scroll').evaluateAll(elements => elements.map(el => [el.scrollLeft, el.scrollTop]));
-            const report = await checkPage(page, scrollingPolicy);
-            assert.equal(report.findings.some(f => f.rule === 'icon-size'), fails, `${axis}/${mode}/${viewport.width}/${scroll}: ${JSON.stringify(report.findings)}`);
-            assert.deepEqual(await page.locator('#outer, #scroll').evaluateAll(elements => elements.map(el => [el.scrollLeft, el.scrollTop])), positions);
-          }
-        } finally { await page.close(); }
+      for (const page of pages) {
+        await showCase(page, pageHtml);
+        for (const scroll of [0, 10000]) {
+          await page.locator('#outer, #scroll').evaluateAll((elements, scroll) => elements.forEach(el => { el.scrollLeft = el.scrollTop = scroll; }), scroll);
+          const positions = await page.locator('#outer, #scroll').evaluateAll(elements => elements.map(el => [el.scrollLeft, el.scrollTop]));
+          const report = await checkPage(page, scrollingPolicy);
+          assert.equal(report.findings.some(f => f.rule === 'icon-size'), fails, `${axis}/${mode}/${page.viewportSize()!.width}/${scroll}: ${JSON.stringify(report.findings)}`);
+          assert.deepEqual(await page.locator('#outer, #scroll').evaluateAll(elements => elements.map(el => [el.scrollLeft, el.scrollTop])), positions);
+        }
       }
       // The page checks above cover every case at these sizes. The command needs one page that passes and one that fails.
       if (axis !== 'X' || !['nested', 'permanent'].includes(mode)) continue;
-      let code = 0, stdout: string;
-      try { ({ stdout } = await execute(process.execPath, ['dist/bin/lintapple.js', pathToFileURL(file).href, '--config', config, '--json'])); }
-      catch (error) { assertProcessError(error); assert.equal(typeof error.code, 'number'); code = Number(error.code); stdout = error.stdout; }
+      const { code, stdout } = await lintapple(pathToFileURL(file).href, '--config', config, '--json');
       const report: UrlReport = JSON.parse(stdout);
       await writeFile(`${file}.json`, stdout);
       assert.equal(code, fails ? 1 : 0, `${axis}/${mode}`);

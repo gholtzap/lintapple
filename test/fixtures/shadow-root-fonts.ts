@@ -32,10 +32,10 @@ export const rootFontFixture = (entry: RootFontCase) => {
   const content = entry.tree === 'wrapped' ? `<span id="value">${value}</span>` : entry.tree === 'code' ? `<code id="value">${value}</code>` : entry.tree === 'child-approved' ? `<span id="value" style="font-family:'SF Pro Text',system-ui">${value}</span>` : entry.tree === 'nested' ? '<review-part id="value"></review-part>' : entry.tree === 'slot' ? '<slot></slot>' : entry.tree === 'reprojected' ? '<forward-value><slot id="value"></slot></forward-value>' : value;
   return `<!doctype html><html lang="en"><meta charset="utf-8"><title>Field notes</title><style>
 html{background:white;color:#171717;font:14px/20px "SF Pro Text",system-ui}body{margin:24px}main{display:flex;flex-direction:column;gap:24px}h1{font-size:24px;line-height:32px;font-weight:500;margin:0}dl{display:grid;grid-template-columns:100px 1fr;gap:8px;margin:0}dt{color:#555}dd{margin:0}
-</style><body><main data-ui-stack><h1>Field notes</h1><dl><dt>Owner</dt><dd>Alex Morgan</dd><dt>Next review</dt><dd id="component">${component}</dd></dl></main>${entry.tree === 'light' ? '' : `<script>
+</style><body><main data-ui-stack><h1>Field notes</h1><dl><dt>Owner</dt><dd>Alex Morgan</dd><dt>Next review</dt><dd id="component">${component}</dd></dl></main>${entry.tree === 'light' ? '' : `<script data-static>{
 const host=document.querySelector('review-value');
 const root=host.attachShadow({mode:'open'});root.innerHTML=${JSON.stringify(content)};
 ${entry.tree === 'nested' ? `root.querySelector('review-part').attachShadow({mode:'open'}).textContent=${JSON.stringify(value)};` : ''}
 ${entry.tree === 'reprojected' ? "root.querySelector('forward-value').attachShadow({mode:'open'}).innerHTML='<slot></slot>';" : ''}
-</script>`}</body></html>`;
+}</script>`}</body></html>`;
 };

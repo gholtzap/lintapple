@@ -1,16 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { checkPage } from '../src/index.js';
 import type { UrlReport } from '../src/types.js';
-import { assertProcessError } from './assert-process-error.js';
+import { lintapple } from './cli.js';
 
-const execute = promisify(execFile);
 const cases = [
   { name: 'vertical fold', axis: 'Y', offset: 100, fails: false },
   { name: 'normal flow fold', axis: 'Y', offset: 100, flow: true, fails: false },
@@ -96,10 +93,7 @@ test('CLI reports permanent clips but accepts controls reachable through scrolli
   for (const entry of selected) {
     const file = resolve(directory, `${entry.name.replaceAll(' ', '-')}.html`);
     await writeFile(file, fixture(entry));
-    let stdout: string;
-    let code = 0;
-    try { ({ stdout } = await execute(process.execPath, ['dist/bin/lintapple.js', pathToFileURL(file).href, '--config', config, '--json'])); }
-    catch (error) { assertProcessError(error); assert.equal(typeof error.code, 'number'); code = Number(error.code); stdout = error.stdout; }
+    const { code, stdout } = await lintapple(pathToFileURL(file).href, '--config', config, '--json');
     const report: UrlReport = JSON.parse(stdout);
     await writeFile(`${file}.json`, stdout);
     assert.equal(code, entry.fails ? 1 : 0, entry.name);

@@ -2,14 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import type { UrlReport } from '../src/types.js';
-import type { CliResult } from './types.js';
 import { html } from './audit-cases.js';
+import { lintapple } from './cli.js';
 
 const editor = html('label{display:block;margin-bottom:8px}textarea{display:block;width:260px;height:96px;padding:12px}', '<label for="summary">Project summary</label><textarea id="summary">A game-changing project.</textarea>');
 const edits = [
@@ -44,14 +42,7 @@ test('CLI copy checks read the displayed textarea value after real editing', asy
         }
       } finally { await page.close(); }
     }
-    const result = await new Promise<CliResult>((resolve, reject: (reason?: unknown) => void) => {
-      const child = spawn(process.execPath, [fileURLToPath(new URL('../bin/lintapple.js', import.meta.url)), origin, '--json', '--config', join(directory, 'policy.json'), '--interactions', join(directory, 'plan.json')]);
-      let stdout = '', stderr = '';
-      child.stdout.on('data', (chunk: Buffer) => stdout += chunk);
-      child.stderr.on('data', (chunk: Buffer) => stderr += chunk);
-      child.on('error', reject);
-      child.on('close', code => resolve({ code, stdout, stderr }));
-    });
+    const result = await lintapple(origin, '--json', '--config', join(directory, 'policy.json'), '--interactions', join(directory, 'plan.json'));
     await writeFile(join(directory, 'report.json'), result.stdout);
     assert.equal(result.code, 1, result.stderr);
     const report = JSON.parse(result.stdout) as UrlReport;

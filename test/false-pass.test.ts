@@ -1,17 +1,14 @@
-import { assertProcessError } from './assert-process-error.js';
 import type { AddressInfo } from 'node:net';
 import type { UrlReport, Policy, InteractionPlan } from '../src/types.js';
 import type { CliResult } from './types.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { chromium } from 'playwright';
+import { chromium, type Browser } from 'playwright';
+import { lintapple } from './cli.js';
 const { checkPage, checkUrl, checkInteractions, defaultPolicy } = await import(process.env.LINTAPPLE_PACKAGE || '../src/index.js') as typeof import('../src/index.js');
-const execute = promisify(execFile);
 const { loadProjectPolicy } = await import('../src/project.js');
 const directory = resolve(process.env.LINTAPPLE_EVIDENCE_DIR || 'test-results/false-pass');
 const shell = (content: string) => `<!doctype html><html lang="en"><title>Policy checks</title><style>
@@ -53,6 +50,9 @@ async function scan(origin: string, cli: (route: string, args?: string[]) => Pro
   return report;
 }
 
+// Each navigation starts a new document, so the routes can share one page for each size and color scheme.
+const openPages = (browser: Browser, policy: Policy) => Promise.all(policy.viewports.flatMap(viewport => policy.colorSchemes.map(colorScheme => browser.newPage({ viewport, colorScheme }))));
+
 async function fixture(callback: (origin: string, cli: (route: string, args?: string[]) => Promise<CliResult>) => Promise<void>) {
   await mkdir(directory, { recursive: true });
   const server = createServer((request, response) => {
@@ -61,10 +61,7 @@ async function fixture(callback: (origin: string, cli: (route: string, args?: st
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const cli = async (route: string, args: string[] = []) => {
-    try { return { code: 0, ...await execute(process.execPath, [process.env.LINTAPPLE_CLI || 'dist/bin/lintapple.js', `${origin}/${route}`, '--json', ...args]) }; }
-    catch (error) { assertProcessError(error); if (typeof error.code !== 'number') throw error; return { code: error.code, stdout: error.stdout, stderr: error.stderr }; }
-  };
+  const cli = async (route: string, args: string[] = []) => lintapple(`${origin}/${route}`, '--json', ...args);
   try { await callback(origin, cli); }
   finally { await new Promise<void>((resolve, reject: (reason?: unknown) => void) => server.close(error => error ? reject(error) : resolve())); }
 }
@@ -126,17 +123,16 @@ test('CLI and page API check child gaps in boxless stacks and keep hidden groups
   await writeFile(config, JSON.stringify(policy));
   const browser = await chromium.launch();
   try {
+    const pages = await openPages(browser, policy);
     for (const route of ['stack-normal-4', 'stack-contents-4', 'stack-zero-4', 'stack-normal-8', 'stack-contents-8', 'stack-zero-8', 'stack-hidden']) {
       const rules = route.endsWith('-4') ? ['layout-gap'] : [];
       const report = await scan(origin, cli, route, ['stack-contents-4', 'stack-contents-8'], config);
       assert.equal(report.runs.length, 2);
-      for (const viewport of policy.viewports) for (const colorScheme of policy.colorSchemes) {
-        const page = await browser.newPage({ viewport, colorScheme });
+      for (const page of pages) {
         await page.goto(`${origin}/${route}`);
         const result = await checkPage(page, policy);
         assert.deepEqual(result.findings.map(f => f.rule), rules, route);
         if (rules.length) assert.equal(result.findings[0].actual, '4px');
-        await page.close();
       }
       for (const run of report.runs) assert.deepEqual(run.states[0].findings.map(f => f.rule), rules);
       await writeFile(join(directory, `${route}.json`), JSON.stringify(report, null, 2));
@@ -159,6 +155,7 @@ test('named states wait for boxless visible content and reject text that stays h
   await writeFile(config, JSON.stringify(policy));
   const browser = await chromium.launch();
   try {
+    const pages = await openPages(browser, policy);
     for (const mode of ['normal', 'contents', 'zero']) for (const withText of [false, true]) {
       const plan: Partial<InteractionPlan> = { timeout: 5000, states: [{ name: 'Saved', action: 'press', key: 'Enter', selector: '#save', ready: { selector: '#status', ...(withText ? { expectedText: 'Saved' } : {}) } }] };
       const path = join(directory, 'ready-plan.json');
@@ -168,12 +165,10 @@ test('named states wait for boxless visible content and reject text that stays h
       const report: UrlReport = JSON.parse(output.stdout);
       assert.deepEqual(report.findings, []);
       assert.ok(report.runs.every(run => run.states.length === 2 && run.states[1].name === 'Saved'));
-      for (const viewport of policy.viewports) for (const colorScheme of policy.colorSchemes) {
-        const page = await browser.newPage({ viewport, colorScheme });
+      for (const page of pages) {
         await page.goto(`${origin}/ready-${mode}`);
         assert.deepEqual((await checkInteractions(page, plan, policy)).findings, []);
         if (withText) assert.equal(await page.locator('#text').textContent(), 'Saved');
-        await page.close();
       }
       await writeFile(join(directory, `ready-${mode}-${withText}.json`), JSON.stringify(report, null, 2));
     }

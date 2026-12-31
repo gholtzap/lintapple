@@ -1,16 +1,12 @@
-import type { CliResult } from './types.js';
-import { assertProcessError } from './assert-process-error.js';
 import type { AddressInfo } from 'node:net';
 import type { UrlReport, Key, InteractionPlan } from '../src/types.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { lintapple } from './cli.js';
 const { checkPage, checkInteractions } = await import(process.env.LINTAPPLE_PACKAGE || '../src/index.js') as typeof import('../src/index.js');
-const execute = promisify(execFile);
 const shell = (content: string) => `<!doctype html><html lang="en"><title>Visibility checks</title><style>
 html{background:white;color:#202020;font:16px/24px system-ui}body{margin:24px}p{margin:0}
 button{font:16px/24px system-ui;min-height:40px;padding:8px;margin:8px;background:white;color:#202020}
@@ -108,9 +104,7 @@ test('CLI checks boxless page states after HTTP requests and rejects a visible r
       const interaction = route.startsWith('panel-') ? { states: [{ name: 'Project details', action: 'click', selector: '#open', ready: { selector: '#paint', expectedText: 'The project is ready for review.' } }] } : { ...plan(), timeout: 1500, ...(route === 'navigate' ? { buttons: [{ selector: '#navigate', key: 'Enter', outcome: '#status', expectedText: 'Second page' }] } : {}) };
       const path = `test-results/visibility-fix/${route}-plan.json`;
       await writeFile(path, JSON.stringify(interaction));
-      let receipt: CliResult | {code: string | number; stdout: string; stderr: string};
-      try { receipt = { code: 0, ...await execute(process.execPath, [process.env.LINTAPPLE_CLI || 'dist/bin/lintapple.js', `http://127.0.0.1:${(server.address() as AddressInfo).port}/${route}`, '--interactions', path, '--json']) }; }
-      catch (error) { assertProcessError(error); receipt = { code: error.code, stdout: error.stdout, stderr: error.stderr }; }
+      const receipt = await lintapple(`http://127.0.0.1:${(server.address() as AddressInfo).port}/${route}`, '--interactions', path, '--json');
       assert.notEqual(receipt.code, 2, receipt.stderr);
       const report: UrlReport = JSON.parse(receipt.stdout);
       assert.equal(receipt.code, ['panel-bad', 'menu-replace-visible'].includes(route) ? 1 : 0, `${route}: ${JSON.stringify(report.findings)}`);

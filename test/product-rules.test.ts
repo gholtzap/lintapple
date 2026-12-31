@@ -69,18 +69,22 @@ test('packaged product checks alignment, clipping, names, labels, references, an
     const passed = await cli('');
     assert.equal(passed.code, 0, passed.stderr || passed.stdout);
     assert.deepEqual(JSON.parse(passed.stdout).findings, []);
-    const reports: {rule: string; code: number; report: UrlReport}[] = [];
+    const reports: {rule: string; report: UrlReport}[] = [];
+    // The command needs one page that passes and one that fails. The same package checks the other pages in this process.
     for (const rule of Object.keys(cases)) {
-      const failed = await cli(rule);
-      assert.equal(failed.code, 1, `${rule}: ${failed.stderr || failed.stdout}`);
-      const report: UrlReport = JSON.parse(failed.stdout);
+      const report = await product.checkUrl(`${origin}/${rule}`);
+      if (!reports.length) {
+        const failed = await cli(rule);
+        assert.equal(failed.code, 1, `${rule}: ${failed.stderr || failed.stdout}`);
+        assert.deepEqual(JSON.parse(failed.stdout), JSON.parse(JSON.stringify(report)));
+      }
       const expected = [rule];
       assert.deepEqual([...new Set(report.findings.map(finding => finding.rule))].sort(), expected);
       for (const viewport of product.defaultPolicy.viewports) {
         assert.ok(report.findings.some(finding => finding.rule === rule && finding.viewport.width === viewport.width), `${rule}: missing ${viewport.width}px check`);
       }
       assert.ok(report.findings.every(finding => finding.selector && finding.actual && finding.expected && finding.fix));
-      reports.push({ rule, code: failed.code, report });
+      reports.push({ rule, report });
     }
     const corrected = await product.checkUrl(`${origin}/`);
     assert.deepEqual(corrected.findings, []);

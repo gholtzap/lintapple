@@ -1,15 +1,14 @@
 import type { Page } from 'playwright';
 import type { AddressInfo } from 'node:net';
 import type { UrlReport, InteractionReport, Key, CheckedState } from '../src/types.js';
-import type { CliResult } from './types.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
-import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 const { checkInteractions } = await import(process.env.LINTAPPLE_PACKAGE || '../src/index.js') as typeof import('../src/index.js');
 import { validateInteractions } from '../src/interactions.js';
+import { lintapple } from './cli.js';
 
 const shell = (content: string) => `<html lang="en"><style>html{background:white;color:black;font:16px system-ui}button{font:inherit;min-height:32px;margin:8px;padding:0 8px}button:focus-visible{outline:3px solid blue}</style><body>${content}</body></html>`;
 const tabs = ({ manual = false, vertical = false, descendant = false, fault = '' } = {}) => shell(`
@@ -163,12 +162,7 @@ test('CLI accepts widget plans, reports their coverage, and returns exit codes 0
   const server = createServer((request, response) => { response.setHeader('Content-Type', 'text/html'); response.end(request.url?.startsWith('/menu') ? menu({ fault: request.url === '/menu-bad' ? 'checked' : '' }) : tabs({ fault: request.url === '/bad' ? 'selection' : '' })); });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const cli = (route: string, path: string) => new Promise<CliResult>((resolve, reject: (reason?: unknown) => void) => {
-    const child = spawn(process.execPath, [process.env.LINTAPPLE_CLI || 'dist/bin/lintapple.js', origin + route, '--json', '--interactions', path]);
-    let stdout = '', stderr = '';
-    child.stdout.on('data', (data: Buffer) => stdout += data); child.stderr.on('data', (data: Buffer) => stderr += data);
-    child.on('error', reject); child.on('close', code => resolve({ code, stdout, stderr }));
-  });
+  const cli = (route: string, path: string) => lintapple(origin + route, '--json', '--interactions', path);
   try {
     await mkdir('test-results', { recursive: true });
     const path = `test-results/widget-interactions-${process.pid}.json`;

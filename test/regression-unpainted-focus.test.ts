@@ -30,15 +30,17 @@ test('focus indicators must paint visible pixels', async () => {
   await mkdir('test-results', { recursive: true });
   const results: unknown[] = [];
   try {
-    for (const width of [390, 1440]) for (const [name, content, expected] of cases) {
+    for (const width of [390, 1440]) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
-      try {
+      for (const [name, content, expected] of cases) {
+        await page.goto('about:blank');
         await page.setContent(content);
         const report = await checkInteractions(page, { focus: [{ selector: '#subject' }], timeout: 150 });
         const check = report.checks.find(c => c.rule === 'focus-visible');
         results.push({ name, width, check });
         assert.equal(check?.status, expected, `${name}, ${width}px`);
-      } finally { await page.close(); }
+      }
+      await page.close();
     }
   } finally {
     await writeFile('test-results/regression-unpainted-focus.json', JSON.stringify(results, null, 2));

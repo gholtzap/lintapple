@@ -2,14 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import type { UrlReport } from '../src/types.js';
-import type { CliResult } from './types.js';
 import { html } from './audit-cases.js';
+import { lintapple } from './cli.js';
 
 const cases: { name: string; shadow: string; painted: boolean; initial?: string }[] = [
   { name: 'transparent', shadow: '0 0 0 4px rgba(0,0,255,0)', painted: false },
@@ -52,14 +50,7 @@ test('CLI focus checks require a painted shadow rather than a computed-style cha
           assert.equal(before.equals(focused), !entry.painted, entry.name);
         } finally { await page.close(); }
       }
-      const result = await new Promise<CliResult>((resolve, reject: (reason?: unknown) => void) => {
-        const child = spawn(process.execPath, [fileURLToPath(new URL('../bin/lintapple.js', import.meta.url)), `${origin}/${entry.name}`, '--json', '--config', join(directory, 'policy.json'), '--interactions', join(directory, 'plan.json')]);
-        let stdout = '', stderr = '';
-        child.stdout.on('data', (chunk: Buffer) => stdout += chunk);
-        child.stderr.on('data', (chunk: Buffer) => stderr += chunk);
-        child.on('error', reject);
-        child.on('close', code => resolve({ code, stdout, stderr }));
-      });
+      const result = await lintapple(`${origin}/${entry.name}`, '--json', '--config', join(directory, 'policy.json'), '--interactions', join(directory, 'plan.json'));
       await writeFile(join(directory, `${entry.name}.json`), result.stdout);
       assert.equal(result.code, entry.painted ? 0 : 1, entry.name + result.stderr + result.stdout);
       const report = JSON.parse(result.stdout) as UrlReport;

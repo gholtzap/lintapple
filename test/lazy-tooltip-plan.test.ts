@@ -4,14 +4,12 @@ import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { assertProcessError } from './assert-process-error.js';
 import type { UrlReport } from '../src/types.js';
 import { checkInteractions, checkPage, checkUrl } from '../src/index.js';
 import { html } from './audit-cases.js';
+import { lintapple } from './cli.js';
 
 const fixture = (mode: string) => html(`
   button { min-width:44px; min-height:44px; padding: 8px; }
@@ -63,9 +61,11 @@ const policy = { viewports: [screen] };
 test('trigger-only plans check the link on each opening and the tooltip on Escape', async () => {
   const browser = await chromium.launch({ channel: process.env.LINTAPPLE_BROWSER_CHANNEL || undefined });
   try {
+    const page = await browser.newPage({ viewport: screen });
     for (const [mode, expected] of [['good', null], ['renamed-hidden', null], ['hoverable', null], ['unrelated', null], ['other-trigger', null], ['absent', 'hover'], ['unlinked', 'tooltip-link'],
       ['hover-only', 'focus'], ['persistent', 'escape'], ['renamed-orphan', 'escape'], ['replaced', 'escape'], ['orphan', 'escape'], ['orphan-self', 'escape']] as const) {
-      const page = await browser.newPage({ viewport: screen });
+      await page.goto('about:blank');
+      await page.mouse.move(-1, -1);
       await page.setContent(fixture(mode));
       const baseline = await checkPage(page);
       assert.ok(baseline.findings.some(f => f.rule === 'icon-button-tooltip'));
@@ -77,7 +77,6 @@ test('trigger-only plans check the link on each opening and the tooltip on Escap
           assert.ok(report.checks.some(check => check.phase === phase && check.status === 'passed'), phase);
       }
       assert.equal(await page.locator('body').getAttribute('data-clicked'), null, mode);
-      await page.close();
     }
   } finally { await browser.close(); }
 });
@@ -120,9 +119,7 @@ test('CLI tooltip plans reject visible orphan replacements in both themes and si
   for (const mode of ['good', 'orphan', 'renamed-orphan']) {
     const file = resolve(directory, `${mode}.html`);
     await writeFile(file, fixture(mode));
-    let stdout: string, code = 0;
-    try { ({ stdout } = await promisify(execFile)(process.execPath, ['dist/bin/lintapple.js', pathToFileURL(file).href, '--config', config, '--interactions', interactions, '--json'])); }
-    catch (error) { assertProcessError(error); assert.equal(typeof error.code, 'number'); code = Number(error.code); stdout = error.stdout; }
+    const { code, stdout } = await lintapple(pathToFileURL(file).href, '--config', config, '--interactions', interactions, '--json');
     const report: UrlReport = JSON.parse(stdout);
     await writeFile(`${file}.json`, stdout);
     assert.equal(code, mode === 'good' ? 0 : 1);

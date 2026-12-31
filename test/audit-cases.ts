@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { chromium, type Page } from 'playwright';
-import { checkPage } from '../src/index.js';
+import { after } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { chromium, type Browser, type Page } from 'playwright';
+import { checkPage, checkUrl, defaultPolicy } from '../src/index.js';
 import type { PageReport, Policy, RuleId, Status } from '../src/types.js';
 
 export const html = (css: string, body: string) => `<!doctype html><html lang="en"><title>Rule regression</title><style>html{background:white;color:#111;font:16px/24px system-ui}body{margin:24px}p{margin:0}button,input,textarea,select{font:inherit;color:#111;background:white}${css}</style><body>${body}</body></html>`;
 
 const usesColorScheme = /color-scheme|light-dark\(/i;
-const keepsState = /<(?:script|iframe|object|embed)\b|http-equiv|\bon[a-z]+\s*=/i;
+// Mark a script with data-static when it only builds content and its names are inside a block, so that nothing stays after the next content.
+const keepsState = /<(?:script(?! data-static>)|iframe|object|embed)\b|http-equiv|\bon[a-z]+\s*=/i;
 const activePages = new WeakSet<Page>();
 
 // Show the next case in the same page, which keeps the compiled accessibility engine.
@@ -19,8 +22,44 @@ export async function showCase(page: Page, html: string) {
   await page.setContent(html);
 }
 
+// The first check of a new page loads the accessibility engine, which costs about five times as much as a later check.
+// So the tests of a process share one page for each size and color scheme. showCase replaces its content and state.
+let browser: Promise<Browser> | undefined;
+const pages = new Map<string, Promise<Page>>();
+function casePage(width: number, colorScheme: 'light' | 'dark'): Promise<Page> {
+  const key = `${width} ${colorScheme}`;
+  browser ??= chromium.launch();
+  const page = pages.get(key) ?? browser.then(value => value.newPage({ viewport: { width, height: 900 }, colorScheme }));
+  pages.set(key, page);
+  return page;
+}
+async function closePages(): Promise<void> {
+  const open = browser;
+  browser = undefined;
+  pages.clear();
+  await (await open)?.close();
+}
+after(closePages);
+
+// Check a page that does not load anything at the two default sizes. This costs much less than a URL check, which opens a new page for each size.
+export async function checkSizes(html: string, policy: Partial<Policy> = {}): Promise<PageReport[]> {
+  const runs: PageReport[] = [];
+  for (const { width } of defaultPolicy.viewports) {
+    const page = await casePage(width, 'light');
+    await showCase(page, html);
+    runs.push(await checkPage(page, policy));
+  }
+  return runs;
+}
+
+// Scan the same content from a file, and compare the findings with those from checkSizes.
+export async function assertUrlScan(path: string, runs: PageReport[], policy: Partial<Policy> = {}) {
+  const url = pathToFileURL(path).href;
+  const report = await checkUrl(url, policy);
+  assert.deepEqual(report.runs.map(run => run.states[0].findings), runs.map(run => run.findings.map(finding => ({ ...finding, documentUrl: url }))), path);
+}
+
 export async function auditCases(id: string, rule: RuleId, cases: { name: string; html: string; expected: Status[]; policy?: Partial<Policy> }[]) {
-  const browser = await chromium.launch();
   const reports: { name: string; width: number; colorScheme: string; report: PageReport }[] = [];
   await mkdir('test-results', { recursive: true });
   try {
@@ -28,18 +67,20 @@ export async function auditCases(id: string, rule: RuleId, cases: { name: string
       // A page that does not refer to a color scheme renders the same in both.
       const selected = colorScheme === 'light' ? cases : cases.filter(entry => usesColorScheme.test(entry.html));
       if (!selected.length) continue;
-      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
+      const page = await casePage(width, colorScheme);
       for (const entry of selected) {
         await showCase(page, entry.html);
         const report = await checkPage(page, entry.policy);
         reports.push({ name: entry.name, width, colorScheme, report });
         assert.deepEqual(report.findings.filter(f => f.rule === rule).map(f => f.status ?? 'failed'), entry.expected, `${id}: ${entry.name}, ${width}px, ${colorScheme}: ${JSON.stringify(report.findings)}`);
       }
-      await page.close();
     }
+  } catch (error) {
+    // A failed check can leave a page in an unknown state. The next test starts with new pages.
+    await closePages();
+    throw error;
   } finally {
     await writeFile(`test-results/${id}.json`, JSON.stringify(reports, null, 2));
-    await browser.close();
   }
 }
 

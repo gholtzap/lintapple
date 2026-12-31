@@ -19,6 +19,9 @@ export async function waitForPageLayout(page: Page | Frame, timeout: number, tim
   }
 }
 
+// The time between two looks at a page that answers immediately, in milliseconds.
+const pause = 25;
+
 // Requests that stay open or that do not change the page.
 const lasting = new Set(['websocket', 'eventsource', 'media', 'ping']);
 
@@ -34,6 +37,7 @@ export async function openPage(page: Page, url: string, timeout: number, { quiet
     const deadline = performance.now() + Math.min(limit, timeout);
     let wait = quiet;
     for (let remaining = deadline - performance.now(); remaining > 0; remaining = deadline - performance.now()) {
+      const started = performance.now();
       const settled = await page.evaluate(({ wait, remaining }) => new Promise<void>(resolve => {
         // A box can grow or fade in after the page loads. Skip an animation that repeats or lasts longer than the wait.
         const moving = () => document.getAnimations().filter(animation => animation.playState === 'running' && animation.timeline === document.timeline &&
@@ -73,6 +77,8 @@ export async function openPage(page: Page, url: string, timeout: number, { quiet
       const rest = quiet - (performance.now() - lastEnd);
       if (settled && !active.size && rest <= 0) break;
       wait = active.size || !settled ? quiet : rest;
+      // A page without scripts answers immediately. Wait here, because repeated calls keep the processor busy.
+      if (performance.now() - started < pause) await new Promise(resolve => setTimeout(resolve, active.size || !settled ? pause : Math.max(rest, 1)));
     }
     return response;
   } finally { page.off('request', start); page.off('requestfinished', end); page.off('requestfailed', end); }

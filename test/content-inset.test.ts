@@ -3,14 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { checkPage, checkUrl, validatePolicy } from '../src/index.js';
-import { assertProcessError } from './assert-process-error.js';
+import { lintapple } from './cli.js';
 
-const execute = promisify(execFile);
 const rule = { selector: '.row', contentSelector: '.content', insets: { left: 8, right: 8 } };
 const policy: Partial<Policy> = { contentInsetRules: [rule] };
 const fixture = (padding = 0, row = '', content = '', body = '<span class="content">Overview</span>') => `<!doctype html><html lang="en"><style>
@@ -89,10 +86,7 @@ test('content-inset API and CLI retain opt-in reports and corrected controls', a
       assert.equal(api.findings.filter(item => item.rule === 'content-inset').length, expected);
       assert.equal(api.findings.length, expected);
       await writeFile(`test-results/content-inset/${version}-api.json`, JSON.stringify(api, null, 2));
-      let stdout: string;
-      let exitCode = 0;
-      try { ({ stdout } = await execute(process.execPath, ['dist/bin/lintapple.js', url, '--config', config, '--json'])); }
-      catch (error) { assertProcessError(error); assert.equal(error.code, 1); stdout = error.stdout; exitCode = 1; }
+      const { code: exitCode, stdout } = await lintapple(url, '--config', config, '--json');
       const report: UrlReport = JSON.parse(stdout);
       assert.equal(report.findings.length, expected);
       assert.equal(exitCode, expected ? 1 : 0);
@@ -108,7 +102,7 @@ test('content-inset API and CLI retain opt-in reports and corrected controls', a
     const file = pathToFileURL(resolve('test-results/content-inset/before.html')).href;
     const defaults = await checkUrl(file);
     assert.deepEqual(defaults.findings, []);
-    const result = await execute(process.execPath, ['dist/bin/lintapple.js', file, '--json']);
+    const result = await lintapple(file, '--json');
     const defaultReport: UrlReport = JSON.parse(result.stdout);
     assert.deepEqual(defaultReport.findings, []);
     await writeFile('test-results/content-inset/default-cli.json', result.stdout);

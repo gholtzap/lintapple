@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
 import { checkPage, checkUrl } from '../src/index.js';
+import { lintapple } from './cli.js';
 
 const fixture = (content: string) => `<!doctype html><html><style>html{background:white;font:16px/1.5 system-ui}body{margin:24px}button,input{font:inherit}</style><body>${content}</body></html>`;
 const contrast = (result: Pick<PageReport, 'findings'>) => result.findings.filter(f => f.rule === 'text-contrast');
@@ -71,8 +71,8 @@ test('text contrast checks thresholds, compositing, states, and unknown backgrou
     assert.deepEqual(await checkUrl(url),report);
     await writeFile('test-results/text-contrast-unresolved.html',cases.find(entry=>entry.name==='filtered text')!.html);
     const unknownUrl=new URL('../../test-results/text-contrast-unresolved.html',import.meta.url).href;
-    const unresolvedCli=spawnSync(process.execPath,['dist/bin/lintapple.js',unknownUrl,'--json'],{encoding:'utf8'});
-    assert.equal(unresolvedCli.status,1,unresolvedCli.stderr);
+    const unresolvedCli=await lintapple(unknownUrl,'--json');
+    assert.equal(unresolvedCli.code,1,unresolvedCli.stderr);
     assert.ok(contrast(JSON.parse(unresolvedCli.stdout)).some(f=>f.status==='unresolved'));
     await writeFile('test-results/text-contrast-report.json',JSON.stringify(report,null,2));
     await writeFile('test-results/text-contrast-receipt.json',JSON.stringify({command:'npm test',inputs:'test/text-contrast.test.js',node:process.version,cases:receipt},null,2));

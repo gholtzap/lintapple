@@ -2,16 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { checkPage, checkUrl } from '../src/index.js';
 import { expectUI } from '../src/playwright.js';
-import { assertProcessError } from './assert-process-error.js';
 import type { UrlReport } from '../src/types.js';
+import { lintapple } from './cli.js';
 
-const execute = promisify(execFile);
 const fixture = (inset: number, tag = 'button', extra = '', content = '<span>Choose project</span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="2"/></svg>') => `<!doctype html><html lang="en"><style>
 select {font:inherit;} html { background:#fff;color:#222;font:14px system-ui; } body {margin:24px;}
 .control {position:relative;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;width:240px;height:44px;border:2px solid #888;padding:0 ${inset}px;font:14px system-ui;color:#222;background:white;${extra}}
@@ -91,9 +88,8 @@ test('default control spacing reaches API, CLI findings, and native arrow covera
     const url = pathToFileURL(file).href;
     const api = await checkUrl(url);
     assert.equal(api.findings.length, inset === 2 ? 4 : 0);
-    let stdout: string;
-    try { ({ stdout } = await execute(process.execPath, ['dist/bin/lintapple.js', url, '--json'])); assert.equal(inset, 8); }
-    catch (error) { assertProcessError(error); assert.equal(error.code, 1); assert.equal(inset, 2); stdout = error.stdout; }
+    const { code, stdout } = await lintapple(url, '--json');
+    assert.equal(code, inset === 8 ? 0 : 1);
     const report: UrlReport = JSON.parse(stdout);
     assert.deepEqual(report.summary, api.summary);
     assert.ok(report.runs.every(run => run.controlContentCoverage.checked === 1 && run.states[0]!.controlContentCoverage.checked === 1));
@@ -101,7 +97,7 @@ test('default control spacing reaches API, CLI findings, and native arrow covera
   }
   const file = resolve('test-results/default-control-content/native.html');
   await writeFile(file, fixture(8, 'section', '', '<label>Project <select><option>Project</option></select></label>'));
-  const { stdout } = await execute(process.execPath, ['dist/bin/lintapple.js', pathToFileURL(file).href]);
+  const { stdout } = await lintapple(pathToFileURL(file).href);
   assert.match(stdout, /Unmeasured control content:/);
   assert.match(stdout, /Native select label and arrow/);
   await writeFile('test-results/default-control-content/native-cli.txt', stdout);

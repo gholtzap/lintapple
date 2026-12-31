@@ -33,9 +33,23 @@ test('demo examples report expected errors, fixes pass, and all routes and contr
   try {
     const checkSpecimens = async (viewport: { width: number; height: number }) => {
       const { page } = await openPage(viewport);
-      for (const theme of ['light', 'dark'] as const) for (const rule of rules) for (const state of ['before', 'after']) {
-        await page.goto(`${origin}/demo/specimen.html?rule=${rule.id}&state=${state}&theme=${theme}`);
-        await page.locator('body[data-ready="true"]').waitFor();
+      const { page: loaded } = await openPage(viewport);
+      const load = async (target: typeof page, url: string) => {
+        await target.goto(url);
+        await target.locator('body[data-ready="true"]').waitFor();
+      };
+      // These examples react to input or to their own size, so each one starts from a new document.
+      const interactive = ['viewport-bounds', 'control-size', 'content-overflow'];
+      for (const rule of rules) for (const theme of ['light', 'dark'] as const) for (const state of ['before', 'after'] as const) {
+        const url = `${origin}/demo/specimen.html?rule=${rule.id}&state=${state}&theme=${theme}`;
+        if (interactive.includes(rule.id) || (theme === 'light' && state === 'before')) await load(page, url);
+        else {
+          // The first check of a document costs much more than a later check. Change the state in the same document, and show that its URL gives the same document.
+          await page.evaluate(([theme, state]) => { document.documentElement.dataset.theme = theme; window.setExampleState!(state); }, [theme, state] as const);
+          await load(loaded, url);
+          assert.equal(await page.content(), await loaded.content(), `${rule.id}, ${state}, ${theme} must match its URL.`);
+          assert.equal(page.url(), url.replace(`theme=${theme}`, 'theme=light'));
+        }
         assert.equal((await page.locator('.specimen').boundingBox())!.width, Math.min(224, viewport.width - 32), `${rule.id} must use the shared example width.`);
         if (rule.id === 'viewport-bounds') await page.getByRole('link', { name: 'Download', exact: true }).hover();
         const report = await checkPage(page);
@@ -83,6 +97,7 @@ test('demo examples report expected errors, fixes pass, and all routes and contr
           }
         }
       }
+      await loaded.close();
       await page.close();
     };
     const checkGallery = async (viewport: { width: number; height: number }) => {
@@ -171,12 +186,11 @@ test('demo examples report expected errors, fixes pass, and all routes and contr
           await link.click({ trial: true });
         }
         // Each return to the index loads its previews again, and links do not depend on the size or theme.
-        // One group opens every rule from its card. The other groups go from one rule page to the next.
-        const fromCards = theme === 'dark' && viewport === defaultPolicy.viewports[0];
+        // So the tests go from one rule page to the next. One group then opens every rule from its card, with empty previews.
         for (const [index, rule] of rules.entries()) {
           // Keep the pointer off the next example, because leaving a trigger or its tooltip closes the tooltip.
           await page.mouse.move(0, 0);
-          if (fromCards || index === 0) await page.locator(`[data-rule="${rule.id}"]`).getByRole('link', { name: rule.title, exact: true }).press('Enter');
+          if (index === 0) await page.locator(`[data-rule="${rule.id}"]`).getByRole('link', { name: rule.title, exact: true }).press('Enter');
           else await page.locator(`.sidebar a[href="rule/${rule.id}"]`).dispatchEvent('click');
           await page.getByRole('heading', { name: rule.title, exact: true, level: 1 }).waitFor();
           assert.equal(await page.locator('iframe').count(), 1);
@@ -274,9 +288,21 @@ test('demo examples report expected errors, fixes pass, and all routes and contr
               await clean(`Detail ${rule.id} resized ${state}, ${theme}, ${viewport.width}px`);
             }
           }
-          const returns = fromCards || index === rules.length - 1;
+          const returns = index === rules.length - 1;
           await page.locator('.back-link').click({ trial: !returns });
           if (returns) await page.getByRole('heading', { name: 'About', level: 1, exact: true }).waitFor();
+        }
+        if (theme === 'dark' && viewport === defaultPolicy.viewports[0]) {
+          const previews = '**/demo/specimen.html?*';
+          await page.route(previews, route => route.fulfill({ contentType: 'text/html', body: '' }));
+          for (const [index, rule] of rules.entries()) {
+            await page.locator(`[data-rule="${rule.id}"]`).getByRole('link', { name: rule.title, exact: true }).press('Enter');
+            await page.getByRole('heading', { name: rule.title, exact: true, level: 1 }).waitFor();
+            assert.ok(new URL(page.url()).pathname.endsWith(`/rule/${rule.id}`));
+            if (index === rules.length - 1) await page.unroute(previews);
+            await page.locator('.back-link').click();
+            await page.getByRole('heading', { name: 'About', level: 1, exact: true }).waitFor();
+          }
         }
         assert.equal(await page.locator('[data-state="after"][aria-pressed="true"]').count(), rules.length);
         await clean(`Index after, ${theme}, ${viewport.width}px`);
