@@ -8,14 +8,17 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { sourceRunner } from './source-runner.js';
 
-const execute = promisify(execFile);
+const run0 = promisify(execFile);
+const begin = Date.now();
+const mark = (name: string, from: number) => console.log(`STEP ${process.version} at ${Math.round((from - begin) / 1000)} took ${((Date.now() - from) / 1000).toFixed(1)} cpu ${((process.resourceUsage().userCPUTime + process.resourceUsage().systemCPUTime) / 1e6).toFixed(1)} ${name}`);
+const execute = async (command: string, args: string[], options: { cwd?: string } = {}) => { const from = Date.now(); try { return await run0(command, args, options); } finally { mark(`${command} ${args.slice(0, 3).join(' ')}`, from); } };
 
 // This test installs the package, so CI repeats it on each Node.js version. source-rules.test.ts checks the rules and configurations.
 test('installed source command works with each supported ESLint version and reports missing setup', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'lintapple-source-'));
   const source = sourceRunner(cwd);
   let cli = resolve('dist/bin/lintapple.js');
-  const run = (args: string[], expectedCode: number) => source.run(cli, args, expectedCode);
+  const run = (args: string[], expectedCode: number) => { const from = Date.now(); return source.run(cli, args, expectedCode).finally(() => mark(args.join(' '), from)); };
   try {
     await writeFile(join(cwd, 'package.json'), '{"private":true,"type":"module"}');
     assert.match((await run(['source'], 2)).stderr, /Install ESLint/);

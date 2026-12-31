@@ -24,7 +24,7 @@ jobs:
     env:
       LINTAPPLE_ORIGIN: ${{ github.event.inputs.origin }}
       # Pushes to main repeat the tests that depend on Node.js on the versions that pull requests do not use.
-      OTHER_VERSIONS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      OTHER_VERSIONS: true
     strategy:
       fail-fast: false
       matrix:
