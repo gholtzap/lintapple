@@ -336,7 +336,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const time = /^[+−–-]?\d+(?::[0-5]\d){1,2}(?:\.\d+)?$/;
     const address = /^\d{1,3}(?:\.\d{1,3}){3}$/;
     // A code such as 012 starts with zeros.
-    return (amount.test(value) || time.test(value)) && !address.test(value) && !/^0\d+$/.test(value);
+    // A long row of digits without separators is an identifier, such as a card number.
+    return (amount.test(value) || time.test(value)) && !address.test(value) && !/^(?:0\d+|\d{11,})$/.test(value);
   };
   // A version such as 1.2 looks like a number. Its column shows what it is.
   const identifierColumn = /(?:^|[\s_-])(?:versions?|releases?|codes?|defaults?|default values?)$|(?:^|[\s_-])ids?(?:[\s_-]|$)|^(?:paragraphs?|sections?|clauses?|chapters?)\b/i;
@@ -1162,6 +1163,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         // A state class can also repeat the class of the element, such as .drawer-open or .drawer--open.
         const own = parts.length === 1 && parts[0].match(/^\.(.+?)[-_]+(?:is-)?(?:on|open|opened|active|show|shown|visible|expanded)$/);
         if (own && el.classList.contains(own[1])) return true;
+        // The state can also be on a box around the element, such as .row.open > span.
+        const closed = selector.replace(/\.(?:is-)?(?:on|open|opened|active|show|shown|visible|expanded)(?![\w-])|\[(?:open|aria-expanded=["']?true["']?)\]/g, '');
+        if (closed !== selector && /[\w*\])]$/.test(closed) && el.matches(closed)) return true;
         const matched = parts.filter(part => el.matches(part));
         return matched.some(part => /^[.#[]/.test(part)) && matched.length >= parts.length - 1;
       } catch { return false; }
@@ -1254,6 +1258,22 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     return false;
   };
+  // A script moves the rows of a wheel, such as a date picker. The wheel shows the selected row, and the user turns it to see the others.
+  const wheelRow = (el: Element, clip: Pick<Clip, 'element' | 'bounds'>) => {
+    const list = closest(el, '[role="option"]') && closest(el, '[role="listbox"]');
+    if (!(list instanceof HTMLElement) || !clip.element.contains(list) || !(list.style.top || list.style.transform || list.style.translate || list.style.marginTop)) return false;
+    const chosen = list.querySelector('[role="option"][aria-selected="true"]')?.getBoundingClientRect();
+    return !!chosen && chosen.height > 0 && chosen.top >= clip.bounds.top - 1 && chosen.bottom <= clip.bounds.bottom + 1;
+  };
+  // A ribbon is a strip that goes past its parent by the same small distance on the left and the right. The end of the ribbon can go past the edge of the page. This cuts nothing when its text, images, and controls stay inside the parent.
+  const ribbon = (el: Element) => {
+    const around = parent(el);
+    if (!around || !['static', 'relative'].includes(styleOf(el).position) || paintsNothing(el) || !el.textContent?.trim()) return false;
+    const box = el.getBoundingClientRect(), outer = around.getBoundingClientRect(), left = outer.left - box.left, right = box.right - outer.right;
+    const cut = (rect: Bounds) => rect.left < outer.left - 1 || rect.right > outer.right + 1;
+    return left > 1 && left <= 32 && Math.abs(left - right) <= 1 && ![el, ...descendants(el)].some(node => visible(node) && (textRects(node).some(cut) || (generatedTextRects(node) ?? []).some(cut) ||
+      node.matches('a[href], button, input, select, textarea, img, svg, video, canvas, iframe') && cut(node.getBoundingClientRect())));
+  };
   // A box that leaves the viewport takes its content with it. Report the box, and a child only when the child goes further.
   // A box that is fully outside covers its content at any distance.
   const outsideEdges = new Map<Element, Map<string, number>>();
@@ -1280,12 +1300,20 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     for (const ancestor of context.ancestors) if (ancestor !== el) for (const [edge, amount] of outsideEdges.get(ancestor) ?? [])
       if ((escaped.get(edge) ?? 0) <= amount + 1) escaped.delete(edge);
+    if ((escaped.has('left') || escaped.has('right')) && ribbon(el)) {
+      // The page cannot scroll toward its start. Toward its end, the ribbon makes the page wider, unless a box around it already does.
+      const wider = escaped.get(scrollEdge), known = context.ancestors.some(ancestor => ancestor !== el && outsideEdges.get(ancestor)?.has(scrollEdge));
+      const ends = [...escaped].filter(([edge]) => edge === 'left' || edge === 'right').filter(([edge]) => edge !== scrollEdge || known);
+      outsideEdges.set(el, new Map(ends));
+      for (const [edge] of ends) escaped.delete(edge);
+      if (known && wider && reportedOverflow) reportedOverflow = Math.max(reportedOverflow, wider);
+    }
     const waiting = escaped.size > 0 && (emptyOutside(el) || closedDrawer(el));
     if (waiting) outsideEdges.set(el, new Map([...escaped.keys()].map(edge => [edge, Infinity])));
     if (escaped.size && !waiting && !visuallyHidden(el) && !waitingSkipLink(el)) {
       const { left, right, top, bottom } = el.getBoundingClientRect();
       const beyond: Record<string, boolean> = { left: right <= viewport.left, right: left >= viewport.right, top: bottom <= viewport.top, bottom: top >= viewport.bottom };
-      outsideEdges.set(el, new Map([...escaped].map(([edge, amount]) => [edge, beyond[edge] ? Infinity : amount])));
+      outsideEdges.set(el, new Map([...outsideEdges.get(el) ?? [], ...[...escaped].map(([edge, amount]): [string, number] => [edge, beyond[edge] ? Infinity : amount])]));
       const before = findings.length;
       add('viewport-bounds', el, [...escaped].map(([edge, amount]) => `${edge} overflow ${Number(amount.toFixed(2))}px`).join(', '), 'content inside the horizontal viewport; fixed elements and open overlays also fit vertically', 'Use responsive widths and wrapping. Constrain the overlay size and use a local scroll region for long content.');
       // The margin of the box also widens the page.
@@ -1336,7 +1364,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const outer = ancestor !== el && reportedCuts.get(ancestor);
       return !!outer && outer.container === tightest!.element && [...cuts].every(([edge, amount]) => outer.cuts.has(edge) && (inline || amount <= outer.cuts.get(edge)! + 1));
     });
-    if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip) || closedSection(clip) || growsOnFocus(clip))) {
+    if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip) || closedSection(clip) || growsOnFocus(clip) || wheelRow(el, clip))) {
       const before = findings.length;
       add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
       if (findings.length > before) reportedCuts.set(el, { container: tightest.element, cuts });
@@ -1449,7 +1477,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const paintsBackground = (style: CSSStyleDeclaration) => style.backgroundImage !== 'none' || !clearColor(style.backgroundColor);
   const paintedPseudos = (node: Element) => ['::before', '::after'].filter(pseudo => {
     const style = getComputedStyle(node, pseudo);
-    return !['none', 'normal'].includes(style.content) && style.display !== 'none' && paintsBackground(style);
+    return !['none', 'normal'].includes(style.content) && style.display !== 'none' && style.visibility === 'visible' && parseFloat(style.opacity) > 0 && paintsBackground(style);
   });
   const generatedPaints = (node: Element) => paintedPseudos(node).length > 0;
   // A small image can sit beside the text, such as the arrow of a select.
@@ -1545,6 +1573,24 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       ? new contrast.commons.color.Color().parseString(barStyle.backgroundColor) : null;
   };
   const paints = (node: Element) => node.matches('img, video, canvas, iframe, object, embed, svg') || paintsBackground(styleOf(node)) || generatedPaints(node);
+  // A box on a negative layer, such as a glow, paints behind each card in the page. It cannot change the background of text on an opaque card.
+  const behindCard = (node: Element, el: Element, rects: Bounds[]) => {
+    const layer = (from: Element, until: Element) => {
+      let behind = false;
+      for (let item: Element | null = from; item && !item.contains(until); item = parent(item)) {
+        const style = styleOf(item);
+        if (style.position !== 'static' && style.zIndex !== 'auto') behind = parseFloat(style.zIndex) < 0;
+        else if (style.transform !== 'none' || style.opacity !== '1' || style.filter !== 'none') behind = false;
+      }
+      return behind;
+    };
+    if (!layer(node, el) || layer(el, node)) return false;
+    for (let card = parent(el); card && !card.contains(node); card = parent(card)) {
+      const style = styleOf(card);
+      if (/^rgb\(/.test(style.backgroundColor) && style.opacity === '1' && rects.every(rect => !outside(boxOf(card!), rect, true, true).length)) return true;
+    }
+    return false;
+  };
   let painting: Element[] | undefined;
   const painted = () => painting ??= present.filter(paints);
   // Generated text has no box of its own. Its area is the lines of its element, or the space beside a list item.
@@ -1655,7 +1701,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (!rects.length || !(el instanceof HTMLElement)) return null;
     const area = scroller && clientBounds(scroller);
     const scrolled = !!area && rects.some(rect => outside(area, rect, true, true).length);
-    if (!scrolled && !overlapped) return null;
+    // A row of a wheel turns to the middle, where no layer fades it.
+    const wheel = contextFor(el).clips.find(clip => wheelRow(el, clip))?.element, rows = wheel && closest(el, '[role="listbox"]');
+    if (!scrolled && !overlapped && !wheel) return null;
     if (style.textShadow !== 'none' || parseFloat(style.webkitTextStrokeWidth) > 0 || style.backgroundClip.includes('text')) return null;
     // Only a box that paints can change the background. A box outside the scroll region matters only where the region shows the text.
     const shown = area ? rects.map(rect => ({ left: Math.max(rect.left, area.left), right: Math.min(rect.right, area.right), top: Math.max(rect.top, area.top), bottom: Math.min(rect.bottom, area.bottom) })) : rects;
@@ -1665,7 +1713,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         const box = boxOf(node), stack = document.elementsFromPoint((Math.max(rect.left, box.left) + Math.min(rect.right, box.right)) / 2, (Math.max(rect.top, box.top) + Math.min(rect.bottom, box.bottom)) / 2);
         return stack.includes(node) && stack.includes(el) && stack.indexOf(node) < stack.indexOf(el);
       });
-    if (someNear(presentNear([...rects, ...shown]), node => !node.contains(el) && (scroller?.contains(node) ? rects : shown).some(rect => meets(boxOf(node), rect)) && paints(node) && !scrollsAway(node) && !modalLayer(node, el))) return null;
+    if (someNear(presentNear([...rects, ...shown]), node => !node.contains(el) && (scroller?.contains(node) ? rects : shown).some(rect => meets(boxOf(node), rect)) && paints(node) && !(wheel?.contains(node) && !rows?.contains(node)) && !behindCard(node, el, rects) && !scrollsAway(node) && !modalLayer(node, el))) return null;
     const text = new color.Color().parseString(style.webkitTextFillColor || style.color);
     const results = layeredBackgrounds(el, rects)?.map(background => {
       const foreground = color.flattenColors(text, background);
@@ -1677,7 +1725,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // A translucent panel can be opaque enough for each color behind it. The text on it is then readable when the page behind it moves or is blurred.
   const draws = (node: Element) => paints(node) || !!ownText(node).trim();
   // axe can report another box for text that starts with a line break, when no box is there.
-  const alone = (el: Element) => { const rects: Bounds[] = el instanceof HTMLSelectElement ? [optionBounds(el)] : textRects(el); return rects.length > 0 && !someNear(presentNear(rects), node => rects.some(rect => meets(boxOf(node), rect)) && !node.contains(el) && !el.contains(node) && draws(node) && !modalLayer(node, el)); };
+  const alone = (el: Element) => { const rects: Bounds[] = el instanceof HTMLSelectElement ? [optionBounds(el)] : textRects(el); return rects.length > 0 && !someNear(presentNear(rects), node => rects.some(rect => meets(boxOf(node), rect)) && !node.contains(el) && !el.contains(node) && draws(node) && !modalLayer(node, el) && !behindCard(node, el, rects)); };
   const panelText = (el: Element, required: number) => {
     const color = contrast.commons.color, style = styleOf(el), rects: Bounds[] = textRects(el);
     if (!(el instanceof HTMLElement) || !rects.length || style.textShadow !== 'none' || parseFloat(style.webkitTextStrokeWidth) > 0 || style.backgroundClip.includes('text')) return null;
@@ -1936,6 +1984,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       }
       // The ancestor background is valid only when no other painted box overlaps the text.
       if (someNear(presentNear(rects), node => rects.some(rect => meets(boxOf(node), rect)) && node !== el && !node.contains(el) && draws(node))) unsupported = true;
+      // A box without a height or a width hides all of its text. The clipping check reports text that must be visible.
+      if (contextFor(el).clips.some(clip => clip.y && clip.bounds.bottom - clip.bounds.top < 1 || clip.x && clip.bounds.right - clip.bounds.left < 1)) continue;
       if (unsupported) { reportContrast(el, 'unresolved', data, 'boxless text effects or background layers need review'); continue; }
       try {
         // Text that is wider than each box around it is painted on the page.

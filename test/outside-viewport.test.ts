@@ -50,3 +50,11 @@ test('viewport-bounds accepts a closed drawer that a state moves into view', () 
   { name: 'partly outside', html: drawer('left:-280px}.drawer.open{left:0'), expected: [failed] },
   { name: 'open rule of another element', html: drawer('left:-300px}.menu.open{left:0'), expected: [failed] },
 ]));
+
+const strip = (css: string, inner = '<a href="/get">Download</a><i></i>') => html(`main{width:1800px;background:#fff}.bar{position:relative;margin:0 -12px;padding:8px 12px;background:#222}.bar a{color:#fff}.bar i{position:absolute;left:0;bottom:-6px;width:12px;height:12px;background:#111}body{margin:0}${css}`, `<main><div class="bar">${inner}</div><p>Guide</p></main>`);
+test('viewport-bounds reports a wide page once when a ribbon goes past it', () => auditCases('ribbon', 'viewport-bounds', [
+  { name: 'ribbon with its content inside', html: strip(''), expected: [failed] },
+  { name: 'ribbon that fits', html: strip('main{width:auto;margin:0 20px}'), expected: [] },
+  { name: 'ribbon that cuts its text', html: strip('main{width:auto}.bar{padding:8px 0}'), expected: [failed] },
+  { name: 'strip that goes out on one side', html: strip('main{width:auto}.bar{margin:0 0 0 -30px;padding-left:40px}'), expected: [failed] },
+]));
