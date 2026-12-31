@@ -10,14 +10,16 @@ export const html = (css: string, body: string) => `<!doctype html><html lang="e
 
 const usesColorScheme = /color-scheme|light-dark\(/i;
 // Mark a script with data-static when it only builds content and its names are inside a block, so that nothing stays after the next content.
-const keepsState = /<(?:script(?! data-static>)|iframe|object|embed)\b|http-equiv|\bon[a-z]+\s*=/i;
+// Mark a control with data-static when its handler only changes the content.
+const staticTags = /<[a-z]+ data-static\b[^>]*>/gi;
+const keepsState = /<(?:script|iframe|object|embed)\b|http-equiv|\bon[a-z]+\s*=/i;
 const activePages = new WeakSet<Page>();
 
 // Show the next case in the same page, which keeps the compiled accessibility engine.
 // New content replaces a static document. A navigation also removes scripts, timers, and security policies.
 export async function showCase(page: Page, html: string) {
   if (activePages.has(page)) await page.goto('about:blank');
-  if (keepsState.test(html)) activePages.add(page);
+  if (keepsState.test(html.replace(staticTags, ''))) activePages.add(page);
   else activePages.delete(page);
   await page.setContent(html);
 }

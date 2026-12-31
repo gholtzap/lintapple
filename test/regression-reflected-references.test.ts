@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { auditCases, html } from './audit-cases.js';
 
-const field = (attrs: string, script: string) => html('', `<p id="hint">Use 8 characters.</p><ul id="list" role="listbox" aria-label="Options"><li id="option" role="option" aria-selected="false">One</li></ul><label for="subject">Password</label><input id="subject" ${attrs}><script>${script}</script>`);
+const field = (attrs: string, script: string) => html('', `<p id="hint">Use 8 characters.</p><ul id="list" role="listbox" aria-label="Options"><li id="option" role="option" aria-selected="false">One</li></ul><label for="subject">Password</label><input id="subject" ${attrs}><script data-static>{${script}}</script>`);
 const reflected = [
   ['aria-describedby', 'subject.ariaDescribedByElements=[hint]'],
   ['aria-controls', 'subject.ariaControlsElements=[list]'],
