@@ -50,7 +50,10 @@ export function createVisibility() {
   const settleOpacity = async (elements: Element[], limit = 1500): Promise<Map<Element, boolean>> => {
     // Text that pulses stands still for a moment at the end of each cycle, so the end of a fade needs two equal steps.
     const last = new Map(elements.map(el => [el, opacityOf(el)])), still = new Map<Element, number>(), end = performance.now() + limit;
-    const settled = (el: Element) => !el.isConnected || last.get(el) === 1 || (still.get(el) ?? 0) >= 2;
+    // A fade that repeats without end does not settle. Do not wait for it.
+    const endless = new Set(document.getAnimations().flatMap(({ effect, playState }) => playState === 'running' && effect instanceof KeyframeEffect && effect.target && !effect.pseudoElement && effect.getTiming().iterations === Infinity && effect.getKeyframes().some(frame => 'opacity' in frame) ? [effect.target] : []));
+    const pulses = new Set(endless.size ? elements.filter(el => { for (let node: Element | null = el; node; node = parent(node)) if (endless.has(node)) return true; return false; }) : []);
+    const settled = (el: Element) => pulses.has(el) || !el.isConnected || last.get(el) === 1 || (still.get(el) ?? 0) >= 2;
     const changed = new Set<Element>();
     while (!elements.every(settled) && performance.now() < end) {
       // A busy page can stand still between two times. It moves the text only when it draws a frame.
@@ -63,7 +66,7 @@ export function createVisibility() {
         if (moved) { changed.add(el); last.set(el, opacity); }
       }
     }
-    return new Map([...changed].map(el => [el, !settled(el)]));
+    return new Map([...changed, ...pulses].map(el => [el, pulses.has(el) || !settled(el)]));
   };
   // Screen reader styles use several clips that leave no visible area, such as rect(1px, 1px, 1px, 1px) and inset(100%).
   const emptyClip = (clip: string) => {

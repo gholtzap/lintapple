@@ -285,9 +285,9 @@ Placeholders and field values are measured in the same way as other text, also i
 
 The check skips text that is not visible: transparent text, placeholders of visually hidden fields, text with an opacity below 3%, and a skip link that waits in an empty clip or behind the page.
 
-A text shadow with an opacity of 30% or less is measured as a part of the background. A single sharp shadow of up to 2 px on one side of the text is measured in the same way, because the other sides of the letters touch the background.
+A text shadow with an opacity of 30% or less is measured as a part of the background. A single sharp shadow of up to 2 px on one side of the text is measured in the same way, because the other sides of the letters touch the background. Text with sharp shadows on several sides fails when it has too little contrast with these shadows and with the background beside them.
 
-A script can fade text in. When text with low contrast is partly transparent, the check waits up to 1.5 seconds for the end of the fade and measures the text again. Text that never stops fading stays `unresolved`.
+A script can fade text in. When text with low contrast is partly transparent, the check waits up to 1.5 seconds for the end of the fade and measures the text again. Text can also fade in and out without end. The check then measures the text at its faintest visible moment. The text passes when it is readable at this moment. If not, it stays `unresolved`.
 
 The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, backgrounds that move fast, images that do not load, covered text, struck-through text, text with exactly the color of its background, other text shadows, strokes, other filters, other blend modes, and opacity below 30%. Text in child frames also stays `unresolved`. On slow pages, the measurement stops after about eight seconds, or shortly before the time limit of the page, and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. For fields, a temporary style sheet changes the text color. The measurement does not change elements or layout. It changes the `loading` attribute of a lazy image behind the text for a short time.
 
@@ -407,6 +407,10 @@ An `image-distortion` finding means that an `img` box stretches or squashes a ph
 The check skips text that is inside `aria-hidden="true"` and has no visible part, such as a carousel slide that waits outside its frame. It still reports a slide that shows only part of its text.
 
 A banner can wait outside its page until a script moves it in. The check skips the banner when a CSS transform moves it by its own size or more. It also skips a label for screen readers that an empty `clip-path` polygon hides.
+
+A user can drag a timeline or a map to see its other parts. The check skips text that such a surface cuts at its edge. The surface must turn off the panning of the browser on that axis with `touch-action`, and an inline style must move the content. A smaller box inside the surface can still cut text.
+
+A box can grow in an animation to show its text letter by letter. While the animation changes the size of the box, the check does not use this box to find cut text. It still uses the boxes around it.
 
 The rows of a wheel, such as a date picker, are cut on purpose. The check skips them when the wheel has `role="listbox"`, its style moves the rows, and the row with `aria-selected="true"` is fully in view. The contrast of these rows is measured without the layers that fade them.
 

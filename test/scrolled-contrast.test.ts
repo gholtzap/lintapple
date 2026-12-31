@@ -80,6 +80,23 @@ test('text-contrast measures SVG text after an animation ends', () => auditCases
   { name: 'animation that repeats', html: chart('animation:blink 1s linear infinite'), expected: [unresolved] },
 ]));
 
+// The root, or the body, has no height. The browser clips at the edges of the window only.
+const shell = (css: string, color: string) => html(css, `<div style="position:absolute;top:20px;left:20px;color:${color}">Project details</div>`);
+test('text-contrast checks a page whose root box has no height', () => auditCases('empty-root', 'text-contrast', [
+  { name: 'fixed body', html: shell('html{overflow:hidden}body{position:fixed;inset:0;margin:0}', '#bbb'), expected: [failed] },
+  { name: 'body with positioned content', html: shell('body{overflow:hidden;margin:0}', '#bbb'), expected: [failed] },
+  { name: 'readable text in a fixed body', html: shell('html{overflow:hidden}body{position:fixed;inset:0;margin:0}', '#111'), expected: [] },
+]));
+
+// The delay puts each check at a different moment of the same fade.
+const pulse = (from: number, to: number, delay: number) => html(`p{color:#000;animation:pulse 2s linear ${delay}s infinite}@keyframes pulse{from{opacity:${from}}50%{opacity:${to}}}`, '<p>Loading</p>');
+test('text-contrast gives one result for text that never stops fading', () => auditCases('fading-text', 'text-contrast', [
+  { name: 'near its faintest moment', html: pulse(.3, .9, -2), expected: [unresolved] },
+  { name: 'near its strongest moment', html: pulse(.3, .9, -.8), expected: [unresolved] },
+  { name: 'readable at each moment', html: pulse(.7, 1, -2), expected: [] },
+  { name: 'fade that starts from nothing', html: pulse(0, 1, -.8), expected: [unresolved] },
+]));
+
 const nested = (outer: string, inner = '') => html('', `<svg width="200" height="60" role="img" aria-label="Orders"><rect width="200" height="60" fill="#fff"/><text x="10" y="30" font-size="14" fill="${outer}">All <tspan ${inner}>orders</tspan></text></svg>`);
 test('text-contrast measures SVG text with nested parts', () => auditCases('nested-svg-contrast', 'text-contrast', [
   { name: 'dark text', html: nested('#111'), expected: [] },

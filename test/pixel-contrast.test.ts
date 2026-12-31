@@ -41,6 +41,9 @@ test('text-contrast measures painted pixels when the background has no computed 
   { name: 'readable button text with a sharp shadow on one side', html: html('', '<p style="background:linear-gradient(#1f5c99,#174a80);color:#fff;text-shadow:0 -1px 0 rgba(0,0,0,.5)">Project details</p>'), expected: [] },
   { name: 'pale text with a sharp light shadow on one side', html: html('', '<p style="background:linear-gradient(#fff,#ddd);color:#f60;text-shadow:0 1px 0 rgba(255,255,255,.5)">Project details</p>'), expected: ['failed'] },
   { name: 'text with a sharp shadow on two sides needs review', html: html('', '<p style="background:linear-gradient(#599bdc,#4a8fd0);color:#fff;text-shadow:1px 1px 0 #000">Project details</p>'), expected: ['unresolved'] },
+  { name: 'dark text with sharp light shadows on two sides', html: html('', '<p style="background:linear-gradient(#e8e4db,#fff);color:#000;text-shadow:1px 1px 0 #fff,-1px 1px 0 #fff">Bus arrival times</p>'), expected: [] },
+  { name: 'pale text with sharp light shadows on two sides', html: html('', '<p style="background:linear-gradient(#f4f2ed,#fff);color:#aaa;text-shadow:1px 1px 0 #fff,-1px 1px 0 #fff">Bus arrival times</p>'), expected: ['failed'] },
+  { name: 'pale text with sharp dark shadows on two sides', html: html('', '<p style="background:linear-gradient(#f4f2ed,#fff);color:#aaa;text-shadow:1px 1px 0 #000,-1px 1px 0 #000">Bus arrival times</p>'), expected: ['unresolved'] },
   { name: 'readable text with a faint shadow', html: html('', `<p style="${fade};color:#111;text-shadow:0 1px 2px rgba(0,0,0,.2)">Project details</p>`), expected: [] },
   { name: 'faint text that a gradient hides at one end', html: html('', '<p style="background:linear-gradient(90deg,#ccc,#fff);color:#eef6ff;width:max-content">Project details for this month</p>'), expected: ['failed'] },
   { name: 'text over a copy of itself needs review', html: html('', '<div style="position:relative;background:#111"><p aria-hidden="true" style="position:absolute;inset:0;color:#5fd5b6">Project details</p><p style="position:relative;color:#fff">Project details</p></div>'), expected: ['unresolved'] },
@@ -263,4 +266,16 @@ test('text-contrast loads a lazy photo behind text below the window', async () =
     assert.deepEqual(findings.filter(item => item.rule === 'text-contrast').map(item => [item.status, item.background]), [['failed', '#dddddd']]);
     assert.deepEqual(await page.evaluate(() => [...document.images].map(image => image.getAttribute('loading'))), ['lazy', 'lazy']);
   } finally { await browser.close(); server.close(); }
+});
+
+const cell = (width: number) => html('.row{position:relative;height:40px;background:linear-gradient(#eee,#fff)}.day{position:absolute;top:8px;overflow:hidden;white-space:nowrap;color:#4d4d4d;font:16px/24px Arial,sans-serif}.line{position:absolute;top:0;height:40px;width:200px;opacity:.99}', `<div class="row"><div class="day" style="width:${width}px">28.12</div><div class="line"></div></div>`);
+test('text that is cut to almost nothing gives one finding', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    for (const [width, rules] of [[2, ['content-clipping']], [60, []]] as const) {
+      await page.setContent(cell(width));
+      assert.deepEqual((await checkPage(page)).findings.filter(item => /content-clipping|text-contrast/.test(item.rule)).map(item => item.rule), rules, `${width}px`);
+    }
+  } finally { await browser.close(); }
 });

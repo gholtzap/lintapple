@@ -78,3 +78,23 @@ test('content-clipping accepts line numbers that stay inside their boxes', () =>
   { name: 'numbers in a cut box', html: lines('pre{overflow:hidden}pre>span{margin-left:-30px}'), expected: ['unresolved', 'unresolved'] },
   { name: 'numbers that leave their box', html: lines('pre>span>span::before{width:80px}'), expected: ['unresolved', 'unresolved'] },
 ]));
+
+// Each animation waits, so the box has its first size during the check.
+const typed = (outer: string, line: string) => html(`.outer{${outer}}.line{overflow:hidden;white-space:nowrap;width:300px;${line}}@keyframes type{from{width:20px}}@keyframes fade{from{opacity:.9}}`, '<div class="outer"><div class="line"><span>Create a new project</span></div></div>');
+test('content-clipping skips a box that still grows to show its text', () => auditCases('typed-text', 'content-clipping', [
+  { name: 'line that a CSS animation types', html: typed('', 'animation:type 2s steps(20) 60s both'), expected: [] },
+  { name: 'container that cuts the typed line', html: typed('width:60px;overflow:hidden', 'animation:type 2s steps(20) 60s both'), expected: ['failed'] },
+  { name: 'narrow line with another animation', html: typed('', 'width:60px;animation:fade 2s 60s both'), expected: ['failed'] },
+]));
+
+const timeline = (surface: string, item: string, inner = '') => html(`.surface{position:relative;width:200px;height:60px;overflow:hidden;${surface}}.item{position:absolute;top:10px;white-space:nowrap;${inner}}`, `<div class="surface"><div class="item" style="${item}">Release review</div></div>`);
+test('content-clipping skips content that a user can drag into view', () => auditCases('dragged-content', 'content-clipping', [
+  { name: 'moved item', html: timeline('touch-action:pan-y', 'transform:translateX(150px)'), expected: [] },
+  { name: 'item with a left position', html: timeline('touch-action:none', 'left:150px'), expected: [] },
+  { name: 'window inside the surface', html: timeline('', 'transform:translateX(150px)').replace('<div class="surface">', '<div style="touch-action:pan-y"><div class="surface">').replace('</div></div>', '</div></div></div>'), expected: [] },
+  { name: 'moved item that cuts its own moved text', html: timeline('touch-action:none', 'transform:translateX(20px)', 'width:50px;overflow:hidden').replace('Release review', '<span style="display:inline-block;transform:translateX(0)">Release review</span>'), expected: ['failed'] },
+  { name: 'surface that the browser pans', html: timeline('', 'transform:translateX(150px)'), expected: ['failed'] },
+  { name: 'surface that a user drags up and down only', html: timeline('touch-action:pan-x', 'transform:translateX(150px)'), expected: ['failed'] },
+  { name: 'content that no script moves', html: timeline('touch-action:none', '', 'left:150px'), expected: ['failed'] },
+  { name: 'narrow item inside the surface', html: timeline('touch-action:none', 'transform:translateX(20px)', 'width:50px;overflow:hidden'), expected: ['failed'] },
+]));
