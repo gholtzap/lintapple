@@ -95,6 +95,8 @@ jobs:
               copies+=("$copy")
             done
           fi
+          node scripts/frames.mjs 1 idle
+          node scripts/frames.mjs 60 busy > test-results/ci-tests-frames.log 2>&1 &
           # Start the tests only after the last copy. They write to dist/test, and tar fails if a folder changes while it reads it.
           # More processes fill the 3 GB of the Mac mini job. Linux then reads program files again and again, and the tests take longer.
           node dist/scripts/ci-tests.js --concurrency="$([[ "$OTHER_VERSIONS" == true ]] && echo 6 || echo 7)" > test-results/ci-tests-all.log 2>&1 &
