@@ -14,7 +14,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.before);
     document.querySelector(rule.after);
   }
-  const { visuallyHidden, clippedAway, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, modalLayer } = visibility;
+  const { visuallyHidden, clippedAway, settleOpacity, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, modalLayer } = visibility;
   const roots = options?.scope && visibility.scopeRoots(options.scope);
   const inReportScope = (el: Element): boolean => {
     if (!roots) return true;
@@ -1217,6 +1217,17 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const crosses = (rect: Bounds) => edge === 'top' ? rect.top < viewport.top - 1 : edge === 'bottom' ? rect.bottom > viewport.bottom + 1 : edge === 'left' ? rect.left < viewport.left - 1 : rect.right > viewport.right + 1;
     return (vertical || !!el.textContent?.trim()) && !descendants(el).some(node => visible(node) && (!paintsNothing(node) && crosses(node.getBoundingClientRect()) || textRects(node).some(crosses)));
   };
+  // A round corner button can have extra space on the side that leaves the window. Its text and icons stay in view.
+  const extraSpaceOutside = (el: Element, edge: string, overflow: number) => {
+    if (edge !== 'top' && edge !== 'bottom' || !el.matches('a[href], button, [role="button"]')) return false;
+    const inside = descendants(el).filter(visible), box = el.getBoundingClientRect();
+    if (inside.some(node => node.matches('a[href], button, input, select, textarea') || !paintsNothing(node) && !textRects(node).length && node.childElementCount > 0)) return false;
+    const content = [...textRects(el), ...inside.flatMap(node => [...textRects(node), ...(paintsNothing(node) ? [] : [node.getBoundingClientRect()])])];
+    if (!content.length) return false;
+    const before = Math.min(...content.map(rect => rect.top)) - box.top, after = box.bottom - Math.max(...content.map(rect => rect.bottom));
+    const [near, far] = edge === 'bottom' ? [before, after] : [after, before];
+    return near >= 0 && far >= overflow && far - near >= .75 * overflow;
+  };
   const emptyOutside = (el: Element) => {
     const { left, right, bottom } = el.getBoundingClientRect();
     return (bottom <= viewport.top || (scrollEdge === 'right' ? right <= viewport.left : left >= viewport.right)) && !el.childElementCount && !el.textContent?.trim() && !el.matches('a[href], button, [tabindex]') && paintsNothing(el);
@@ -1262,7 +1273,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const painted = clippedRect(rect, context.clips, el, isTextRect);
       if (painted.left >= painted.right || painted.top >= painted.bottom) continue;
       for (const [edge, distance] of outside(viewport, painted, !scrollX, context.overlay && !scrollY))
-        if (isTextRect || !emptyEdge(el, edge)) escaped.set(edge, Math.max(escaped.get(edge) ?? 0, -distance));
+        if (isTextRect || !emptyEdge(el, edge) && !extraSpaceOutside(el, edge, -distance)) escaped.set(edge, Math.max(escaped.get(edge) ?? 0, -distance));
     }
     for (const ancestor of context.ancestors) if (ancestor !== el) for (const [edge, amount] of outsideEdges.get(ancestor) ?? [])
       if ((escaped.get(edge) ?? 0) <= amount + 1) escaped.delete(edge);
@@ -1393,9 +1404,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     resultTypes: ['violations', 'incomplete'],
   });
   const contrastResult = await measure(document);
+  // Text that never stops fading has no fixed color.
+  const unsteady = new Set<Element>();
   // The page can replace elements while the engine runs. Measure the new elements, because their colors can be different.
   for (let attempt = 0, checked = elements; attempt < 3; attempt++) {
-    const include = [...new Set(checked.filter(el => !el.isConnected).map(current))].filter(el => el !== null);
+    const fades = await settleOpacity(contrastResult.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => el.isConnected && !unsteady.has(el)));
+    for (const [el, moving] of fades) if (moving) unsteady.add(el);
+    const include = [...new Set([...checked.filter(el => !el.isConnected).map(current), ...fades.keys()])].filter(el => el !== null).filter(el => !unsteady.has(el));
     if (!include.length) break;
     setPlaces([...include.map(parent).filter(el => el !== null), ...include.flatMap(el => [el, ...descendants(el)])]);
     const again = await measure({ include });
@@ -1437,8 +1452,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     // An inline svg without a background size keeps its own width.
     const own = style.backgroundSize === 'auto' ? style.backgroundImage.match(/^url\("data:image\/svg\+xml[^>]*?\swidth=\\?['"]([\d.]+)(?:px)?\\?['"]/)?.[1] : undefined;
     const width = parseFloat(own ?? style.backgroundSize), images = own ? '' : style.backgroundImage;
-    if (/,(?![^(]*\))/.test(images) || style.backgroundRepeat !== 'no-repeat' || !own && !/^[\d.]+px\b/.test(style.backgroundSize) || style.backgroundOrigin !== 'padding-box' || style.backgroundAttachment !== 'scroll') return false;
-    const area = clientBounds(node), free = area.right - area.left - width, position = style.backgroundPositionX;
+    if (/,(?![^(]*\))/.test(images) || style.backgroundRepeat !== 'no-repeat' || !own && !/^[\d.]+px\b/.test(style.backgroundSize) || style.backgroundOrigin !== 'padding-box') return false;
+    // A fixed image of the page keeps its place in the window.
+    const fixed = style.backgroundAttachment === 'fixed' && (node === document.body || node === document.documentElement);
+    if (!fixed && style.backgroundAttachment !== 'scroll') return false;
+    const area = fixed ? viewport : clientBounds(node), free = area.right - area.left - width, position = style.backgroundPositionX;
     const end = position.match(/^(?:right |calc\(100% - )([\d.]+)px\)?$/), share = position.match(/^([\d.]+)%$/), start = position.match(/^([\d.]+)px$/);
     if (!end && !share && !start) return false;
     const left = area.left + (end ? free - Number(end[1]) : share ? free * Number(share[1]) / 100 : Number(start![1]));
@@ -1492,7 +1510,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   };
   // The background behind one part of an element, when no other box paints there.
   const boxBackground = (el: Element, bounds: Bounds, inside = false) =>
-    painted().some(node => meets(boxOf(node), bounds) && !node.contains(el) && (inside || !el.contains(node))) ? null : layeredBackground(el, [bounds]);
+    someNear(paintedNear([bounds]), node => meets(boxOf(node), bounds) && !node.contains(el) && (inside || !el.contains(node))) ? null : layeredBackground(el, [bounds]);
   // The place of a positioned label, such as the language name in the corner of a code block.
   const generatedBox = (el: Element, style: CSSStyleDeclaration): Bounds | null => {
     const { a, b, c, d } = transformFor(el);
@@ -1521,11 +1539,29 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       else if (space) start.left = Math.max(start.left, boxOf(space).left);
       rects = [{ ...start, top, bottom: Math.min(bottom, top + size) }];
     }
-    if (painted().some(node => rects.some(rect => meets(boxOf(node), rect)) && !node.contains(el) && !el.contains(node) && !(node instanceof SVGElement && node.ownerSVGElement))) return null;
+    if (someNear(paintedNear(rects), node => rects.some(rect => meets(boxOf(node), rect)) && !node.contains(el) && !el.contains(node) && !(node instanceof SVGElement && node.ownerSVGElement))) return null;
     return layeredBackground(el, rects);
   };
   const boxes = new Map<Element, DOMRect>();
   const boxOf = (el: Element) => { let box = boxes.get(el); if (!box) boxes.set(el, box = el.getBoundingClientRect()); return box; };
+  // A long page has many elements. Compare a text only with the elements at the same height of the page.
+  const rowIndex = (list: () => Element[]) => {
+    const size = 128, rows = new Map<number, Element[]>();
+    let ready = false;
+    const span = (box: Bounds) => [Math.floor(box.top / size), Math.floor(box.bottom / size)];
+    return (rects: Bounds[]): Set<Element> => {
+      if (!ready) for (const el of list()) {
+        const box = boxOf(el), [first, last] = span(box);
+        if (box.bottom - box.top > 1 && box.right - box.left > 1) for (let row = first; row <= last; row++) { const found = rows.get(row); if (found) found.push(el); else rows.set(row, [el]); }
+      }
+      ready = true;
+      const near = new Set<Element>();
+      for (const rect of rects) for (let [row, last] = span(rect); row <= last; row++) for (const el of rows.get(row) ?? []) near.add(el);
+      return near;
+    };
+  };
+  const presentNear = rowIndex(() => present), paintedNear = rowIndex(() => painted());
+  const someNear = (near: Set<Element>, test: (node: Element) => boolean) => { for (const node of near) if (test(node)) return true; return false; };
   // Gradient text has many colors. The result is certain when all colors of the gradient pass, or when all of them fail.
   const gradientText = (el: Element, required: number) => {
     const color = contrast.commons.color, style = styleOf(el), rects: Bounds[] = textRects(el), container = parent(el);
@@ -1534,7 +1570,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (!/^(?:-webkit-)?(?:linear|radial|conic)-gradient\((?:[^()]|\([^()]*\))*\)$/.test(image) || style.textShadow !== 'none' || parseFloat(style.webkitTextStrokeWidth) > 0 || parseFloat(style.opacity) !== 1 || !identityFilter(style.filter) || style.mixBlendMode !== 'normal') return null;
     const stops = (image.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsla?|hwb)\([^()]*\)/g) ?? []).map(value => new color.Color().parseString(value));
     if (stops.length < 2 || stops.some(stop => stop.alpha !== 1)) return null;
-    if (present.some(node => !node.contains(el) && !el.contains(node) && rects.some(rect => meets(boxOf(node), rect)) && paints(node))) return null;
+    if (someNear(presentNear(rects), node => !node.contains(el) && !el.contains(node) && rects.some(rect => meets(boxOf(node), rect)) && paints(node))) return null;
     const background = layeredBackground(container, rects);
     if (!background) return null;
     const ratios = stops.map(stop => color.getContrast(background, stop)), light = background.getRelativeLuminance();
@@ -1558,7 +1594,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const color = contrast.commons.color, style = styleOf(el), rects: Bounds[] = textRects(el);
     const shadows = style.textShadow === 'none' ? [] : style.textShadow.match(/(?:rgba?|color|oklch|oklab|lab|lch|hsla?|hwb)\([^()]*\)/g) ?? [];
     if (!rects.length || !shadows.length || shadows.length > 3 || parseFloat(style.webkitTextStrokeWidth) > 0 || style.backgroundClip.includes('text')) return null;
-    if (present.some(node => !node.contains(el) && !el.contains(node) && rects.some(rect => meets(boxOf(node), rect)) && paints(node))) return null;
+    if (someNear(presentNear(rects), node => !node.contains(el) && !el.contains(node) && rects.some(rect => meets(boxOf(node), rect)) && paints(node))) return null;
     const background = layeredBackground(el, rects);
     if (!background) return null;
     let mixes = [background];
@@ -1574,7 +1610,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const multipliedText = (el: Element) => {
     const color = contrast.commons.color, style = styleOf(el), rects: Bounds[] = textRects(el), container = parent(el);
     if (style.mixBlendMode !== 'multiply' || !container || !rects.length || paints(el) || parseFloat(style.opacity) !== 1 || !identityFilter(style.filter) || style.textShadow !== 'none' || parseFloat(style.webkitTextStrokeWidth) > 0) return null;
-    if (painted().some(node => rects.some(rect => meets(boxOf(node), rect)) && !node.contains(el) && !el.contains(node))) return null;
+    if (someNear(paintedNear(rects), node => rects.some(rect => meets(boxOf(node), rect)) && !node.contains(el) && !el.contains(node))) return null;
     // A separate layer without a background keeps the text away from the page behind it.
     for (let node: Element | null = container; node && node !== document.documentElement; node = parent(node)) {
       const own = styleOf(node);
@@ -1606,7 +1642,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         const box = boxOf(node), stack = document.elementsFromPoint((Math.max(rect.left, box.left) + Math.min(rect.right, box.right)) / 2, (Math.max(rect.top, box.top) + Math.min(rect.bottom, box.bottom)) / 2);
         return stack.includes(node) && stack.includes(el) && stack.indexOf(node) < stack.indexOf(el);
       });
-    if (present.some(node => !node.contains(el) && (scroller?.contains(node) ? rects : shown).some(rect => meets(boxOf(node), rect)) && paints(node) && !scrollsAway(node) && !modalLayer(node, el))) return null;
+    if (someNear(presentNear([...rects, ...shown]), node => !node.contains(el) && (scroller?.contains(node) ? rects : shown).some(rect => meets(boxOf(node), rect)) && paints(node) && !scrollsAway(node) && !modalLayer(node, el))) return null;
     const text = new color.Color().parseString(style.webkitTextFillColor || style.color);
     const results = layeredBackgrounds(el, rects)?.map(background => {
       const foreground = color.flattenColors(text, background);
@@ -1618,7 +1654,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // A translucent panel can be opaque enough for each color behind it. The text on it is then readable when the page behind it moves or is blurred.
   const draws = (node: Element) => paints(node) || !!ownText(node).trim();
   // axe can report another box for text that starts with a line break, when no box is there.
-  const alone = (el: Element) => { const rects: Bounds[] = el instanceof HTMLSelectElement ? [optionBounds(el)] : textRects(el); return rects.length > 0 && !present.some(node => rects.some(rect => meets(boxOf(node), rect)) && !node.contains(el) && !el.contains(node) && draws(node) && !modalLayer(node, el)); };
+  const alone = (el: Element) => { const rects: Bounds[] = el instanceof HTMLSelectElement ? [optionBounds(el)] : textRects(el); return rects.length > 0 && !someNear(presentNear(rects), node => rects.some(rect => meets(boxOf(node), rect)) && !node.contains(el) && !el.contains(node) && draws(node) && !modalLayer(node, el)); };
   const panelText = (el: Element, required: number) => {
     const color = contrast.commons.color, style = styleOf(el), rects: Bounds[] = textRects(el);
     if (!(el instanceof HTMLElement) || !rects.length || style.textShadow !== 'none' || parseFloat(style.webkitTextStrokeWidth) > 0 || style.backgroundClip.includes('text')) return null;
@@ -1640,11 +1676,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       // This filter can change each color behind the box.
       covered &&= identityFilter(own.backdropFilter);
     }
-    if (hidden && present.some(node => !node.contains(el) && !el.contains(node) && scroller!.contains(node) && rects.some(rect => meets(boxOf(node), rect)) && draws(node))) return null;
+    if (hidden && someNear(presentNear(rects), node => !node.contains(el) && !el.contains(node) && scroller!.contains(node) && rects.some(rect => meets(boxOf(node), rect)) && draws(node))) return null;
     const covers = (node: Element) => !node.contains(el) && !el.contains(node) && !(hidden && scroller!.contains(node)) && draws(node);
     const stacks = shown.flatMap(rect => [rect.left + 1, (rect.left + rect.right) / 2, rect.right - 1].map(x => document.elementsFromPoint(x, (rect.top + rect.bottom) / 2)));
     // A box that ignores the pointer, or that is behind an open dialog, is not in these lists. It can be above or below the panel.
-    if (present.some(node => shown.some(rect => meets(boxOf(node), rect)) && covers(node) && !stacks.some(stack => stack.includes(node)))) return null;
+    if (someNear(presentNear(shown), node => shown.some(rect => meets(boxOf(node), rect)) && covers(node) && !stacks.some(stack => stack.includes(node)))) return null;
     const text = new color.Color().parseString(style.webkitTextFillColor || style.color);
     for (const [index, { node }] of panels.entries()) {
       if (hidden && !node.contains(scroller!)) continue;
@@ -1688,16 +1724,16 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       }
       // A layer that ignores the pointer, such as a canvas for effects, does not hide the text.
       const decoration = (node: Element) => styleOf(node).pointerEvents === 'none' && clearColor(styleOf(node).backgroundColor);
-      if (!direct || painted().some(node => !decoration(node) && !node.contains(el) && !el.contains(node) && textRects(el).some(rect => meets(boxOf(node), rect)))) continue;
+      if (!direct || someNear(paintedNear(textRects(el)), node => !decoration(node) && !node.contains(el) && !el.contains(node) && textRects(el).some(rect => meets(boxOf(node), rect)))) continue;
       cycled.add(el);
       const required = requiredContrast(el, style), text = new color.Color().parseString(style.webkitTextFillColor || style.color);
       const [worst] = stops.map(stop => ({ stop, text: color.flattenColors(text, stop) })).map(pair => ({ ...pair, ratio: color.getContrast(pair.stop, pair.text) })).sort((a, b) => a.ratio - b.ratio);
       if (worst.ratio < required) reportContrast(el, 'failed', { expectedContrastRatio: `${required}:1`, contrastRatio: Math.floor(worst.ratio * 100) / 100, fgColor: worst.text.toHexString(), bgColor: worst.stop.toHexString() });
     }
   }
-  for (const [status, results] of [['failed', contrastResult.violations], ['unresolved', contrastResult.incomplete]] as const) {
+  for (const [group, results] of [['failed', contrastResult.violations], ['unresolved', contrastResult.incomplete]] as const) {
     for (const result of results) for (const node of result.nodes) {
-      const el = node.element;
+      const el = node.element, status = unsteady.has(el) ? 'unresolved' : group;
       axeReported.add(el);
       if (cycled.has(el) || !inScope.has(el) || !visible(el) || el.closest('button:disabled, [aria-disabled="true"]')) continue;
       if (el.matches('input:placeholder-shown, textarea:placeholder-shown') && el.getAttribute('placeholder')?.trim()) continue;
@@ -1717,7 +1753,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         if (data.messageKey === 'nonBmp') { deferred.push({ el, required }); continue; }
       }
       // A code editor draws its colored text in another box behind a field with transparent text.
-      if (status === 'unresolved' && el instanceof HTMLTextAreaElement && el.value.trim() && clearColor(styleOf(el).webkitTextFillColor) &&
+      if (status === 'unresolved' && (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) && el.value.trim() && clearColor(styleOf(el).webkitTextFillColor) &&
           present.some(node => !node.contains(el) && node.textContent?.replace(/\s+/g, '') === el.value.replace(/\s+/g, '') && meets(boxOf(node), boxOf(el)))) continue;
       if (status === 'unresolved' && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && !el.value) {
         const field = styleOf(el);
@@ -1743,7 +1779,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
           continue;
         }
       }
-      reportContrast(el, status, data, check?.message ?? node.failureSummary);
+      reportContrast(el, status, data, unsteady.has(el) ? 'the opacity of the text keeps changing' : check?.message ?? node.failureSummary);
     }
   }
   // axe measures text colors before filters and blend modes repaint them.
@@ -1794,7 +1830,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const data = { expectedContrastRatio: `${required}:1` };
       try {
         const color = contrast.commons.color;
-        const background = color.getBackgroundColor(el) ?? (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? boxBackground(el, clientBounds(el, 'content-box')) : null), foreground = background && color.getForegroundColor(el, false, background);
+        const background = color.getBackgroundColor(el) ?? (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? boxBackground(el, clientBounds(el, 'content-box')) : boxBackground(el, el.getBoundingClientRect())), foreground = background && color.getForegroundColor(el, false, background);
         const ratio = background && foreground ? color.getContrast(background, foreground) : NaN;
         if (!Number.isFinite(ratio)) reportContrast(el, 'unresolved', data, 'symbol or field background needs review');
         else if (ratio < required) reportContrast(el, 'failed', { ...data, contrastRatio: Math.floor(ratio * 100) / 100, fgColor: foreground!.toHexString(), bgColor: background!.toHexString() });
@@ -1844,7 +1880,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         }
       }
       // The ancestor background is valid only when no other painted box overlaps the text.
-      if (present.some(node => rects.some(rect => meets(boxOf(node), rect)) && node !== el && !node.contains(el) && draws(node))) unsupported = true;
+      if (someNear(presentNear(rects), node => rects.some(rect => meets(boxOf(node), rect)) && node !== el && !node.contains(el) && draws(node))) unsupported = true;
       if (!box || unsupported) { reportContrast(el, 'unresolved', data, 'boxless text effects or background layers need review'); continue; }
       try {
         let background = contrast.commons.color.getBackgroundColor(box);
@@ -1862,6 +1898,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       } catch (error) { reportContrast(el, 'unresolved', data, `boxless text calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
     // axe does not check text that pseudo-elements paint.
+    const fadedText: { el: Element; pseudo: string; data: ContrastData; failure: ContrastData }[] = [];
     for (const el of present.filter(el => !visuallyHidden(el) && !(el instanceof SVGElement) && !el.closest(':disabled, [aria-disabled="true"]'))) {
       const style = styleOf(el);
       const ownColor = style.webkitTextFillColor || style.color;
@@ -1878,15 +1915,22 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const lines = [...el.getClientRects()], context = contextFor(el);
       const scrollable = context.ancestors.some(node => scrolls(node, 'X') || scrolls(node, 'Y'));
       if (!scrollable && lines.length && !textRects(el).length && lines.every(line => { const shown = clippedRect(line, context.clips, el, true); return shown.left >= shown.right || shown.top >= shown.bottom; })) continue;
-      let effects = false;
+      // Opacity fades only the text, when no box inside the faded group paints a background.
+      let effects = false, opacity = 1, painting = false, faded: Element | null = null;
       for (let node: Element | null = el; node; node = parent(node)) {
         const nodeStyle = styleOf(node);
-        if ((nodeStyle.display !== 'contents' && parseFloat(nodeStyle.opacity) !== 1) || !identityFilter(nodeStyle.filter) || nodeStyle.backdropFilter !== 'none' || nodeStyle.mixBlendMode !== 'normal') effects = true;
+        painting ||= paintsBackground(nodeStyle);
+        if (nodeStyle.display !== 'contents' && parseFloat(nodeStyle.opacity) !== 1) {
+          opacity *= parseFloat(nodeStyle.opacity);
+          faded = node;
+          if (painting || generatedPaints(el)) effects = true;
+        }
+        if ( !identityFilter(nodeStyle.filter) || nodeStyle.backdropFilter !== 'none' || nodeStyle.mixBlendMode !== 'normal') effects = true;
       }
       for (const { pseudo, style: textStyle, symbol } of pseudos) {
         const required = symbol ? 3 : requiredContrast(el, textStyle);
         const data = { expectedContrastRatio: `${required}:1` };
-        if (effects || textStyle.textShadow !== 'none' || parseFloat(textStyle.webkitTextStrokeWidth) > 0 || textStyle.filter !== 'none' || textStyle.mixBlendMode !== 'normal' || textStyle.backgroundClip === 'text') {
+        if (effects || faded && paintsBackground(textStyle) || textStyle.textShadow !== 'none' || parseFloat(textStyle.webkitTextStrokeWidth) > 0 || textStyle.filter !== 'none' || textStyle.mixBlendMode !== 'normal' || textStyle.backgroundClip === 'text') {
           reportContrast(el, 'unresolved', data, 'pseudo-element text effects or opacity need review', pseudo);
           continue;
         }
@@ -1901,25 +1945,38 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
             let box: Element | null = el;
             while (box && styleOf(box).display === 'contents') box = parent(box);
             const positioned = ['absolute', 'fixed'].includes(textStyle.position), place = positioned ? generatedBox(el, textStyle) : null;
-            let base = positioned ? place && boxBackground(el, place, true) : box && color.getBackgroundColor(box);
+            let base = positioned ? place && boxBackground(el, place, true) : faded ? null : box && color.getBackgroundColor(box);
             if (positioned && !base) { reportContrast(el, 'unresolved', data, 'positioned pseudo-element background needs review', pseudo); continue; }
-            if (!base && box === document.body && styleOf(document.documentElement).backgroundImage === 'none') {
+            // An image beside the text does not change the background.
+            const behind = faded ? parent(faded) : box;
+            if (!base && !positioned && box && behind) {
+              const { left, right, top, bottom } = box.getBoundingClientRect(), marker = pseudo === '::marker' ? 2 * parseFloat(style.fontSize) : 0;
+              if (right > left && bottom > top) base = boxBackground(behind, { left: left - marker, right: right + marker, top, bottom });
+            }
+            if (!base && !faded && box === document.body && styleOf(document.documentElement).backgroundImage === 'none') {
               base = new color.Color().parseString(styleOf(document.documentElement).backgroundColor);
               if (base.alpha !== 1) base = null;
             }
-            base ??= box === el ? generatedBackground(el, pseudo) : null;
+            base ??= box === el && !faded ? generatedBackground(el, pseudo) : null;
             if (!base) { reportContrast(el, 'unresolved', data, 'pseudo-element background needs review', pseudo); continue; }
             background = own.alpha > 0 ? color.flattenColors(own, base) : base;
           }
           const foreground = new color.Color().parseString(textStyle.webkitTextFillColor || textStyle.color);
           if (pseudo === '::before' || pseudo === '::after') foreground.alpha *= parseFloat(textStyle.opacity);
+          foreground.alpha *= opacity;
           const blended = color.flattenColors(foreground, background);
           const ratio = color.getContrast(background, blended);
           if (!Number.isFinite(ratio)) { reportContrast(el, 'unresolved', data, 'pseudo-element text color could not be parsed', pseudo); continue; }
-          if (ratio < required) reportContrast(el, 'failed', { ...data, contrastRatio: Math.floor(ratio * 100) / 100, fgColor: blended.toHexString(), bgColor: background.toHexString() }, undefined, pseudo);
+          const failure = { ...data, contrastRatio: Math.floor(ratio * 100) / 100, fgColor: blended.toHexString(), bgColor: background.toHexString() };
+          if (ratio < required && faded) fadedText.push({ el, pseudo, data, failure });
+          else if (ratio < required) reportContrast(el, 'failed', failure, undefined, pseudo);
         } catch (error) { reportContrast(el, 'unresolved', data, `pseudo-element contrast calculation failed: ${error instanceof Error ? error.message : String(error)}`, pseudo); }
       }
     }
+    const fades = await settleOpacity(fadedText.map(item => item.el));
+    for (const { el, pseudo, data, failure } of fadedText)
+      if (fades.has(el)) reportContrast(el, 'unresolved', data, 'the opacity of the text changed during the check', pseudo);
+      else reportContrast(el, 'failed', failure, undefined, pseudo);
     const coversPlaceholder = (node: Element, style: CSSStyleDeclaration, content: Bounds) => {
       if (!(node instanceof HTMLElement) || node.getClientRects().length !== 1 ||
           style.backgroundImage !== 'none' || style.clipPath !== 'none' ||

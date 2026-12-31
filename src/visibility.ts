@@ -35,6 +35,30 @@ export function createVisibility() {
     }
     return element;
   };
+  const opacityOf = (el: Element): number => {
+    let opacity = 1;
+    for (let node: Element | null = el; node; node = parent(node)) opacity *= parseFloat(getComputedStyle(node).opacity);
+    return opacity;
+  };
+  // A script can fade text in or out. Wait for the end of the fade. Return the elements that changed, and tell if each one still changes.
+  const settleOpacity = async (elements: Element[], limit = 1500): Promise<Map<Element, boolean>> => {
+    // Text that pulses stands still for a moment at the end of each cycle, so the end of a fade needs two equal steps.
+    const last = new Map(elements.map(el => [el, opacityOf(el)])), still = new Map<Element, number>(), end = performance.now() + limit;
+    const settled = (el: Element) => !el.isConnected || last.get(el) === 1 || (still.get(el) ?? 0) >= 2;
+    const changed = new Set<Element>();
+    while (!elements.every(settled) && performance.now() < end) {
+      // A busy page can stand still between two times. It moves the text only when it draws a frame.
+      await new Promise(resolve => setTimeout(resolve, 60));
+      await Promise.race([new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))), new Promise(resolve => setTimeout(resolve, 500))]);
+      for (const el of elements) {
+        if (!el.isConnected) continue;
+        const opacity = opacityOf(el), moved = Math.abs(opacity - last.get(el)!) > .004;
+        still.set(el, moved ? 0 : (still.get(el) ?? 0) + 1);
+        if (moved) { changed.add(el); last.set(el, opacity); }
+      }
+    }
+    return new Map([...changed].map(el => [el, !settled(el)]));
+  };
   // Screen reader styles use several clips that leave no visible area, such as rect(1px, 1px, 1px, 1px) and inset(100%).
   const emptyClip = (clip: string) => {
     const [top, right, bottom, left] = clip.match(/^rect\((.*)\)$/)?.[1].split(/,\s*/).map(parseFloat) ?? [];
@@ -163,5 +187,5 @@ export function createVisibility() {
       throw new Error(`Page scope must match one visible element: ${value}`);
     return matches[0];
   });
-  return { visuallyHidden, clippedAway, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots, modalLayer };
+  return { visuallyHidden, clippedAway, opacityOf, settleOpacity, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots, modalLayer };
 }

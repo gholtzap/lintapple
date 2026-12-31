@@ -32,7 +32,7 @@ npm run lint:ui
 Text reports group repeated problems and list their states, screen sizes, and themes.
 The JSON report keeps every finding and adds a `summary` with counts by rule and groups with all measurements.
 A group is one problem that one change can fix. It has the same rule, expected value, interaction phase, document, and frame path. It includes all elements that have the same tags and classes, such as the cells of a table column. Text contrast is grouped by the text color on similar backgrounds, and font findings by the measured font or size. Missing labels, text, and images are separate problems, except in repeated table rows and list items. Findings with an `elementKey` are grouped by that key. Each group has an `elements` count, and each occurrence has its selector. Measured values can differ between occurrences.
-When an element leaves the screen, `viewport-bounds` reports that element. It reports an element inside it only when that element goes further. The empty height of a transparent box above or below the screen is not an error. `horizontal-overflow` reports page overflow that no `viewport-bounds` finding explains.
+When an element leaves the screen, `viewport-bounds` reports that element. It reports an element inside it only when that element goes further. The empty height of a transparent box above or below the screen is not an error. Extra space at the end of a corner button is also not an error, when all of its text and icons are on the screen. `horizontal-overflow` reports page overflow that no `viewport-bounds` finding explains.
 Confirmed failures and unresolved checks have separate counts. Unresolved checks require review and still exit with code `1`.
 The CLI writes the active font policy to stderr before the check. A font mismatch means the page differs from that policy.
 Text sizes are layout sizes: the computed font size multiplied by CSS `zoom` and, for SVG text and `foreignObject` content, by the SVG viewport scale. `fontSizes` and `typeRules` use this size. CSS transforms such as `scale()` do not change it, because they often change during animations. A stretched or skewed SVG scale gives an unresolved `font-size` finding.
@@ -268,6 +268,8 @@ Placeholders and field values are measured in the same way as other text. When a
 The check skips text that is not visible: transparent text, placeholders of visually hidden fields, text with an opacity below 3%, and a skip link that waits in an empty clip or behind the page.
 
 A text shadow with an opacity of 20% or less is measured as a part of the background.
+
+A script can fade text in. When text with low contrast is partly transparent, the check waits up to 1.5 seconds for the end of the fade and measures the text again. Text that never stops fading stays `unresolved`.
 
 The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, backgrounds that move fast, images that have not loaded, covered text, struck-through text, text with exactly the color of its background, other text shadows, strokes, filters, blend modes, and opacity below 30%. Pseudo-element text and text in child frames also stay `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. For fields, a temporary style sheet changes the text color. The measurement does not change elements, attributes, or layout.
 
