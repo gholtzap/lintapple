@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { availableParallelism, setPriority } from 'node:os';
+import { availableParallelism, getPriority, setPriority } from 'node:os';
 import { basename } from 'node:path';
 import { run } from 'node:test';
 import { spec } from 'node:test/reporters';
@@ -56,7 +56,7 @@ const cpuSeconds = (): number | undefined => {
   try { return Number(readFileSync('/sys/fs/cgroup/cpu.stat', 'utf8').match(/^usage_usec (\d+)$/m)?.[1]) / 1e6; } catch { return undefined; }
 };
 // A local run gives way to other work, such as a CI job on the same computer.
-if (!process.env.CI) setPriority(10);
+if (!process.env.CI && getPriority() < 10) setPriority(10);
 const durations = new Map<string, number>();
 const started = performance.now(), cpuBefore = cpuSeconds();
 const results = run({ files: entries.map(entry => entry.path), concurrency });

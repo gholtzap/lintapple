@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-// Failure cases: a slow file that starts last, a small file that stops the others in its process, lost or duplicate files, a file with no test, invalid arguments, and a hidden child failure.
+// Failure cases: a slow file that starts last, a small file that stops the others in its process, lost or duplicate files, a file with no test, invalid arguments, and a hidden child failure, and a start at a low priority.
 test('CI tests start the slowest files first, run every file once, and retain failures', async () => {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
@@ -35,6 +35,11 @@ test('CI tests start the slowest files first, run every file once, and retain fa
     const processes = Object.fromEntries((await readFile(join(root, 'processes'), 'utf8')).trim().split(' ').map(entry => [entry.replace(/\d+$/, ''), entry.match(/\d+$/)![0]]));
     assert.equal(new Set([processes.a, processes.c, processes.d]).size, 1);
     assert.equal(new Set(Object.values(processes)).size, 3);
+    // A process cannot raise its own priority, so a local run that starts below the usual priority keeps its own.
+    await write('a', `import {getPriority} from 'node:os'; test('a', () => { if (getPriority() < 15) throw new Error('The priority changed'); });`);
+    const { CI: _, ...local } = env;
+    const low = spawnSync('nice', ['-n', '15', process.execPath, runner, '--concurrency=1'], { cwd: root, env: local, encoding: 'utf8' });
+    assert.equal(low.status, 0, low.stdout + low.stderr);
     for (const argument of ['--concurrency=0', '--concurrency=wat', '--shard=1/3', '--node-version']) assert.notEqual(start(argument).status, 0, argument);
     for (const body of [`test('a', () => { throw new Error('Test failed'); });`, `process.exit(7);`, `throw new Error('File failed');`, `const lost = test;`]) {
       await write('a', body);
