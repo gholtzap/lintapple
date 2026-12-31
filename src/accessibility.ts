@@ -101,6 +101,8 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
           const attributes = [...node.any, ...node.all, ...node.none].flatMap(check => Array.isArray(check.data) ? check.data as string[] : [check.data?.needsReview ?? '']).map(value => value.split('=')[0]);
           if (attributes.length && attributes.every(attribute => brokenReferences.get(el)?.includes(attribute))) continue;
         }
+        // The engine reports a name on an element without a role for review when the element has text. A screen reader reads this text.
+        if (rule.id === 'aria-prohibited-attr' && status === 'unresolved') continue;
         const id = rules[rule.id];
         let visibleLabel = '';
         if (id === 'form-label' && ariaHidden(el)) continue;

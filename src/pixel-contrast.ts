@@ -17,7 +17,7 @@ export async function measureTextContrast(page: Page | Frame, findings: Finding[
   const pending = findings.filter(item => item.rule === 'text-contrast' && item.status === 'unresolved' && item.requiredContrastRatio && !item.selector.includes('::'));
   // Frames have no screenshot API.
   if (!pending.length || !('screenshot' in page)) return findings;
-  const results = await withTextCapture(page, (tools, take) => measureTargets(tools, take, pending));
+  const results = await withTextCapture(page, (tools, take) => measureTargets(tools, take, pending, findings.filter(item => item.rule === 'text-contrast').map(item => item.selector)));
   const measured = new Map(results.map(result => [pending[result.index], result]));
   return findings.flatMap(item => {
     const result = measured.get(item);
@@ -30,8 +30,8 @@ export async function measureTextContrast(page: Page | Frame, findings: Finding[
   });
 }
 
-async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, scale?: number) => Promise<string>, pending: Finding[]): Promise<Result[]> {
-  const state = await tools.evaluateHandle(({ visibility, painter }, { selectors, required, bandPixels, maximumBands }) => {
+async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, scale?: number) => Promise<string>, pending: Finding[], reported: string[]): Promise<Result[]> {
+  const state = await tools.evaluateHandle(({ visibility, painter }, { selectors, required, reported, bandPixels, maximumBands }) => {
     const { resolveSelector, textRects, parent } = visibility;
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     type Target = { panel: Element | null; away: boolean; buried: boolean; index: number; nodes: Node[]; field: string; color: number[]; alpha: number; opacity: number; glow: boolean; halo: boolean; exact: boolean; gradient: boolean; tucked: boolean; alone: boolean; renewed: boolean; unclear: boolean; covers: { left: number; top: number; right: number; bottom: number }[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
@@ -58,7 +58,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       const halo = !glow && /^(?:rgb\([^)]*\)(?: -?[01]px){2} [01]px(?:, )?)+$/.test(style.textShadow);
       let plain = (style.textShadow === 'none' || glow || halo) && parseFloat(style.webkitTextStrokeWidth) === 0 && (gradient || !style.backgroundClip.includes('text')) &&
         (!!input || ['::first-line', '::first-letter'].every(pseudo => getComputedStyle(el, pseudo).webkitTextFillColor === style.webkitTextFillColor));
-      // Opacity fades the text only, when no box inside the faded group paints a background.
+      // Opacity fades the text only, when no box inside the faded group paints a background. A mask, such as the faded end of a row, can then only make text lighter.
       // A skip link can wait in a box without a width, or behind the page, until it has focus.
       let tucked = false;
       let opacity = placeholder ? parseFloat(style.opacity) : 1, ownBackground = false, exact = false;
@@ -72,7 +72,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           if (opacity < .3) plain = false;
         }
         if (effect.textDecorationLine.includes('line-through')) plain = false;
-        else plain &&= effect.display === 'contents' || effect.filter === 'none' && effect.mixBlendMode === 'normal' && effect.maskImage === 'none';
+        else plain &&= effect.display === 'contents' || effect.filter === 'none' && effect.mixBlendMode === 'normal' && (effect.maskImage === 'none' || !ownBackground);
       }
       if (!plain) continue;
       context!.clearRect(0, 0, 1, 1);
@@ -103,9 +103,11 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       if (!color[3] && !gradient || !rects.length || bottom - top > bandHeight) continue;
       // Text that is scrolled out of a panel has no pixels. It comes into view at the place of the other text of the panel.
       let scroller: Element | null = parent(el), flat = !ownPaint(el);
-      while (scroller && !(/^(?:auto|scroll)$/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) { flat &&= !ownPaint(scroller); scroller = parent(scroller); }
+      const scrolls = ({ overflowX, overflowY }: CSSStyleDeclaration, box: Element) => /^(?:auto|scroll)$/.test(overflowY) && box.scrollHeight > box.clientHeight || /^(?:auto|scroll)$/.test(overflowX) && box.scrollWidth > box.clientWidth;
+      while (scroller && !scrolls(getComputedStyle(scroller), scroller)) { flat &&= !ownPaint(scroller); scroller = parent(scroller); }
       const view = scroller && flat && !scroller.matches('html, body') ? scroller.getBoundingClientRect() : null;
-      const away = !!view && lines.every(line => line.bottom <= view.top || line.top >= view.bottom);
+      // A box outside the panel, such as an arrow at the end of a row, covers the text only until a user scrolls the panel.
+      const away = !!view && (above.some(node => ownPaint(node) && !scroller!.contains(node)) || lines.some(line => line.top < view.top - 1 || line.bottom > view.bottom + 1 || line.left < view.left - 1 || line.right > view.right + 1));
       // A box that moves with the text can hide all of it, such as one fixed bar on another. The pixels show if the text is hidden.
       const buried = lines.every(line => [...new Set(above)].some(node => {
         const box = node.getBoundingClientRect();
@@ -169,9 +171,22 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       state.bands = groups.map(targets => ({ targets, clip: boxOf(targets) }));
       return state.bands.map(({ targets, clip }) => ({ clip, indexes: targets.map(target => target.index) }));
     };
-    const state = { targets, crowded: targets.filter(target => !separate.includes(target)).map(target => target.index), required, painter, refresh, near, bands: bands.slice(0, maximumBands) };
+    // Text without a finding already passed. It shows the result of hidden text when it is fully in view, has the same style, and has no box of its own.
+    const open = new Set(reported.map(selector => resolveSelector(selector)));
+    const agrees = ({ panel, nodes, opacity }: Target) => {
+      const el = nodes[0]?.parentElement;
+      if (!panel || !el || opacity !== 1) return false;
+      const view = panel.getBoundingClientRect(), look = (node: Element) => { const { webkitTextFillColor, fontSize, fontWeight } = getComputedStyle(node); return [webkitTextFillColor, fontSize, fontWeight].join(); };
+      return [...panel.querySelectorAll('*')].some(node => {
+        if (node === el || open.has(node) || ![...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && /[\p{L}\p{N}]/u.test(child.textContent ?? '')) || !visibility.visible(node) || look(node) !== look(el)) return false;
+        for (let box: Element | null = node; box && box !== panel; box = parent(box)) if (ownPaint(box)) return false;
+        const box = node.getBoundingClientRect();
+        return box.left >= view.left && box.right <= view.right && box.top >= view.top && box.bottom <= view.bottom;
+      });
+    };
+    const state = { agrees, targets, crowded: targets.filter(target => !separate.includes(target)).map(target => target.index), required, painter, refresh, near, bands: bands.slice(0, maximumBands) };
     return state;
-  }, { selectors: pending.map(item => item.selector), required: pending.map(item => item.requiredContrastRatio!), bandPixels, maximumBands });
+  }, { selectors: pending.map(item => item.selector), required: pending.map(item => item.requiredContrastRatio!), reported, bandPixels, maximumBands });
   const results: Result[] = [];
   try {
     const start = performance.now();
@@ -317,10 +332,13 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       }
     }
     // Text outside the visible part of a panel gets the result of the visible text, when all of that text is readable.
-    results.push(...await state.evaluate((value, results) => value.targets.filter(target => target.away && !results.some(result => result.index === target.index && result.status === 'failed')).flatMap((target): Result[] => {
-      const peers = value.targets.filter(other => other.panel === target.panel && !other.away && other.opacity === target.opacity && value.required[other.index] === value.required[target.index] && other.color.join() === target.color.join());
-      return peers.length && peers.every(peer => results.some(result => result.index === peer.index && result.status === 'passed')) ? [{ index: target.index, status: 'passed', ratio: 0, foreground: '', background: '' }] : [];
-    }), results));
+    results.push(...await state.evaluate((value, results) => {
+      return value.targets.filter(target => target.away && !results.some(result => result.index === target.index && result.status === 'failed')).flatMap((target): Result[] => {
+        const peers = value.targets.filter(other => other.panel === target.panel && !other.away && other.opacity === target.opacity && value.required[other.index] === value.required[target.index] && other.color.join() === target.color.join());
+        const readable = peers.every(peer => results.some(result => result.index === peer.index && result.status === 'passed'));
+        return readable && (peers.length || value.agrees(target)) ? [{ index: target.index, status: 'passed', ratio: 0, foreground: '', background: '' }] : [];
+      });
+    }, results));
   } finally {
     await state.dispose();
   }

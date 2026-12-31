@@ -17,6 +17,11 @@ test('viewport-bounds reports a wide box with a margin', () => auditCases('overf
   { name: 'wide box with a margin', html: html('.box{display:inline-block;width:1500px;margin:0 40px;background:#eee}', '<div class="box">Orders</div>'), expected: ['failed'] },
 ]));
 
+test('control-state allows a name on a group of text without a role', () => auditCases('named-group', 'control-state', [
+  { name: 'group with text', html: html('', '<div aria-label="Survey links"><a href="/a">Paper list</a></div>'), expected: [] },
+  { name: 'name without text', html: html('div{width:20px;height:20px;background:#222}', '<div aria-label="Online"></div>'), expected: ['failed'] },
+]));
+
 test('control-state reports a child with a wrong role once', () => auditCases('one-wrong-child', 'control-state', [
   { name: 'progress bar in a row group of a table', html: html('', '<div role="table" aria-label="Orders"><div role="rowgroup"><div role="progressbar" aria-label="Loading orders" aria-valuenow="20"></div><div role="row"><span role="cell">Order 1</span></div></div></div>'), expected: ['failed'] },
   { name: 'two tables with a progress bar', html: html('', ['Orders', 'Returns'].map(name => `<div role="table" aria-label="${name}"><div role="progressbar" aria-label="Loading ${name}" aria-valuenow="20"></div><div role="row"><span role="cell">Item 1</span></div></div>`).join('')), expected: ['failed', 'failed'] },

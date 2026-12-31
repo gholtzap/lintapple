@@ -15,6 +15,8 @@ test('viewport-bounds reports a box that is fully outside once', () => auditCase
   { name: 'empty height above a bar', html: html('header{position:fixed;top:0;left:0;height:56px}div{height:68px;margin-top:-6px;line-height:68px}', '<header><div>Orders</div></header>'), expected: [] },
   { name: 'empty height of a link above a bar', html: html('header{position:fixed;top:0;left:0;height:56px}a{display:block;height:68px;margin-top:-6px;line-height:68px}', '<header><a href="#orders">Orders</a></header>'), expected: [] },
   { name: 'painted height above a bar', html: html('header{position:fixed;top:0;left:0;height:56px}div{height:68px;margin-top:-6px;line-height:68px;background:#cde}', '<header><div>Orders</div></header>'), expected: [failed] },
+  { name: 'empty edge of a grid', html: html('body{overflow-x:hidden}.grid{margin-left:-64px;padding-left:64px}', '<div class="grid"><div>Orders</div></div>'), expected: [] },
+  { name: 'grid that moves its text', html: html('body{overflow-x:hidden}.grid{margin-left:-64px;padding-left:20px}', '<div class="grid"><div>Orders</div></div>'), expected: [failed] },
   { name: 'two separate drawers', html: drawer('left:-300px', 'Orders').replace('</div>', '</div><div class="drawer">Billing</div>'), expected: [failed, failed] },
 ]));
 
