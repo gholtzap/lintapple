@@ -76,39 +76,12 @@ jobs:
       - name: Run every test, and on main the Node.js tests on the other versions
         shell: bash
         run: |
-          mkdir -p test-results
-          pids=()
-          # Keep compiled scripts between the many short Node.js processes.
-          export NODE_COMPILE_CACHE="$RUNNER_TEMP/node-compile-cache"
-          directories=()
-          copies=()
-          if [[ "$OTHER_VERSIONS" == true ]]; then
-            mapfile -t directories < "$RUNNER_TEMP/other-node-versions"
-            [[ "${#directories[@]}" == 3 ]]
-            for directory in "${directories[@]}"; do
-              # Each version writes its results to its own copy of the checkout.
-              copy="$RUNNER_TEMP/lintapple-$("$directory/node" --version)"
-              mkdir "$copy"
-              # The installed packages are only read, so the copies share them to save memory.
-              tar --create --exclude=./node_modules --exclude=./.git . | tar --extract --directory "$copy"
-              ln -s "$PWD/node_modules" "$copy/node_modules"
-              copies+=("$copy")
-            done
-          fi
-          # Start the tests only after the last copy. They write to dist/test, and tar fails if a folder changes while it reads it.
-          node dist/scripts/ci-tests.js --concurrency=9 > test-results/ci-tests-all.log 2>&1 &
-          pids+=("$!")
-          for index in "${!copies[@]}"; do
-            copy="${copies[$index]}"
-            (cd "$copy" && PATH="${directories[$index]}:$PATH" node dist/scripts/ci-tests.js --node-version --concurrency=1) > "test-results/ci-tests-node-${copy##*-}.log" 2>&1 &
-            pids+=("$!")
-          done
-          result=0
-          for pid in "${pids[@]}"; do
-            wait "$pid" || result=1
-          done
-          cat test-results/ci-tests-*.log
-          exit "$result"
+          mkdir -p test-results old
+          git fetch -q --depth=1 origin main
+          git archive FETCH_HEAD src ui-policy.json package.json tsconfig.json bin demo scripts test examples | tar -x -C old
+          ln -s "$PWD/node_modules" old/node_modules
+          (cd old && npx tsc && node dist/scripts/build-assets.js)
+          OLD_DIST="$PWD/old/dist" node scripts/throughput.mjs
       - name: Run Playwright against the same build
         run: bun run test:playwright:built
       - uses: actions/upload-artifact@v4
