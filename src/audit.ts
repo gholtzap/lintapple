@@ -63,6 +63,19 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const suppressed: SuppressedFinding[] = [];
   const allElements = document.body ? [document.body, ...descendants(document.body)] : [];
   const elements = allElements.filter(visible);
+  const places = new Map<Element, { container: Element | ShadowRoot; index: number }>();
+  const setPlaces = (containers: Element[]) => {
+    for (const element of containers) for (const container of [element, element.shadowRoot]) if (container) [...container.children].forEach((child, index) => places.set(child, { container, index }));
+  };
+  // A clock or a live list can put a new element in the place of an element.
+  const current = (el: Element): Element | null => {
+    if (el.isConnected) return el;
+    const place = places.get(el);
+    if (!place) return null;
+    const container = place.container instanceof ShadowRoot ? place.container : current(place.container), next = container?.children[place.index];
+    return next?.isConnected && next.localName === el.localName ? next : null;
+  };
+  setPlaces(allElements);
   if (!elements.length) throw new Error('Page has no visible body. Wait for the interface before checking it.');
   if (elements.length > 20000) throw new Error('Page exceeds the 20000 element limit. Check a smaller page or component.');
   const hovered = allElements.findLast(el => el.matches(':hover'));
@@ -1117,9 +1130,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     return result;
   };
-  const hasFocusStyle = (el: Element) => {
+  const hasFocusStyle = (el: Element, changes = (_style: CSSStyleDeclaration) => true) => {
     const applies = (rules: CSSRuleList): boolean => [...rules].some(rule => {
-      if (rule instanceof CSSStyleRule && rule.selectorText.includes(':focus')) {
+      if (rule instanceof CSSStyleRule && rule.selectorText.includes(':focus') && changes(rule.style)) {
         try { if (el.matches(rule.selectorText.replace(/:not\(:focus(?:-visible|-within)?\)|:focus(?:-visible|-within)?/g, ''))) return true; } catch { /* The rest of the selector is not valid without the focus state. */ }
       }
       return 'cssRules' in rule && applies(rule.cssRules as CSSRuleList);
@@ -1138,9 +1151,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const bounds = link.getBoundingClientRect();
     return positioned && (bounds.right <= viewport.left || bounds.left >= viewport.right || bounds.bottom <= viewport.top);
   };
-  // A closed drawer waits outside the viewport. A transform moves it by its own size, or a CSS rule for its open state moves it back.
-  const movedByRule = (el: Element) => {
-    const moves = ({ style }: CSSStyleRule) => /translate|matrix/.test(style.transform) || ['translate', 'left', 'right', 'top', 'bottom', 'inset-inline-start', 'inset-inline-end'].some(name => style.getPropertyValue(name));
+  // Find a CSS rule that changes the element in its open state.
+  const openedByRule = (el: Element, changes: (style: CSSStyleDeclaration) => boolean) => {
     // The state can be on the element, such as .drawer.open, or before it, such as .open .drawer.
     const opens = (selector: string) => {
       const last = selector.match(/(?:\[[^\]]*\]|\([^()]*\)|[^\s>+~[\]()])+$/)?.[0] ?? '';
@@ -1156,12 +1168,40 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     };
     const applies = (rules: CSSRuleList): boolean => [...rules].some(rule => {
       if (rule instanceof CSSMediaRule && !matchMedia(rule.conditionText).matches) return false;
-      if (rule instanceof CSSStyleRule && moves(rule) && rule.selectorText.split(/,(?![^(]*\))/).some(selector => opens(selector.trim()))) return true;
+      if (rule instanceof CSSStyleRule && changes(rule.style) && rule.selectorText.split(/,(?![^(]*\))/).some(selector => opens(selector.trim()))) return true;
       return 'cssRules' in rule && applies(rule.cssRules as CSSRuleList);
     });
     const root = el.getRootNode() as Document | ShadowRoot;
     return [...root.styleSheets, ...root.adoptedStyleSheets].some(sheet => { try { return applies(sheet.cssRules); } catch { return false; } });
   };
+  // A closed drawer waits outside the viewport. A transform moves it by its own size, or a CSS rule for its open state moves it back.
+  const movedByRule = (el: Element) => openedByRule(el, style => /translate|matrix/.test(style.transform) || ['translate', 'left', 'right', 'top', 'bottom', 'inset-inline-start', 'inset-inline-end'].some(name => style.getPropertyValue(name)));
+  // A closed section has no height or width. A CSS rule for its open state, or a transition, gives it a size.
+  const closedSections = new Map<Element, boolean>();
+  const closedSection = ({ element, bounds }: ReturnType<typeof contextFor>['clips'][number]) => {
+    const names = [...(bounds.bottom - bounds.top < 1 ? ['height', 'max-height', 'grid-template-rows'] : []), ...(bounds.right - bounds.left < 1 ? ['width', 'max-width', 'grid-template-columns'] : [])];
+    if (!names.length) return false;
+    const known = closedSections.get(element);
+    if (known !== undefined) return known;
+    const resizes = (el: Element) => { const { transitionProperty, transitionDuration } = styleOf(el); return /[1-9]/.test(transitionDuration) && transitionProperty.split(', ').some(name => names.includes(name)); };
+    // The grid around the section can change the size of its row.
+    const boxes = [element, parent(element)].filter(el => el !== null);
+    const closed = boxes.some(el => resizes(el) || openedByRule(el, style => names.some(name => { const size = style.getPropertyValue(name); return !!size && parseFloat(size) !== 0; })));
+    closedSections.set(element, closed);
+    return closed;
+  };
+  // A skip button can have almost no width until it has focus.
+  const growsOnFocus = ({ element, bounds }: Pick<Clip, 'element' | 'bounds'>) => element.matches('a[href], button') && !element.matches(':focus-within') && (bounds.right - bounds.left < 4 || bounds.bottom - bounds.top < 4) &&
+    hasFocusStyle(element, style => ['width', 'min-width', 'height', 'min-height', 'clip', 'clip-path'].some(name => style.getPropertyValue(name)));
+  // A script can draw a scrollbar at the edge of the box and move the content itself.
+  const hasDrawnScrollbar = ({ element }: Pick<Clip, 'element'>, axis: 'X' | 'Y') => [...element.querySelectorAll('*'), ...parent(element)?.children ?? []].some(bar => {
+    if (bar === element || !bar.matches('[role="scrollbar"], [class*="scrollbar" i], [class*="ps__rail"]') || styleOf(bar).display === 'none') return false;
+    const { left, right, bottom, width, height } = bar.getBoundingClientRect(), box = element.getBoundingClientRect(), long = axis === 'X' ? width : height, thin = axis === 'X' ? height : width;
+    const near = axis === 'X' ? Math.abs(bottom - box.bottom) < 4 : Math.min(Math.abs(right - box.right), Math.abs(left - box.left)) < 4;
+    return near && thin > 0 && thin <= 20 && long >= (axis === 'X' ? element.clientWidth : element.clientHeight) / 2;
+  });
+  // A box around the scrolling box cuts the same text.
+  const drawnScrollbar = (clip: Pick<Clip, 'element'>, axis: 'X' | 'Y', clips: Pick<Clip, 'element'>[]) => clips.some(inner => composedContains(clip.element, inner.element) && hasDrawnScrollbar(inner, axis));
   // A box without content or paint can wait before the page, such as the glow of a loading bar. The page cannot scroll there.
   const paintsNothing = (el: Element) => {
     const style = styleOf(el);
@@ -1270,7 +1310,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     let tightest: { element: Element; amount: number } | undefined;
     for (const clip of context.clips) {
       if (!inReportScope(el) && !inReportScope(clip.element)) continue;
-      for (const rect of shown) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y'))) {
+      for (const rect of shown) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X') && !drawnScrollbar(clip, 'X', context.clips), clip.y && !scrollsWithin(context.ancestors, clip, 'Y') && !drawnScrollbar(clip, 'Y', context.clips))) {
         cuts.set(edge, Math.max(cuts.get(edge) ?? 0, -distance));
         if (!tightest || -distance > tightest.amount) tightest = { element: clip.element, amount: -distance };
       }
@@ -1282,7 +1322,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const outer = ancestor !== el && reportedCuts.get(ancestor);
       return !!outer && outer.container === tightest!.element && [...cuts].every(([edge, amount]) => outer.cuts.has(edge) && (inline || amount <= outer.cuts.get(edge)! + 1));
     });
-    if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip))) {
+    if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip) || closedSection(clip) || growsOnFocus(clip))) {
       const before = findings.length;
       add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
       if (findings.length > before) reportedCuts.set(el, { container: tightest.element, cuts });
@@ -1348,12 +1388,24 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     contrastRatio: { normal: { expected: 4.5 }, large: { expected: 3 } },
     pseudoSizeThreshold: 0.25, shadowOutlineEmMax: 0.2, textStrokeEmMin: 0.03,
   } }] });
-  const contrastResult = await contrast.run(document, {
+  const measure = (context: Parameters<typeof contrast.run>[0]) => contrast.run(context, {
     runOnly: ['color-contrast'], iframes: false, elementRef: true,
     resultTypes: ['violations', 'incomplete'],
   });
-  // The page can remove elements while the engine runs. The remaining checks use the elements that are still present.
-  const present = elements.filter(el => el.isConnected);
+  const contrastResult = await measure(document);
+  // The page can replace elements while the engine runs. Measure the new elements, because their colors can be different.
+  for (let attempt = 0, checked = elements; attempt < 3; attempt++) {
+    const include = [...new Set(checked.filter(el => !el.isConnected).map(current))].filter(el => el !== null);
+    if (!include.length) break;
+    setPlaces([...include.map(parent).filter(el => el !== null), ...include.flatMap(el => [el, ...descendants(el)])]);
+    const again = await measure({ include });
+    for (const result of [...contrastResult.violations, ...contrastResult.incomplete]) result.nodes = result.nodes.filter(node => !include.some(el => composedContains(el, node.element)));
+    contrastResult.violations.push(...again.violations); contrastResult.incomplete.push(...again.incomplete);
+    checked = include;
+  }
+  // The remaining checks use the elements that are still present.
+  const known = new Set(elements);
+  const present = [...new Set(elements.map(current))].filter(el => el !== null).filter(el => known.has(el) || visible(el));
   const inScope = new Set(present);
   // WCAG large text uses the rendered size. axe uses the computed size before CSS zoom.
   const requiredContrast = (el: Element, style: CSSStyleDeclaration) => {
@@ -1767,7 +1819,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       } catch (error) { reportContrast(el, 'unresolved', data, `zoomed text calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
     for (const el of present.filter(el => textRects(el).length && (!el.getBoundingClientRect().width || !el.getBoundingClientRect().height) && !el.closest(':disabled, [aria-disabled="true"]'))) {
-      const style = styles.get(el)!;
+      const style = styleOf(el);
       const required = requiredContrast(el, style);
       const data = { expectedContrastRatio: `${required}:1` };
       const rects = textRects(el);

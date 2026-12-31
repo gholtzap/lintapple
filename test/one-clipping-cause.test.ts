@@ -9,6 +9,32 @@ test('content-clipping reports a cut element once', () => auditCases('one-clippi
   { name: 'cut link in a heading that fits', html: panel('', '<h2>Orders<br><a href="/all">Show all orders of the last month</a></h2>'), expected: ['failed'] },
 ]));
 
+const section = (css: string, attributes = '') => html(`.body{height:0;overflow:hidden}${css}`, `<div class="card"><h2>Delivery</h2><div class="body" ${attributes}><p>Orders arrive in two days.</p></div></div>`);
+test('content-clipping skips a closed section', () => auditCases('closed-section', 'content-clipping', [
+  { name: 'rule for the open state', html: section('.card.open .body{height:auto}'), expected: [] },
+  { name: 'size transition', html: section('.body{transition:height .2s}'), expected: [] },
+  { name: 'closed grid row', html: html('.row{display:grid;grid-template-rows:0fr}.row.open{grid-template-rows:1fr}.row>div{min-height:0;overflow:hidden}', '<div class="row"><div><p>Orders arrive in two days.</p></div></div>'), expected: [] },
+  { name: 'no way to open', html: section(''), expected: ['failed'] },
+  { name: 'rule that keeps the section closed', html: section('.card.open .body{height:0}'), expected: ['failed'] },
+  { name: 'section that shows a part of its text', html: section('.body{height:10px}.card.open .body{height:auto}'), expected: ['failed'] },
+]));
+
+const skip = (css: string) => html(`.skip{position:absolute;left:0;top:0;width:2px;height:40px;padding:0;border:1px solid transparent;overflow:hidden;white-space:nowrap}${css}`, '<button class="skip">Layers list</button><p>Orders</p>');
+test('content-clipping skips a button that grows when it has focus', () => auditCases('skip-button', 'content-clipping', [
+  { name: 'width on focus', html: skip('.skip:focus{width:100%}'), expected: [] },
+  { name: 'color on focus', html: skip('.skip:focus{color:#024}'), expected: ['failed'] },
+]));
+
+const grid = (bar: string) => html('.grid{position:relative;width:200px;height:60px;overflow:hidden}.row{width:max-content;white-space:nowrap}.bar{position:absolute;left:0;bottom:0;width:200px;height:10px;opacity:0}', `<div class="grid"><div class="row">Order number, customer, delivery date, and total</div>${bar}</div>`);
+test('content-clipping skips text that a drawn scrollbar brings into view', () => auditCases('drawn-scrollbar', 'content-clipping', [
+  { name: 'scrollbar with a class', html: grid('<div class="bar grid-scrollbar-h"></div>'), expected: [] },
+  { name: 'scrollbar with a role', html: grid('<div class="bar" role="scrollbar" aria-valuenow="0" aria-controls="x"></div>'), expected: [] },
+  { name: 'scrollbar for the other direction', html: grid('<div class="grid-scrollbar-v" style="position:absolute;right:0;top:0;width:10px;height:60px"></div>'), expected: ['failed'] },
+  { name: 'scrollbar away from the edge', html: grid('<div class="bar grid-scrollbar-h" style="bottom:20px"></div>'), expected: ['failed'] },
+  { name: 'hidden scrollbar', html: grid('<div class="bar grid-scrollbar-h" style="display:none"></div>'), expected: ['failed'] },
+  { name: 'no scrollbar', html: grid(''), expected: ['failed'] },
+]));
+
 test('horizontal-overflow includes the margin of a reported box', () => auditCases('overflow-margin', 'horizontal-overflow', [
   { name: 'wide box with a margin', html: html('.box{display:inline-block;width:1500px;margin:0 40px;background:#eee}', '<div class="box">Orders</div>'), expected: [] },
 ]));

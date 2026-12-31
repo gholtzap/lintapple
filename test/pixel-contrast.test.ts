@@ -41,6 +41,20 @@ test('text-contrast measures painted pixels when the background has no computed 
   { name: 'text with the color of its background needs review', html: html('', '<p style="background:linear-gradient(#fff,#fff);color:#fff">Project details</p>'), expected: ['unresolved'] },
 ]));
 
+test('text-contrast does not take the glyphs of other text as the background', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    // More pairs than text-overlap measures.
+    await page.setContent(html('div{position:relative;height:24px;font-weight:700}span{position:absolute;left:0;top:0}', Array.from({ length: 80 }, (_, i) => `<div><span style="color:#00e">Order number ${i}</span><span>MMMWWMMMWW</span></div>`).join('')));
+    assert.deepEqual((await checkPage(page)).findings.filter(f => f.rule === 'text-contrast' && f.status === 'failed'), []);
+  } finally { await browser.close(); }
+});
+
+test('text-contrast reports pale text under invisible text', () => auditCases('invisible-crossing', 'text-contrast', [
+  { name: 'transparent button label', html: html('div{position:relative}button{position:absolute;inset:0;border:0;background:none;color:transparent}', `<div style="${fade}"><p style="color:#bbb">Properties</p><button>Hide properties</button></div>`), expected: ['failed'] },
+]));
+
 test('contrast measurement covers open shadow roots and leaves the page unchanged', async () => {
   const browser = await chromium.launch();
   try {
