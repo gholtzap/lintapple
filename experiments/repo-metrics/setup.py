@@ -3,6 +3,7 @@ import sys,os,json,random,subprocess,re
 root=os.path.dirname(os.path.abspath(__file__))
 for full in sys.argv[1:]:
     full,_,alias=full.partition('='); repo=full.split('/')[1]; name=alias or repo; d=f'{root}/sites/{name}'
+    if os.path.exists(f'{root}/repos/{name}.json'): print(name,'SKIP: already set up'); continue
     if not os.path.exists(d):
         subprocess.run(['git','clone','-q','--depth','1','--branch','gh-pages',f'https://github.com/{full}.git',d],check=True)
     sha=subprocess.run(['git','-C',d,'rev-parse','HEAD'],capture_output=True,text=True).stdout.strip()
@@ -14,6 +15,7 @@ for full in sys.argv[1:]:
             if f.endswith('.html') and '404' not in f:
                 t=open(os.path.join(b,f),errors='replace').read(400000)
                 if (len(t)>600 or p=='index.html') and not re.search(r'http-equiv=.?refresh',re.sub(r'<noscript>.*?</noscript>','',t,flags=re.S|re.I)[:3000],re.I): html.append(p)
+    if not html: print(name,'SKIP: only redirects or empty pages'); continue
     html.sort(); R=random.Random(20261230)
     first=[p for p in html if p=='index.html']; rest=[p for p in html if p!='index.html']
     pages=first+R.sample(rest,min(5,len(rest)))

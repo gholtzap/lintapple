@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/pearmini/colorfu",
+ "commit": "d87c51ff23b2a5441f15cb3a766cfc0a4381550b",
+ "site": "colorfu",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/alibaba-fusion/next",
+ "commit": "0a35a9549f4605f04abea9b16ff125df3e93f668",
+ "site": "next",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/part3/develop.html",
+  "/part2/checklist.html",
+  "/part2/content-creation-link/page5.html",
+  "/part2/content-creation-link/page4.html",
+  "/part3/testing.html"
+ ]
+}

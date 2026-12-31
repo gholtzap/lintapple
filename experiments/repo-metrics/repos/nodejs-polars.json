@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/pola-rs/nodejs-polars",
+ "commit": "ad6619aaa29286a49fd96b227bd1f0f2ff1a2b97",
+ "site": "nodejs-polars",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/interfaces/CsvWriterOptions.html",
+  "/types/pl.LazyGroupBy.html",
+  "/types/pl.Int16.html",
+  "/variables/pl.UInt64.html",
+  "/interfaces/SinkParquetOptions.html"
+ ]
+}

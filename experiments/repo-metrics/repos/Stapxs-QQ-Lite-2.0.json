@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/Stapxs/Stapxs-QQ-Lite-2.0",
+ "commit": "8c7d1094c6c7c9d7d4720a109998177ce80e6671",
+ "site": "Stapxs-QQ-Lite-2.0",
+ "base": "/Stapxs-QQ-Lite-2.0",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/Stapxs-QQ-Lite-2.0/"
+ ]
+}

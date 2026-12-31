@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/vivek9patel/vivek9patel.github.io",
+ "commit": "0b5022b47d78e1e4ba1cb9b03da53c972d2aff05",
+ "site": "vivek9patel.github.io",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

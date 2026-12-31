@@ -1,4 +1,4 @@
-import json,random,subprocess,sys
+import json,os,random,subprocess,sys
 from concurrent.futures import ThreadPoolExecutor
 def gh(*a):
     r=subprocess.run(['gh','api',*a],capture_output=True,text=True)
@@ -16,7 +16,9 @@ def one(q):
     if not out: return None
     k=int(r*len(out)); order=out[k:]+out[:k]
     for it in order[:12]:
-        name=it['full_name'];b=gh(f'repos/{name}/branches/gh-pages')
+        name=it['full_name']
+        if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)),'repos',name.split('/')[1]+'.json')): continue
+        b=gh(f'repos/{name}/branches/gh-pages')
         if not b: continue
         sha=b['commit']['sha'];t=gh(f'repos/{name}/git/trees/{sha}?recursive=1')
         p=[(x['path'],x.get('size',0)) for x in (t or {}).get('tree',[]) if x['type']=='blob'];h=[a for a,_ in p if a.endswith('.html')]

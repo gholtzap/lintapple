@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/zk-kit/zk-kit",
+ "commit": "2e7a9a992a05f348de3a024e6fd32768fafc1480",
+ "site": "zk-kit",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/functions/_zk_kit_utils.conversions.hexadecimalToBigInt.html",
+  "/types/_zk_kit_utils.PackedPlonkProof.html",
+  "/types/_zk_kit_utils.PackedFflonkProof.html",
+  "/functions/_zk_kit_utils.errorHandlers.requireHexadecimal.html",
+  "/functions/_zk_kit_utils.conversions.bigIntToBuffer.html"
+ ]
+}

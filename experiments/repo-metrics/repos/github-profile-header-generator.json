@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/leviarista/github-profile-header-generator",
+ "commit": "cd9159ce0b802cd76764444afa62988828bd2811",
+ "site": "github-profile-header-generator",
+ "base": "/github-profile-header-generator",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/github-profile-header-generator/"
+ ]
+}
