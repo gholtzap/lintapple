@@ -8,7 +8,7 @@ import { test } from 'node:test';
 const saved = '{"saved":"previous evidence"}\n';
 const matrix = `${JSON.stringify({ command: 'npm run demo:check', origin: 'http://127.0.0.1:1234', policy: 'ui-policy.json', examples: [] }, null, 2)}\n`;
 
-async function record(checks: string, external = false) {
+async function record(checks: string, external = false, navigation = '') {
   const directory = await mkdtemp(join(tmpdir(), 'lintapple-demo-recording-'));
   try {
     for (const path of ['dist/scripts', 'dist/test', 'demo', 'test-results']) await mkdir(join(directory, path), { recursive: true });
@@ -26,6 +26,7 @@ async function record(checks: string, external = false) {
       const saved = ${JSON.stringify(saved)};
       ${checks}
     `);
+    await writeFile(join(directory, 'dist/test/demo-navigation.test.js'), navigation);
     const env = { ...process.env };
     delete env.LINTAPPLE_ORIGIN;
     delete env.NODE_TEST_CONTEXT;
@@ -51,6 +52,16 @@ test('demo recording promotes the complete matrix only after every check passes'
   assert.equal(result.snapshot, matrix);
   assert.equal(result.matrix, matrix);
   assert.deepEqual(result.savedFiles, ['reports.json']);
+});
+
+test('a failure in the second demo test file leaves saved evidence unchanged', async () => {
+  const result = await record(`test('matrix', () => writeFile(output, expected));`, false, `
+    import { test } from 'node:test';
+    test('navigation', () => { throw new Error('Navigation failure'); });
+  `);
+  assert.equal(result.status, 1, result.output);
+  assert.match(result.output, /Navigation failure/);
+  assert.equal(result.snapshot, saved);
 });
 
 test('a later demo failure leaves saved evidence unchanged', async () => {
