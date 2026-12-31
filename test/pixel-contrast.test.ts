@@ -268,14 +268,11 @@ test('text-contrast loads a lazy photo behind text below the window', async () =
   } finally { await browser.close(); server.close(); }
 });
 
-const cell = (width: number) => html('.row{position:relative;height:40px;background:linear-gradient(#eee,#fff)}.day{position:absolute;top:8px;overflow:hidden;white-space:nowrap;color:#4d4d4d;font:16px/24px Arial,sans-serif}.line{position:absolute;top:0;height:40px;width:200px;opacity:.99}', `<div class="row"><div class="day" style="width:${width}px">28.12</div><div class="line"></div></div>`);
-test('text that is cut to almost nothing gives one finding', async () => {
-  const browser = await chromium.launch();
-  try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    for (const [width, rules] of [[2, ['content-clipping']], [60, []]] as const) {
-      await page.setContent(cell(width));
-      assert.deepEqual((await checkPage(page)).findings.filter(item => /content-clipping|text-contrast/.test(item.rule)).map(item => item.rule), rules, `${width}px`);
-    }
-  } finally { await browser.close(); }
-});
+// Each day label shows less than two pixels. The next label covers the rest.
+const days = (step: number, inner = '') => html('.row{position:relative;height:40px;background:#fff}.day{position:absolute;top:8px;box-sizing:border-box;padding:3px;overflow:hidden;white-space:nowrap;color:#4d4d4d;font:16px/24px Arial,sans-serif}', `<div class="row">${Array.from({ length: 12 }, (_, index) => `<div class="day" style="left:${index * step}px;width:${Math.max(6, step)}px">${inner ? `<span>${index + 10}.12</span>` : `${index + 10}.12`}</div>`).join('')}</div>`);
+test('text-contrast skips text that is cut to almost nothing', () => auditCases('cut-to-nothing', 'text-contrast', [
+  { name: 'day labels that show two pixels', html: days(1.5), expected: [] },
+  { name: 'text in an inner element', html: days(1.5, 'span'), expected: [] },
+  { name: 'day labels with sufficient space', html: days(60), expected: [] },
+  { name: 'pale day labels with sufficient space', html: days(60).replace('#4d4d4d', '#bbb'), expected: Array(12).fill('failed') },
+]));

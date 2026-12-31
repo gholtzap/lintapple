@@ -2145,7 +2145,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       }
       if (status === 'unresolved' && !(el instanceof SVGElement) && (coveredBeside(el) || iconLabel(el))) continue;
       // Text that is reported as cut can show less than 4 pixels of itself. No person can read it, so its contrast has no meaning.
-      if (status === 'unresolved' && reportedCuts.has(el) && textRects(el).every(rect => { const shown = clippedRect(rect, contextFor(el).clips, el, true); return Math.min(shown.right - shown.left, shown.bottom - shown.top) < 4; })) continue;
+      if (status === 'unresolved' && [el, ...contextFor(el).ancestors].some(node => reportedCuts.has(node)) && textRects(el).every(rect => { const shown = clippedRect(rect, contextFor(el).clips, el, true); return Math.min(shown.right - shown.left, shown.bottom - shown.top) < 4; })) continue;
       if (status === 'unresolved' && !unsteady.has(el)) {
         // axe does not measure text that shares its place with another box, also when that box is transparent.
         let known: ReturnType<typeof layeredColors> = null;
