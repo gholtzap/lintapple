@@ -95,12 +95,19 @@ jobs:
               copies+=("$copy")
             done
           fi
-          node scripts/frames.mjs 1 idle
-          node scripts/frames.mjs 60 busy > test-results/ci-tests-frames.log 2>&1 &
           # Start the tests only after the last copy. They write to dist/test, and tar fails if a folder changes while it reads it.
           # More processes fill the 3 GB of the Mac mini job. Linux then reads program files again and again, and the tests take longer.
-          node dist/scripts/ci-tests.js --concurrency="$([[ "$OTHER_VERSIONS" == true ]] && echo 6 || echo 7)" > test-results/ci-tests-all.log 2>&1 &
-          pids+=("$!")
+          for count in 8 7; do
+            (
+              while sleep 5; do
+                c=/sys/fs/cgroup
+                echo "SAMPLE $count anon $(( $(awk '/^anon /{print $2}' $c/memory.stat) / 1048576 )) file $(( $(awk '/^file /{print $2}' $c/memory.stat) / 1048576 )) shmem $(( $(awk '/^shmem /{print $2}' $c/memory.stat) / 1048576 )) kernel $(( $(awk '/^kernel /{print $2}' $c/memory.stat) / 1048576 )) mempsi $(awk 'NR==2{print $5}' $c/memory.pressure) $(for d in /proc/[0-9]*; do k=$(tr '\0' ' ' < $d/cmdline 2>/dev/null) || continue; [[ -z "$k" ]] && continue; t=other; [[ "$k" == *node* ]] && t=node; [[ "$k" == *headless* ]] && t=browser; [[ "$k" =~ --type=([a-z-]+) ]] && t=${BASH_REMATCH[1]}; echo "$t $(awk '/^RssAnon/{print $2}' $d/status 2>/dev/null)"; done | awk '{n[$1]++; m[$1]+=$2} END{for(k in n) printf "%s:%dx%dMB ", k, n[k], m[k]/1024}')"
+              done
+            ) > test-results/samples-$count.txt 2>&1 &
+            sampler=$!
+            node dist/scripts/ci-tests.js --concurrency=$count > test-results/ci-tests-all-$count.log 2>&1
+            kill "$sampler"; cat test-results/samples-$count.txt
+          done
           # Run these versions one after another. Together they fill the memory of the job, and their three browser downloads then take more than a minute.
           (
             result=0
