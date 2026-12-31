@@ -74,7 +74,10 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       const gradient = style.backgroundClip === 'text' && style.backgroundImage !== 'none' && style.textShadow === 'none' && /^rgba\(.*, 0\)$/.test(style.webkitTextFillColor);
       // An outline in another color is a part of the background. The text passes only when it is readable on the outline and beside it.
       const halo = !glow && /^(?:rgb\([^)]*\)(?: -?[01]px){2} [01]px(?:, )?)+$/.test(style.textShadow);
-      let plain = (style.textShadow === 'none' || glow || halo) && parseFloat(style.webkitTextStrokeWidth) === 0 && (gradient || !style.backgroundClip.includes('text')) &&
+      // A faint shadow stays in each capture, so the measured background includes it.
+      const shadows = style.textShadow.match(/rgba?\([^)]*\)/g) ?? [];
+      const faint = shadows.length > 0 && shadows.every(shadow => { const alpha = /^rgba\(.*, ([\d.]+)\)$/.exec(shadow); return !!alpha && parseFloat(alpha[1]) <= .2; });
+      let plain = (style.textShadow === 'none' || glow || halo || faint) && parseFloat(style.webkitTextStrokeWidth) === 0 && (gradient || !style.backgroundClip.includes('text')) &&
         (!!input || ['::first-line', '::first-letter'].every(pseudo => getComputedStyle(el, pseudo).webkitTextFillColor === style.webkitTextFillColor));
       // Opacity fades the text only, when no box inside the faded group paints a background. A mask, such as the faded end of a row, can then only make text lighter.
       // A skip link can wait in a box without a width, or behind the page, until it has focus.
@@ -313,11 +316,12 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           // Report the part that fails when most of the text is readable.
           const share = at(.25).ratio < required ? .25 : .1, worst = at(share);
           const result = { index: target.index, ratio: Math.floor(worst.ratio * 100) / 100, foreground: css(worst.foreground), background: css(worst.background) };
-          // Text with the color of its background is hidden on purpose or has another paint source.
+          // Text with the color of its background is hidden on purpose or has another paint source. Text that is faint everywhere, but not the same color, is a problem.
+          const clearest = at(.9).ratio, shown = worst.ratio >= 1.1 || clearest >= 1.03 && clearest < required;
           if (at(.02).ratio >= required && (!target.halo || at(.02, around).ratio >= required)) return [{ ...result, status: 'passed' }];
           if (target.halo) return [];
           // A copy of the text behind itself does not make the text hard to read. The pixels beside the glyphs must fail too.
-          if (!target.alone && worst.ratio < required && worst.ratio >= 1.1 && around.length && at(share, around).ratio < required) return [{ ...result, status: 'failed' }];
+          if (!target.alone && worst.ratio < required && shown && around.length && at(share, around).ratio < required) return [{ ...result, status: 'failed' }];
           // A close capture can show that the text is readable. It cannot show a problem that the first capture did not show.
           target.unclear = true;
           return scale === 1 ? unmeasured('thin') : [];

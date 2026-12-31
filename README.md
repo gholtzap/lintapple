@@ -267,7 +267,9 @@ Placeholders and field values are measured in the same way as other text. When a
 
 The check skips text that is not visible: transparent text, placeholders of visually hidden fields, text with an opacity below 3%, and a skip link that waits in an empty clip or behind the page.
 
-The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, backgrounds that move fast, images that have not loaded, covered text, struck-through text, other text shadows, strokes, filters, blend modes, and opacity below 30%. Pseudo-element text and text in child frames also stay `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. For fields, a temporary style sheet changes the text color. The measurement does not change elements, attributes, or layout.
+A text shadow with an opacity of 20% or less is measured as a part of the background.
+
+The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, backgrounds that move fast, images that have not loaded, covered text, struck-through text, text with exactly the color of its background, other text shadows, strokes, filters, blend modes, and opacity below 30%. Pseudo-element text and text in child frames also stay `unresolved`. On slow pages, the measurement stops after about four seconds and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. For fields, a temporary style sheet changes the text color. The measurement does not change elements, attributes, or layout.
 
 ## Text painted on other text
 

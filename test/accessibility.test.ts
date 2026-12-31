@@ -25,6 +25,24 @@ const withPage = async (callback: (page: Page) => Promise<void>) => {
 };
 const has = (result: Pick<PageReport, 'findings'>, rule: string, part?: string) => result.findings.some(f => f.rule === rule && (!part || f.selector.includes(part)));
 
+test('a table header cell without a row does not stop the check', async () => withPage(async page => {
+  const targets = (id: string) => `<a id="${id}" href="#a" style="display:inline-block;width:12px;height:12px" aria-label="Next"></a><a href="#b" style="display:inline-block;width:12px;height:12px" aria-label="Last"></a>`;
+  await page.setContent(shell(`<div id="form">Your request<table><thead><tr><th id="date" style="color:#bbb">Date</th><th>${targets('inside')}</th></tr></thead><tbody><tr><td>${targets('outside')}</td></tr></tbody></table></div>
+    <input id="unnamed">`));
+  // A script can create cells without a row. The HTML parser adds the row.
+  await page.locator('thead tr').evaluate(row => row.replaceWith(...row.children));
+  const report = await checkPage(page);
+  const failed = (rule: string) => Promise.all(report.findings.filter(f => f.rule === rule && f.status === 'failed').map(f => page.locator(f.selector).getAttribute('id')));
+  assert.deepEqual(report.findings.filter(f => f.status === 'unresolved'), []);
+  assert.deepEqual((await failed('target-size')).filter(Boolean).sort(), ['inside', 'outside']);
+  assert.deepEqual(await failed('form-label'), ['unnamed']);
+  assert.deepEqual(await failed('text-contrast'), ['date']);
+  // The name of a field can include the cell.
+  await page.locator('#unnamed').evaluate(el => el.setAttribute('aria-labelledby', 'form'));
+  assert.deepEqual((await checkPage(page)).findings.filter(f => f.rule === 'form-label'), []);
+  assert.equal(await page.locator('#date').evaluate(el => Object.hasOwn(el, 'getAttribute')), false);
+}));
+
 test('page checks names, labels, references, matching text, state, and hidden scope', async () => withPage(async page => {
   await page.setContent(shell(`
     <button id="empty"></button><a href="#target"><svg width="24" height="24"></svg></a>
