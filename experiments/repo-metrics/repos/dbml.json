@@ -1,0 +1,16 @@
+{
+ "url": "https://github.com/holistics/dbml",
+ "commit": "aa2e1f3b2c2844fc917590d03df846d3e7919bf8",
+ "site": "dbml",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/docs/",
+  "/home/",
+  "/cli/",
+  "/js-module/"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/visjs/vis-network",
+ "commit": "e91ba780a40083873c0af11ffa62e8824a67384f",
+ "site": "vis-network",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/examples/network/other/manipulationEditEdgeNoDrag.html",
+  "/examples/static/jsfiddle.fe032a6380b26b01d426a3b5a1332105979a827bb7195712618da52863183386.html",
+  "/examples/static/codepen.3bd2626b61550aa24c0fe9f66a768b2c015a826128f29d7aac48ae8143a800ff.html",
+  "/examples/network/nodeStyles/shapesWithDashedBorders.html",
+  "/examples/static/jsfiddle.70277129ad29ab1136ade87d74a2fb4288b9b8a27d57bcd72453d74b4f2c5a33.html"
+ ]
+}

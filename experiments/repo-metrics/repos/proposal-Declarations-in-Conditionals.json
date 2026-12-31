@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/tc39/proposal-Declarations-in-Conditionals",
+ "commit": "0b2f8a4e63da09389d5262909692d6633162f296",
+ "site": "proposal-Declarations-in-Conditionals",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/pr/15/"
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/maptiler/tileserver-gl",
+ "commit": "f15e9fa33f3347749a61a751f8ecd01bc5fff1c4",
+ "site": "tileserver-gl",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

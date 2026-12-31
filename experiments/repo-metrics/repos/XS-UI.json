@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/ZhangXusen/XS-UI",
+ "commit": "4b109c32b62452476c7e2a0b6663c88f8a69cc69",
+ "site": "XS-UI",
+ "base": "/XS-UI",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/XS-UI/",
+  "/XS-UI/examples/Menus/",
+  "/XS-UI/guild/installation.html",
+  "/XS-UI/examples/ModalForm/",
+  "/XS-UI/examples/Form/",
+  "/XS-UI/examples/Trend/"
+ ]
+}

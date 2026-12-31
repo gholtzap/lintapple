@@ -5,14 +5,16 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join, normalize, extname, resolve } from 'node:path';
 import { chromium } from 'playwright';
-export const repo = process.env.REPO ?? 'k8s-at-home-search';
+// A default would measure the wrong build without a warning.
+function need(name) { throw new Error(`Set ${name} first.`); }
+export const repo = process.env.REPO ?? need('REPO');
 export const config = JSON.parse(readFileSync(new URL(`./repos/${repo}.json`, import.meta.url)));
 export const site = join(new URL('.', import.meta.url).pathname, 'sites', config.site);
-export const label = process.env.LABEL ?? 'main';
+export const label = process.env.LABEL ?? need('LABEL');
 const base = new URL(`./out/${repo}/`, import.meta.url).pathname;
 export const out = `${base}${label}/`;
 mkdirSync(out, { recursive: true });
-const checkout = resolve(process.env.DIST ?? new URL('../..', import.meta.url).pathname);
+const checkout = resolve(process.env.DIST ?? need('DIST'));
 export const lintapple = await import(`${checkout}/dist/src/index.js`);
 const cache = base + 'external/';
 mkdirSync(cache, { recursive: true });

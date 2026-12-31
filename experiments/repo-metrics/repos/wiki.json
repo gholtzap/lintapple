@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/t2linux/wiki",
+ "commit": "ecdc959970a3f226abd85c49b4ff016901139443",
+ "site": "wiki",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/distributions/manjaro/installation/",
+  "/distributions/nixos/installation/",
+  "/distributions/manjaro/faq/",
+  "/guides/wifi-bluetooth/",
+  "/distributions/fedora/home/"
+ ]
+}

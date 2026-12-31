@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/Nault/Nault",
+ "commit": "0c3cd6742cd93ec312e8009e5045eda8265733ae",
+ "site": "Nault",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

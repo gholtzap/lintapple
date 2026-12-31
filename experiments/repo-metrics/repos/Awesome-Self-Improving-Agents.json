@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/FrontisAI/Awesome-Self-Improving-Agents",
+ "commit": "e46a957ddde8b2cc4cd8a1cedb75e2dd4003e8d0",
+ "site": "Awesome-Self-Improving-Agents",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}
