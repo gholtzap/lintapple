@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/Ontotext-AD/graphdb.js",
+ "commit": "cce0f3593574fa3ae4473ef0257094eaa88856d2",
+ "site": "graphdb.js",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/security_authority.js.html",
+  "/NamespaceService.html",
+  "/parser_parser-registry.js.html",
+  "/transaction_transaction-isolation-level.js.html",
+  "/parser_n3-parser.js.html"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/ProbiusOfficial/Hello-CTF",
+ "commit": "83bc838c3d235e44d8613e7e19f01c6285e7e2f8",
+ "site": "Hello-CTF",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/hc-skill/ai/info-gathering/",
+  "/hc-web/review/",
+  "/hc-web/py_sandbox/",
+  "/hc-skill/crypto/encoding/",
+  "/hc-reverse/\u57fa\u672c\u8fd0\u7b97/"
+ ]
+}

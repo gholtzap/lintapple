@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/EmilHvitfeldt/quarto-revealjs-codewindow",
+ "commit": "9324a2eb6fb9d0f0a50f6a8069c1b43577c4c46c",
+ "site": "quarto-revealjs-codewindow",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/example_files/libs/revealjs/plugin/notes/speaker-view.html",
+  "/index_files/libs/revealjs/plugin/notes/speaker-view.html"
+ ]
+}

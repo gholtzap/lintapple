@@ -45,7 +45,11 @@ export async function freeze(context) {
     const key = cache + createHash('sha1').update(route.request().url()).digest('hex');
     if (existsSync(key + '.json')) {
       const m = JSON.parse(readFileSync(key + '.json', 'utf8'));
-      return m.failed ? route.abort() : route.fulfill({ status: m.status, headers: m.headers, body: readFileSync(key) });
+      if (m.failed) return route.abort();
+      // Some servers repeat the address of the visitor. The recorded address is from another run.
+      const headers = { ...m.headers }, allowed = headers['access-control-allow-origin'], origin = route.request().headers().origin;
+      if (allowed && allowed !== '*' && origin) headers['access-control-allow-origin'] = origin;
+      return route.fulfill({ status: m.status, headers, body: readFileSync(key) });
     }
     // A tracking request has a new random URL on each visit, so a replay never finds it. Do not send it.
     if (trackers.test(new URL(route.request().url()).hostname) && route.request().resourceType() !== 'script') return route.abort();
