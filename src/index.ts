@@ -23,13 +23,18 @@ const engineSource = engineFile.replace('window.axe=axe', 'void 0');
 if (engineSource === engineFile) throw new Error('The accessibility engine export could not be isolated.');
 const defaultPageTimeout = 15000;
 
-const toolSource = () => `({
+// Chromium stores a text with other characters at double size, and then sends and reads each character more slowly.
+// An escape after a backslash has another meaning, so leave a source with that combination unchanged.
+const ascii = (source: string) => /\\[^\0-\x7f]/.test(source) ? source
+  : source.replace(/[^\0-\x7f]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+let tools: string | undefined;
+const toolSource = () => tools ??= ascii(`({
   contrast: (() => { const module = { exports: {} }; const define = undefined; ${engineSource}\n return module.exports; })(),
   accessibility: (${auditAccessibility.toString()}),
   format: (${finding.toString()}),
   createVisibility: (${createVisibility.toString()}),
   audit: (${audit.toString()})
-})`;
+})`);
 
 // The tools are large, so keep them in the document for the next check. A navigation removes them.
 const idleTools = new WeakMap<Frame, JSHandle<PageTools>>();

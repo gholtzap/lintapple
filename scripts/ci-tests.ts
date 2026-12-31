@@ -51,16 +51,28 @@ entries.sort((a, b) => b.duration - a.duration);
 mkdirSync('test-results', { recursive: true });
 writeFileSync('test-results/ci-tests.json', JSON.stringify({ node: process.version, concurrency, files }, null, 2) + '\n');
 
-const finished = new Map<string, number>();
-const started = performance.now();
+// The CPU time of the whole CI container. A computer without this file reports nothing.
+const cpuSeconds = (): number | undefined => {
+  try { return Number(readFileSync('/sys/fs/cgroup/cpu.stat', 'utf8').match(/^usage_usec (\d+)$/m)?.[1]) / 1e6; } catch { return undefined; }
+};
+const durations = new Map<string, number>();
+const started = performance.now(), cpuBefore = cpuSeconds();
 const results = run({ files: entries.map(entry => entry.path), concurrency });
-const record = (data: { file?: string }): void => { if (data.file) finished.set(basename(data.file), Math.round(performance.now() - started)); };
+const record = (data: { file?: string; nesting: number; details: { duration_ms: number } }): void => {
+  if (!data.file || data.nesting) return;
+  const file = basename(data.file);
+  durations.set(file, (durations.get(file) ?? 0) + data.details.duration_ms);
+};
 results.on('test:pass', record);
 results.on('test:fail', data => { record(data); process.exitCode = 1; });
 results.on('end', () => {
-  // The last files to finish decide how long the run takes.
-  writeFileSync('test-results/ci-tests.json', JSON.stringify({ node: process.version, concurrency, files, finishedMs: Object.fromEntries(finished) }, null, 2) + '\n');
-  const lost = files.filter(file => !finished.has(file));
+  // Use these durations to update scripts/test-timings.json. The slowest files are first.
+  const durationsMs = Object.fromEntries([...durations].sort((a, b) => b[1] - a[1]).map(([file, value]) => [file, Math.round(value)]));
+  const cpuAfter = cpuSeconds();
+  const usage = { seconds: Math.round((performance.now() - started) / 1000), ...(cpuBefore && cpuAfter ? { cpuSeconds: Math.round(cpuAfter - cpuBefore) } : {}) };
+  writeFileSync('test-results/ci-tests.json', JSON.stringify({ node: process.version, concurrency, files, ...usage, durationsMs }, null, 2) + '\n');
+  console.log(`Test usage: ${JSON.stringify({ ...usage, durationsMs })}`);
+  const lost = files.filter(file => !durations.has(file));
   if (!lost.length) return;
   console.error(`No test result from ${lost.join(', ')}.`);
   process.exitCode = 1;
