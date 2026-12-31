@@ -19,7 +19,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ui:
-    if: github.event.action != 'closed'
+    # GitHub runners are free only for a public repository. The Mac mini has no such limit.
+    if: github.event.action != 'closed' && (github.server_url != 'https://github.com' || !github.event.repository.private)
     runs-on: ubuntu-latest
     env:
       LINTAPPLE_ORIGIN: ${{ github.event.inputs.origin }}
@@ -28,29 +29,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # GitHub divides the tests over eight computers. The Mac mini runs one job at a time, so it runs all tests in one job.
+        shard: ${{ fromJSON(github.server_url == 'https://github.com' && '["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]' || '["1/1"]') }}
         # Release tags and manual runs repeat the full suite on every supported version.
         # Pull requests and main run the full suite on one version.
         node: ${{ fromJSON((startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && '["22.0.0", "22", "24", "26"]' || '["24"]') }}
     steps:
       - uses: actions/checkout@v4
+      # On GitHub, the first three computers each test one of these versions.
       # Install 22 before 22.0.0. If 22.0.0 is already installed, a request for 22 reuses it.
       - uses: actions/setup-node@v4
-        if: env.OTHER_VERSIONS == 'true'
+        if: env.OTHER_VERSIONS == 'true' && contains(fromJSON('["1/1", "1/8"]'), matrix.shard)
         with:
           node-version: '22'
-      - if: env.OTHER_VERSIONS == 'true'
+      - if: env.OTHER_VERSIONS == 'true' && contains(fromJSON('["1/1", "1/8"]'), matrix.shard)
         run: dirname "$(command -v node)" >> "$RUNNER_TEMP/other-node-versions"
       - uses: actions/setup-node@v4
-        if: env.OTHER_VERSIONS == 'true'
+        if: env.OTHER_VERSIONS == 'true' && contains(fromJSON('["1/1", "2/8"]'), matrix.shard)
         with:
           node-version: '22.0.0'
-      - if: env.OTHER_VERSIONS == 'true'
+      - if: env.OTHER_VERSIONS == 'true' && contains(fromJSON('["1/1", "2/8"]'), matrix.shard)
         run: dirname "$(command -v node)" >> "$RUNNER_TEMP/other-node-versions"
       - uses: actions/setup-node@v4
-        if: env.OTHER_VERSIONS == 'true'
+        if: env.OTHER_VERSIONS == 'true' && contains(fromJSON('["1/1", "3/8"]'), matrix.shard)
         with:
           node-version: '26'
-      - if: env.OTHER_VERSIONS == 'true'
+      - if: env.OTHER_VERSIONS == 'true' && contains(fromJSON('["1/1", "3/8"]'), matrix.shard)
         run: dirname "$(command -v node)" >> "$RUNNER_TEMP/other-node-versions"
       - uses: actions/setup-node@v4
         with:
@@ -75,6 +79,8 @@ jobs:
         run: bun run --parallel --no-exit-on-error typecheck build
       - name: Run every test, and on main the Node.js tests on the other versions
         shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           mkdir -p test-results
           pids=()
@@ -83,8 +89,14 @@ jobs:
           directories=()
           copies=()
           if [[ "$OTHER_VERSIONS" == true ]]; then
+            touch "$RUNNER_TEMP/other-node-versions"
             mapfile -t directories < "$RUNNER_TEMP/other-node-versions"
-            [[ "${#directories[@]}" == 3 ]]
+            case "$SHARD" in
+              1/1) expected=3 ;;
+              [123]/8) expected=1 ;;
+              *) expected=0 ;;
+            esac
+            [[ "${#directories[@]}" == "$expected" ]]
             for directory in "${directories[@]}"; do
               # Each version writes its results to its own copy of the checkout.
               copy="$RUNNER_TEMP/lintapple-$("$directory/node" --version)"
@@ -97,7 +109,7 @@ jobs:
           fi
           # Start the tests only after the last copy. They write to dist/test, and tar fails if a folder changes while it reads it.
           # More processes fill the 3 GB of the Mac mini job. Linux then reads program files again and again, and the tests take longer.
-          node dist/scripts/ci-tests.js --concurrency="$([[ "$OTHER_VERSIONS" == true ]] && echo 6 || echo 7)" > test-results/ci-tests-all.log 2>&1 &
+          node dist/scripts/ci-tests.js --shard="$SHARD" --concurrency="$([[ "$OTHER_VERSIONS" == true ]] && echo 6 || echo 7)" > test-results/ci-tests-all.log 2>&1 &
           pids+=("$!")
           # Run these versions one after another. Together they fill the memory of the job, and their three browser downloads then take more than a minute.
           (
@@ -116,11 +128,12 @@ jobs:
           cat test-results/ci-tests-*.log
           exit "$result"
       - name: Run Playwright against the same build
+        if: startsWith(matrix.shard, '1/')
         run: bun run test:playwright:built
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: playwright-report-node-${{ matrix.node }}
+          name: playwright-report-node-${{ matrix.node }}-${{ strategy.job-index }}
           path: |
             test-results/
             dist/test-results/
