@@ -1265,9 +1265,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const box = el.getBoundingClientRect();
     const vertical = edge === 'top' || edge === 'bottom';
     // The page cannot scroll toward its start, and it cannot scroll a fixed box. A grid can move its empty edge there.
-    if (edge === scrollEdge && styleOf(el).position !== 'fixed' || box.bottom <= viewport.top || box.top >= viewport.bottom || !vertical && (box.right <= viewport.left || box.left >= viewport.right) || !paintsNothing(el)) return false;
+    if (edge === scrollEdge && styleOf(el).position !== 'fixed' || (vertical ? box.bottom <= viewport.top || box.top >= viewport.bottom : box.right <= viewport.left || box.left >= viewport.right) || !paintsNothing(el)) return false;
     const crosses = (rect: Bounds) => edge === 'top' ? rect.top < viewport.top - 1 : edge === 'bottom' ? rect.bottom > viewport.bottom + 1 : edge === 'left' ? rect.left < viewport.left - 1 : rect.right > viewport.right + 1;
-    return (vertical || !!el.textContent?.trim()) && !descendants(el).some(node => visible(node) && (!paintsNothing(node) && crosses(node.getBoundingClientRect()) || textRects(node).some(crosses)));
+    // An empty row in the page flow shows nothing. An empty box with its own position can be a component without its content.
+    return (vertical || !!el.textContent?.trim() || ['static', 'relative'].includes(styleOf(el).position)) && !descendants(el).some(node => visible(node) && (!paintsNothing(node) && crosses(node.getBoundingClientRect()) || textRects(node).some(crosses)));
   };
   // A round corner button can have extra space on the side that leaves the window. Its text and icons stay in view.
   const extraSpaceOutside = (el: Element, edge: string, overflow: number) => {

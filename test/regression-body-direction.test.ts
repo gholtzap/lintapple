@@ -11,6 +11,10 @@ test('viewport-bounds follows the text direction of the body', () => auditCases(
   ['empty start edge, right to left', page('rtl', row('start')), 0],
   ['empty end edge, left to right', page('ltr', row('end')), 1],
   ['empty end edge, right to left', page('rtl', row('end')), 1],
+  ['empty row past the start edge', page('ltr', '<div class="start" style="height:20px"></div><p>Notes</p>'), 0],
+  ['empty start edge below the first screen', page('ltr', `<div style="height:1500px"></div>${row('start')}`), 0],
+  ['text past the start edge below the first screen', page('ltr', `<div style="height:1500px"></div><p style="margin-left:-15px">Notes about the release</p>`), 1],
+  ['painted row past the start edge', page('ltr', '<div class="start" style="height:20px;background:#ccd"></div>'), 1],
   ['direction of html when the body has no box', page('rtl', row('end'), 'body{display:contents}html{direction:ltr}'), 0],
   ['wide image, right to left', page('rtl', image), 1],
 ])));
