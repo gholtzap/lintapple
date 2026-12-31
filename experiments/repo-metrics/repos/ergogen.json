@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/ergogen/ergogen",
+ "commit": "82a1a1d3288826724e8704c5e1b22cf7fea487c6",
+ "site": "ergogen",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

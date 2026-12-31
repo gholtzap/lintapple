@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/dd-center/vtbs.moe",
+ "commit": "e651c2bd09dfe89323883045f50fc835f882e9f1",
+ "site": "vtbs.moe",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/BiliChat/"
+ ]
+}

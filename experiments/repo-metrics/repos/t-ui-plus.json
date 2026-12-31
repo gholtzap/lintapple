@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/wocwin/t-ui-plus",
+ "commit": "a4779a449152a27b68352a87b794c1bd50905e3b",
+ "site": "t-ui-plus",
+ "base": "/t-ui-plus",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/t-ui-plus/",
+  "/t-ui-plus/guide/resolver.html",
+  "/t-ui-plus/components/TForm/base.html",
+  "/t-ui-plus/components/multipleVirtual/base.html",
+  "/t-ui-plus/components/TTabs/base.html",
+  "/t-ui-plus/guide/quickstart.html"
+ ]
+}

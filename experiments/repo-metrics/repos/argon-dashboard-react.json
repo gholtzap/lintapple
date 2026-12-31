@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/creativetimofficial/argon-dashboard-react",
+ "commit": "e477ae0ba7b2719c4e4ac70e23578faf114ea4cb",
+ "site": "argon-dashboard-react",
+ "base": "/argon-dashboard-react",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/argon-dashboard-react/",
+  "/argon-dashboard-react/documentation/overview/"
+ ]
+}

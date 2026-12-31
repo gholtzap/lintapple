@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/w3c/webcodecs",
+ "commit": "15e333a2caffcb0bad29a2cae33c3954d8b9e9cb",
+ "site": "webcodecs",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/hevc_codec_registration.html",
+  "/vorbis_codec_registration.html",
+  "/video_frame_metadata_registry.html",
+  "/mp3_codec_registration.html",
+  "/flac_codec_registration.html"
+ ]
+}

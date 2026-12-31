@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/Autodesk/react-base-table",
+ "commit": "1278098c48b658e42130d261c344a6e0aecc4290",
+ "site": "react-base-table",
+ "base": "/react-base-table",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/react-base-table/",
+  "/react-base-table/examples/default/",
+  "/react-base-table/examples/expand-controlled/",
+  "/react-base-table/examples/column-hovering/",
+  "/react-base-table/examples/scroll-to/",
+  "/react-base-table/docs/advance/"
+ ]
+}

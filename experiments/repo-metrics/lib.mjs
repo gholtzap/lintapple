@@ -42,6 +42,8 @@ const trackers = /(^|\.)(hm\.baidu\.com|google-analytics\.com|analytics\.google\
 export async function freeze(context) {
   // A page that shows random values must show the same values in each run.
   await context.addInitScript(() => { let seed = 7; Math.random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff; });
+  // Live data changes between runs. The page sees an open connection that sends nothing.
+  await context.routeWebSocket(/.*/, () => {});
   // A page that shows the time must start at the same time in each run.
   await context.addInitScript(() => { const real = Date, offset = real.UTC(2026, 11, 31, 9) - real.now(); globalThis.Date = class extends real { constructor(...args) { if (args.length) super(...args); else super(real.now() + offset); } static now() { return real.now() + offset; } }; });
   await context.route(u => u.hostname !== '127.0.0.1' && u.protocol.startsWith('http'), async route => {
