@@ -285,7 +285,7 @@ Placeholders and field values are measured in the same way as other text, also i
 
 The check skips text that is not visible: transparent text, placeholders of visually hidden fields, text with an opacity below 3%, and a skip link that waits in an empty clip or behind the page.
 
-A text shadow with an opacity of 30% or less is measured as a part of the background.
+A text shadow with an opacity of 30% or less is measured as a part of the background. A single sharp shadow of up to 2 px on one side of the text is measured in the same way, because the other sides of the letters touch the background.
 
 A script can fade text in. When text with low contrast is partly transparent, the check waits up to 1.5 seconds for the end of the fade and measures the text again. Text that never stops fading stays `unresolved`.
 
