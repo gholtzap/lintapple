@@ -65,6 +65,23 @@ async function measureSteady(tools: JSHandle<TextTools>, take: (clip: Clip, scal
       return { opacity: el ? opacityOf(el) : 0, fades: !!el && !!fades?.get(el), place: box ? [box.left + scrollX, box.top + scrollY] : [] };
     });
   }, { selectors: items.map(elementOf), settle });
+  // A lazy image outside the window has not started to load. The browser loads it when a user scrolls there. Load it now when it is behind this text.
+  // Text over an image that does not load stays unresolved.
+  const waiting = await tools.evaluate(async ({ visibility }, { selectors, wait }) => {
+    const boxes = selectors.map(visibility.resolveSelector).map(el => el?.getBoundingClientRect());
+    const over = (box: DOMRect | undefined, image: Element) => { const { left, top, right, bottom } = image.getBoundingClientRect(); return !!box && box.left < right && box.right > left && box.top < bottom && box.bottom > top; };
+    const images = [...document.images].filter(image => image.loading === 'lazy' && !image.complete && boxes.some(box => over(box, image)));
+    if (!images.length) return [];
+    const missing = new Set(images);
+    const loaded = images.map(image => new Promise<void>(resolve => {
+      image.addEventListener('load', () => { missing.delete(image); resolve(); }, { once: true });
+      image.addEventListener('error', () => resolve(), { once: true });
+    }));
+    for (const image of images) image.loading = 'eager';
+    await Promise.race([Promise.all(loaded), new Promise(resolve => setTimeout(resolve, wait))]);
+    for (const image of images) image.loading = 'lazy';
+    return boxes.flatMap((box, index) => [...missing].some(image => over(box, image)) ? [index] : []);
+  }, { selectors: pending.map(elementOf), wait: Math.max(0, Math.min(1500, limits.until - performance.now())) });
   // The first capture outside the window can draw parts that the browser skipped before. The text below these parts then moves. A capture of one pixel does this before the check reads the places.
   const lowest = await tools.evaluate(({ visibility }, selectors) => {
     const bottoms = selectors.map(visibility.resolveSelector).map(el => el?.getBoundingClientRect().bottom ?? 0), last = Math.max(...bottoms);
@@ -76,7 +93,7 @@ async function measureSteady(tools: JSHandle<TextTools>, take: (clip: Clip, scal
     await take({ x: 0, y: Math.floor(lowest) - 1, width: 1, height: 1 });
   }
   const results: Result[] = [];
-  let left = pending.map((_, index) => index);
+  let left = pending.map((_, index) => index).filter(index => !waiting.includes(index));
   for (let attempt = 0; attempt < 2 && left.length; attempt++) {
     const items = left.map(index => pending[index]), before = await look(items, true);
     const next = await measureTargets(tools, take, items, reported, limits);
@@ -541,7 +558,8 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           // Text with the color of its background is hidden on purpose or has another paint source. Text that is faint everywhere, but not the same color, is a problem.
           const clearest = at(.9).ratio, shown = worst.ratio >= 1.1 || clearest >= 1.03 && clearest < required;
           if (at(.02).ratio >= required && (!target.halo || at(.02, around).ratio >= required)) return [{ ...result, status: 'passed' }];
-          if (target.halo) return [];
+          // Text with a shadow can cross a small part of a photo that is a little too light. The same limits apply as for text without a shadow.
+          if (target.halo) return [samples, around].every(list => at(.1, list).ratio >= required && at(0, list).ratio >= 3) ? [{ ...result, status: 'passed' }] : [];
           // A copy of the text behind itself does not make the text hard to read. The pixels beside the glyphs must fail too.
           if (!target.alone && worst.ratio < required && shown && around.length && at(share, around).ratio < required) return [{ ...result, status: 'failed' }];
           // A close capture can show that the text is readable. It cannot show a problem that the first capture did not show.
