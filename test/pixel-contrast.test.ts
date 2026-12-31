@@ -100,6 +100,28 @@ test('the check finishes and restores the page when measured text leaves the doc
   } finally { await browser.close(); }
 });
 
+test('captures hide the caret of a field that blinks over other text', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await page.setContent(html('main{position:relative;background:linear-gradient(#fff,#eee)}h2{margin:0;width:90px;white-space:nowrap}textarea{position:absolute;top:0;left:70px;height:90px;border:0;padding:0;background:transparent;caret-color:#c00}', '<main><h2>Options for this query</h2><textarea aria-label="Query" autofocus></textarea></main>'));
+    await page.locator('textarea').focus();
+    const caret = () => page.evaluate(() => getComputedStyle(document.activeElement!).caretColor);
+    await page.evaluate(() => {
+      const seen: string[] = [], set = CSS.highlights.set.bind(CSS.highlights);
+      Object.assign(window, { seen });
+      CSS.highlights.set = (name, highlight) => { seen.push(getComputedStyle(document.activeElement!).caretColor); return set(name, highlight); };
+    });
+    const report = await checkPage(page);
+    // The first color is from before the first capture.
+    const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen.slice(1));
+    assert.ok(seen.length >= 3);
+    assert.deepEqual([...new Set(seen)], ['rgba(0, 0, 0, 0)']);
+    assert.equal(await caret(), 'rgb(204, 0, 0)');
+    assert.deepEqual(report.findings.filter(item => item.rule === 'text-contrast'), []);
+  } finally { await browser.close(); }
+});
+
 test('contrast measures faded text over a gradient', () => auditCases('faded-gradient-text', 'text-contrast', [
   { name: 'readable', html: html('div{background:linear-gradient(#036,#024)}p{color:#fff;opacity:.8}', '<div><p>Project details and history</p></div>'), expected: [] },
   { name: 'faint', html: html('div{background:linear-gradient(#159957,#155799)}p{color:#fff;opacity:.5}', '<div><p>Project details and history</p></div>'), expected: ['failed'] },

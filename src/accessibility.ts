@@ -83,11 +83,11 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
       return box.width >= size && box.height >= size || Math.hypot(x - (box.left + box.right) / 2, y - (box.top + box.bottom) / 2) >= size;
     });
   };
-  // An image can be taller than the line of its link. The engine does not measure this target. A click on the image also uses the link.
-  const imageTarget = (el: Element) => {
-    if (!el.matches('a[href]') || el.textContent?.trim() || el.children.length !== 1 || !(el.firstElementChild instanceof HTMLImageElement)) return null;
+  // An image, or a box such as code, can be taller than the line of its link. The engine does not measure this target. A click on this box also uses the link.
+  const wrappedTarget = (el: Element) => {
+    if (!el.matches('a[href]') || ownText(el) || el.children.length !== 1) return null;
     const area = (target: Element) => {
-      const boxes = [target, ...target.querySelectorAll(':scope > img')].map(node => node.getBoundingClientRect());
+      const boxes = [target, ...target.querySelectorAll(':scope > img, :scope > :only-child')].map(node => node.getBoundingClientRect());
       return { left: Math.min(...boxes.map(box => box.left)), right: Math.max(...boxes.map(box => box.right)), top: Math.min(...boxes.map(box => box.top)), bottom: Math.max(...boxes.map(box => box.bottom)) };
     };
     const size = 24, own = area(el), x = (own.left + own.right) / 2, y = (own.top + own.bottom) / 2;
@@ -101,6 +101,11 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
     return { crowded, width: own.right - own.left, height: own.bottom - own.top };
   };
   const listItem = (el: Element) => el.matches('button[tabindex="-1"], a[href][tabindex="-1"]') && /\p{L}{3}/u.test(el.textContent ?? '');
+  // CSS can add the visible words of a link or a button. A screen reader also reads them. An icon font uses characters without a meaning.
+  const generatedWords = (el: Element) => [el, ...descendants(el)].some(node => visible(node) && !ariaHidden(node) && ['::before', '::after'].some(pseudo => {
+    const { content, display, visibility } = getComputedStyle(node, pseudo);
+    return display !== 'none' && visibility === 'visible' && (content.match(/"(?:[^"\\]|\\.)*"/g) ?? []).some(words => /[\p{L}\p{N}]/u.test(words));
+  }));
   const scope = new Set(elements);
   const reported = new Set<string>();
   const wrongChildren: { el: Element; children: Set<Element> }[] = [];
@@ -125,6 +130,7 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
         const id = rules[rule.id];
         let visibleLabel = '';
         if (id === 'form-label' && ariaHidden(el)) continue;
+        if (['link-name', 'button-name', 'aria-command-name'].includes(rule.id) && generatedWords(el)) continue;
         if (rule.id === 'label-content-name-mismatch') {
           // A keyboard shortcut beside the label is a hint. It is not part of the label.
           const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
@@ -139,8 +145,8 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
         }
         // The engine cuts a target into pieces when an icon covers a part of it. It then measures from the center of a thin piece.
         if (rule.id === 'target-size' && spaced(el, close)) continue;
-        const image = rule.id === 'target-size' && status === 'unresolved' ? imageTarget(el) : null;
-        if (image && !image.crowded) continue;
+        const wrapped = rule.id === 'target-size' && status === 'unresolved' ? wrappedTarget(el) : null;
+        if (wrapped && !wrapped.crowded) continue;
         // A child with a wrong role is an error for each parent role around it. Report it once, on the outer parent.
         if (rule.id === 'aria-required-children' && status === 'failed') {
           const children = new Set([...node.any, ...node.all, ...node.none].flatMap(check => check.relatedNodes ?? []).flatMap(related => related.element ?? []));
@@ -153,13 +159,13 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
         const messages = [...new Set([...node.none, ...node.all, ...node.any].map(check => check.message?.trim().replace(/\.$/, '')).filter(Boolean))].join('; ');
         const [expected, fix, failure] = guidance[rule.id] ?? (id === 'accessible-name' ? nameGuide : id === 'form-label' ? labelGuide : [rule.help, 'Fix the reported control.']);
         let actual = status === 'failed' && failure || messages || rule.description;
-        if (image) actual = `Target has insufficient size (${Number(image.width.toFixed(1))}px by ${Number(image.height.toFixed(1))}px, should be at least 24px by 24px) and is too close to another target`;
+        if (wrapped) actual = `Target has insufficient size (${Number(wrapped.width.toFixed(1))}px by ${Number(wrapped.height.toFixed(1))}px, should be at least 24px by 24px) and is too close to another target`;
         if (status === 'failed' && rule.id === 'label-content-name-mismatch') {
           const quote = (text: string) => `"${text.trim().length > 80 ? `${text.trim().slice(0, 79)}…` : text.trim()}"`;
           actual = `${quote(visibleLabel)} with the name ${quote(engine.commons.text.accessibleText(el))}`;
         }
         add(id, el, actual, expected, `${fix} See ${rule.helpUrl}`, null,
-          { status: image || listed && close.length ? 'failed' : status, category: 'accessibility', sourceRule: rule.id, helpUrl: rule.helpUrl });
+          { status: wrapped || listed && close.length ? 'failed' : status, category: 'accessibility', sourceRule: rule.id, helpUrl: rule.helpUrl });
       }
     }
     const refs = (el: Element) => (el as Element & { ariaLabelledByElements?: readonly Element[] | null }).ariaLabelledByElements ?? (el.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean).map(id => byId(el, id));

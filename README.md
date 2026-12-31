@@ -206,7 +206,7 @@ The visual checks also skip positioned content that is at least 900px before the
 
 A skip link can wait outside the viewport until it has focus. The `viewport-bounds` check skips a positioned link to a page fragment, such as `href="#main"`, while the link is fully outside. It skips a link with `href="#"` only when a CSS rule changes the link on focus. Check the link again after it receives focus.
 
-A closed drawer can also wait outside the viewport. The check skips a positioned box that is fully outside when its transform moves it by its own width or height, or when a CSS rule for another state, such as `.drawer.open`, moves it. A rule for hover, focus, or another screen size does not count. It also skips an empty box that paints nothing and is fully before the page, such as the glow of a loading bar, and the empty edge of a grid with a negative margin. Check the drawer again after it opens.
+A closed drawer can also wait outside the viewport. The check skips a positioned box that is fully outside when its transform moves it by its own width or height, when a CSS rule for another state, such as `.drawer.open`, moves it, or when it waits exactly at the edge of the window and has a transition for its position. A rule for hover, focus, or another screen size does not count. It also skips an empty box that paints nothing and is fully before the page, such as the glow of a loading bar, and the empty edge of a grid with a negative margin. Check the drawer again after it opens.
 
 A table cell that contains only a number must show its digits at the right content edge. A number is one amount, percentage, or time, such as `1,200`, `($1,200)`, `¥1,200`, `12.5%`, or `10:30`. Dates, version numbers, IP addresses, and phone numbers are not numbers in this check. When fewer than half of the values in a column are numbers, or exactly half, the check skips the column. It also skips a column that only counts the rows, a column of years, and a column whose heading names an identifier, such as Version, Release, ID, Code, Default, or Section. A value that starts with a zero, such as `012`, is a code. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
 
@@ -255,7 +255,7 @@ Some text has a background with no single computed color, such as a gradient, an
 
 Some text has a painted color that is different from its computed color: gradient text, text under a pale layer, and text in a faded box that has its own background. For this text, the check makes a larger capture and reads the color inside the solid parts of the glyphs. Gradient text fails when 25% of these parts are below the required ratio, and it passes when 90% meet it. Other text of this type fails when half of these parts are below the ratio, and it passes when 98% meet it. Text with an outline in another color passes when it is readable on the outline and beside it.
 
-A translucent panel can have a background that moves or is blurred. The check calculates the contrast on this panel over black and over white. The text passes when it is readable for each color between them, and it fails when it is readable for none. When the text fails, the finding gives the better of the two results. Other text on the panel is measured from pixels.
+A translucent panel can have a background that moves or is blurred. The check calculates the contrast on this panel over black and over white. The text passes when it is readable for each color between them, and it fails when it is readable for none. When the text fails, the finding gives the better of the two results. Other text on the panel is measured from pixels. The calculation also applies to a closed menu outside the window, and to a faded box without a background on the panel.
 
 A pale shape can move slowly behind text without a panel. The text gets a result when it is readable, or hard to read, on each shade that the captures show. A background that visibly changes its color during the captures stays `unresolved` when the text is readable at that time. The check cannot see a slower change.
 
@@ -265,9 +265,9 @@ A background can change color in an endless animation. The check measures the te
 
 The backdrop of an open modal dialog changes the colors of the page behind it. The check measures this text as it looks after the dialog closes. It recognizes a modal `<dialog>` and an element with `role="dialog"` or `role="alertdialog"` and `aria-modal="true"`. It also recognizes a popup without these attributes, when its layer covers the window, dims the page, and has a button, a link, or a field. When such a dialog has empty focusable elements at both ends that return the focus, a hidden page behind it needs no keyboard review.
 
-A field that a user can type in fails when its text has the color of its own solid background. A user cannot see the text that they type. A placeholder in a scrolling row with faded ends is measured as it looks in the part without the fade.
+A field that a user can type in fails when its text has the color of its own solid background. A user cannot see the text that they type. A link or a button with words also fails when it has the color of a page without a background and is in the tab order. A placeholder in a scrolling row with faded ends is measured as it looks in the part without the fade.
 
-Text that is scrolled out of a panel has no pixels. The same is true for text under a box that stays at the end of a scrolling row, such as an arrow. This text passes when all visible text of the same color in this panel passes. It fails when at least three visible texts of the same color are in this panel and all of them fail. A mask that fades the end of a row does not change the result. Text that another fixed bar hides fully is not measured.
+Text that is scrolled out of a panel has no pixels. The same is true for text under a box that stays at the end of a scrolling row, such as an arrow, and for text under a heading that sticks to the edge of the panel. This text passes when all visible text of the same color in this panel passes. It fails when at least three visible texts of the same color are in this panel and all of them fail. A mask that fades the end of a row does not change the result. Text that another fixed bar hides fully is not measured.
 
 Placeholders and field values are measured in the same way as other text. When an opaque box covers a part of the text, the check measures the other part.
 
@@ -292,6 +292,8 @@ A `focus` entry in an interaction plan checks that keyboard focus changes a pain
 ## Automatic tooltip checks
 
 A button without a visible text label must have a linked text tooltip. Otherwise the check reports `icon-button-tooltip`. Visible text includes generated `::before` and `::after` text on the button and its descendants. A label must contain a letter or a digit. Icon-font glyphs in the Unicode Private Use Area and symbols, such as `✕`, are not labels.
+
+Words that CSS adds to a link or a button, such as `a::after { content: "Edit this page" }`, are part of its accessible name. The characters of an icon font are not.
 
 A button that is at least 96 px wide and 96 px high is a clickable area, such as a card, a video cover, or a drop zone. It does not need a tooltip, but it still needs an accessible name.
 

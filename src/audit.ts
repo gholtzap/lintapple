@@ -1239,7 +1239,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const [x = 0, y = 0] = style.translate === 'none' ? [] : style.translate.split(' ').map((value, axis) => parseFloat(value) * (value.endsWith('%') ? [width, height][axis] / 100 : 1));
     const moveX = m41 + x, moveY = m42 + y;
     const inside = left - moveX < viewport.right && right - moveX > viewport.left && top - moveY < viewport.bottom && bottom - moveY > viewport.top;
-    return inside && (Math.abs(moveX) >= width - 1 || Math.abs(moveY) >= height - 1) || movedByRule(el);
+    // The CSS of another site is not readable. A box that waits exactly at the edge of the window, and has a transition for its position, is also a closed drawer.
+    const atEdge = Math.min(Math.abs(right - viewport.left), Math.abs(left - viewport.right), Math.abs(bottom - viewport.top), style.position === 'fixed' ? Math.abs(top - viewport.bottom) : Infinity) <= 1;
+    const durations = style.transitionDuration.split(','), slides = style.transitionProperty.split(',').some((name, i) => /^(?:all|transform|translate|left|right|top|bottom)$/.test(name.trim()) && parseFloat(durations[i % durations.length]) > 0);
+    return inside && (Math.abs(moveX) >= width - 1 || Math.abs(moveY) >= height - 1) || atEdge && slides || movedByRule(el);
   };
   // A bar can wait outside the box that clips it, such as the controls of a video player. A CSS rule for its open state moves it back.
   const waitsOutside = (el: Element, clip: ReturnType<typeof contextFor>['clips'][number]) => {
@@ -1675,10 +1678,15 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const near = (value: number, start: number, end: number) => Math.min(Math.max(value, start + 1), end - 1);
     const shown = hidden ? rects.map(rect => ({ left: near(rect.left, area!.left, area!.right), right: near(rect.right, area!.left, area!.right), top: near(rect.top, area!.top, area!.bottom), bottom: near(rect.bottom, area!.top, area!.bottom) })) : rects;
     const panels: { node: Element; layer: ReturnType<InstanceType<typeof color.Color>['parseString']> }[] = [];
-    let covered = true;
+    let covered = true, fade = 1;
     for (let node: Element | null = el; node; node = parent(node)) {
       const own = styleOf(node);
-      if (own.mixBlendMode !== 'normal' || !identityFilter(own.filter) || own.maskImage !== 'none' || own.display !== 'contents' && parseFloat(own.opacity) !== 1) return null;
+      if (own.mixBlendMode !== 'normal' || !identityFilter(own.filter) || own.maskImage !== 'none') return null;
+      if (own.display !== 'contents' && parseFloat(own.opacity) !== 1) {
+        // A faded box without a background, inside the panel, fades only the text. The opacity must not change during the check.
+        if (unsteady.has(el) || panels.length || !covered || own.backgroundImage !== 'none' || !clearColor(own.backgroundColor)) return null;
+        fade *= parseFloat(own.opacity);
+      }
       const generated = generatedPaints(node);
       const box = node.getBoundingClientRect(), place = hidden && node.contains(scroller!) ? shown : rects;
       covered &&= !generated && own.backgroundImage === 'none' && (clearColor(own.backgroundColor) || !place.some(rect => outside(box, rect, true, true).length));
@@ -1692,11 +1700,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const stacks = shown.flatMap(rect => [rect.left + 1, (rect.left + rect.right) / 2, rect.right - 1].map(x => document.elementsFromPoint(x, (rect.top + rect.bottom) / 2)));
     // A box that ignores the pointer, or that is behind an open dialog, is not in these lists. It can be above or below the panel.
     if (someNear(presentNear(shown), node => shown.some(rect => meets(boxOf(node), rect)) && covers(node) && !stacks.some(stack => stack.includes(node)))) return null;
+    // These lists are empty outside the window, such as in a closed menu. The search above found no other box at the place of the text.
+    const away = shown.every(rect => rect.right <= 0 || rect.left >= innerWidth || rect.bottom <= 0 || rect.top >= innerHeight);
     const text = new color.Color().parseString(style.webkitTextFillColor || style.color);
+    text.alpha *= fade;
     for (const [index, { node }] of panels.entries()) {
       if (hidden && !node.contains(scroller!)) continue;
       // Each other box at the place of the text must be behind the panel.
-      if (stacks.some(stack => !stack.includes(node) || stack.slice(0, stack.indexOf(node)).some(covers))) return null;
+      if (!away && stacks.some(stack => !stack.includes(node) || stack.slice(0, stack.indexOf(node)).some(covers))) return null;
       // The page behind the panel has a color between black and white.
       const ends = ['#000', '#fff'].map(value => panels.slice(0, index + 1).reduceRight((below, { layer }) => color.flattenColors(layer, below), new color.Color().parseString(value)));
       const painted = ends.map(end => color.flattenColors(text, end)), ratios = ends.map((end, side) => color.getContrast(end, painted[side])), best = ratios[0] < ratios[1] ? 1 : 0;
@@ -1750,6 +1761,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const inWindow = left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
     return inWindow ? document.elementFromPoint((left + right) / 2, (top + bottom) / 2) === el : !someNear(paintedNear([boxOf(el)]), node => node !== el && !node.contains(el) && meets(boxOf(node), boxOf(el)));
   };
+  // A link or a button with words, in the tab order, directly on the background of the page.
+  const lostControl = (el: Element) => {
+    const control = closest(el, 'a[href], button');
+    if (!(control instanceof HTMLElement) || control.tabIndex < 0 || !/\p{L}{2}/u.test(ownText(el)) || el.closest('[aria-hidden="true"], [inert]')) return false;
+    for (let node: Element | null = el; node && !node.matches('html, body'); node = parent(node)) if (paints(node) || generatedPaints(node)) return false;
+    const rects: Bounds[] = textRects(el);
+    return rects.length > 0 && rects.every(rect => el.contains(document.elementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2))) && !someNear(paintedNear(rects), node => !node.contains(el) && !el.contains(node) && rects.some(rect => meets(boxOf(node), rect)));
+  };
   for (const [group, results] of [['failed', contrastResult.violations], ['unresolved', contrastResult.incomplete]] as const) {
     for (const result of results) for (const node of result.nodes) {
       const el = node.element, status = unsteady.has(el) ? 'unresolved' : group;
@@ -1780,8 +1799,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         if (clearColor(field.webkitTextFillColor || field.color) || field.position !== 'static' && parseFloat(field.zIndex) < 0) continue;
         if (data.messageKey === 'emptyValue') { deferred.push({ el, required }); continue; }
       }
-      // The engine cannot tell if text in the color of its background is hidden on purpose. In a field that a user can type in, it is an error.
-      if (status === 'unresolved' && data.messageKey === 'equalRatio' && typedText(el)) {
+      // The engine cannot tell if text in the color of its background is hidden on purpose. In a field that a user can type in, or in a link or a button on the page background, it is an error.
+      if (status === 'unresolved' && data.messageKey === 'equalRatio' && (typedText(el) || lostControl(el))) {
         const color = new contrast.commons.color.Color().parseString(paint.webkitTextFillColor || paint.color).toHexString();
         reportContrast(el, 'failed', { expectedContrastRatio: `${required}:1`, contrastRatio: 1, fgColor: color, bgColor: color });
         continue;
@@ -1830,7 +1849,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     if (!repainted) continue;
     axeReported.add(el);
-    const required = requiredContrast(el, styleOf(el));
+    const symbol = symbols(ownText(el)) && !el.matches('input, textarea, select');
+    if (symbol && (!namesSymbol(el) || /\p{Emoji_Presentation}|\uFE0F/u.test(ownText(el)))) continue;
+    const required = symbol ? 3 : requiredContrast(el, styleOf(el));
     try {
       const panel = multipliedText(el) ?? panelText(el, required);
       if (panel && panel.ratio < required) reportContrast(el, 'failed', { expectedContrastRatio: `${required}:1`, contrastRatio: Math.floor(panel.ratio * 100) / 100, fgColor: panel.foreground, bgColor: panel.background });
