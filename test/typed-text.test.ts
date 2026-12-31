@@ -19,3 +19,10 @@ test('text-contrast measures a placeholder in a scrolling row with faded ends', 
   { name: 'pale', html: row('#bbb', ''), expected: ['failed'] },
   { name: 'row that does not scroll', html: row('#444', 'nav{width:600px;overflow:visible}'), expected: ['unresolved'] },
 ]));
+
+const lost = (css: string, link = '<a href="/orders">Orders</a>') => html(`html{background:none}a{color:#fff}${css}`, `<main>${link}<p>Other text</p></main>`);
+test('text-contrast reports a link in the color of a page without a background', () => auditCases('lost-link', 'text-contrast', [
+  { name: 'white link on the white page', html: lost(''), expected: ['failed'] },
+  { name: 'link that is not in the tab order', html: lost('', '<a href="/orders" tabindex="-1">Orders</a>'), expected: ['unresolved'] },
+  { name: 'link with a readable color', html: lost('a{color:#222}'), expected: [] },
+]));

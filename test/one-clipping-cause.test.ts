@@ -83,3 +83,17 @@ test('target-size measures an image that is taller than its link', () => auditCa
   { name: 'close images', html: badges(2), expected: ['failed', 'failed'] },
   { name: 'images with space', html: badges(20), expected: [] },
 ]));
+
+const codes = (gap: number) => html('ul{margin:0;padding:0;list-style:none}li{line-height:18px}a{font-size:16px}code{font-size:14px;padding:3px 6px;background:#eee}', `<ul>${['addButton', 'editButton'].map(name => `<li style="margin-bottom:${gap}px"><a href="/${name}"><code>${name}</code></a></li>`).join('')}</ul>`);
+test('target-size measures a link around code that is taller than its line', () => auditCases('code-target', 'target-size', [
+  { name: 'close links', html: codes(2), expected: ['failed', 'failed'] },
+  { name: 'links with space', html: codes(20), expected: [] },
+]));
+
+const edit = (css: string, icon = '') => html(`a{display:inline-block;padding:8px}${css}`, `<a href="/edit"><i${icon}></i></a>`);
+test('accessible-name reads the words that CSS adds to a link', () => auditCases('generated-name', 'accessible-name', [
+  { name: 'words after the icon', html: edit('i::before{content:"\\f044"}a::after{content:"Edit this page"}'), expected: [] },
+  { name: 'icon only', html: edit('i::before{content:"\\f044"}'), expected: ['failed'] },
+  { name: 'words that are hidden from screen readers', html: edit('i::before{content:"Edit this page"}', ' aria-hidden="true"'), expected: ['failed'] },
+  { name: 'words that do not show', html: edit('i::before{content:"\\f044"}a::after{content:"Edit this page";display:none}'), expected: ['failed'] },
+]));

@@ -10,6 +10,9 @@ const timeLimit = 4000;
 // A layer or a faded group changes the painted text color. A capture at the larger scale shows the solid part of small glyphs.
 const closeScale = 3, solidScale = 8, solidPixels = 2_160_000;
 
+// Text that already has a finding.
+interface Reported { selector: string; failed: boolean; ratio: number; foreground: string; background: string }
+
 interface Result { index: number; status: 'passed' | 'failed' | 'thin' | 'moving' | 'behind'; ratio: number; foreground: string; background: string }
 
 // Measure text whose background has no computed color, such as gradients, images, and overlapping layers.
@@ -18,7 +21,7 @@ export async function measureTextContrast(page: Page | Frame, findings: Finding[
   // Frames have no screenshot API.
   if (!pending.length || !('screenshot' in page)) return findings;
   const results = await withTextCapture(page, async (tools, take) => {
-    const reported = findings.filter(item => item.rule === 'text-contrast').map(item => item.selector);
+    const reported = findings.filter(item => item.rule === 'text-contrast').map(({ selector, status, contrastRatio = 0, foreground = '', background = '' }) => ({ selector, failed: status === 'failed', ratio: contrastRatio, foreground: String(foreground), background: String(background) }));
     const first = await measureSteady(tools, take, pending, reported), behind = first.filter(result => result.status === 'behind').map(result => result.index);
     if (!behind.length) return first;
     // The text behind an open dialog is measured as it looks after the dialog closes.
@@ -44,7 +47,7 @@ export async function measureTextContrast(page: Page | Frame, findings: Finding[
 }
 
 // A script can fade text during the captures. The painted color is then not the color that the page gives.
-async function measureSteady(tools: JSHandle<TextTools>, take: (clip: Clip, scale?: number) => Promise<string>, pending: Finding[], reported: string[]): Promise<Result[]> {
+async function measureSteady(tools: JSHandle<TextTools>, take: (clip: Clip, scale?: number) => Promise<string>, pending: Finding[], reported: Reported[]): Promise<Result[]> {
   const settle = (items: Finding[]) => tools.evaluate(async ({ visibility }, selectors) => {
     const { resolveSelector, settleOpacity, opacityOf } = visibility;
     await settleOpacity(selectors.map(resolveSelector).filter(el => el !== null));
@@ -63,7 +66,7 @@ async function measureSteady(tools: JSHandle<TextTools>, take: (clip: Clip, scal
   return results;
 }
 
-async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, scale?: number) => Promise<string>, pending: Finding[], reported: string[]): Promise<Result[]> {
+async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, scale?: number) => Promise<string>, pending: Finding[], reported: Reported[]): Promise<Result[]> {
   const state = await tools.evaluateHandle(({ visibility, painter }, { selectors, required, reported, bandPixels, maximumBands }) => {
     const { copies, resolveSelector, textRects, parent, identityFilter } = visibility, modals = visibility.openModals();
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
@@ -156,8 +159,9 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       const scrolls = ({ overflowX, overflowY }: CSSStyleDeclaration, box: Element) => /^(?:auto|scroll)$/.test(overflowY) && box.scrollHeight > box.clientHeight || /^(?:auto|scroll)$/.test(overflowX) && box.scrollWidth > box.clientWidth;
       while (scroller && !scrolls(getComputedStyle(scroller), scroller)) { flat &&= !ownPaint(scroller); scroller = parent(scroller); }
       const view = scroller && flat && !scroller.matches('html, body') ? scroller.getBoundingClientRect() : null;
-      // A box outside the panel, such as an arrow at the end of a row, covers the text only until a user scrolls the panel.
-      const away = !!view && (above.some(node => ownPaint(node) && !scroller!.contains(node)) || lines.some(line => line.top < view.top - 1 || line.bottom > view.bottom + 1 || line.left < view.left - 1 || line.right > view.right + 1));
+      // A box outside the panel, such as an arrow at the end of a row, covers the text only until a user scrolls the panel. The same is true for a heading that sticks to the edge of the panel.
+      const sticks = (node: Element) => { for (let box: Element | null = node; box && box !== scroller; box = parent(box)) if (getComputedStyle(box).position === 'sticky') return !box.contains(el); return false; };
+      const away = !!view && (above.some(node => ownPaint(node) && (!scroller!.contains(node) || sticks(node))) || lines.some(line => line.top < view.top - 1 || line.bottom > view.bottom + 1 || line.left < view.left - 1 || line.right > view.right + 1));
       // A box that moves with the text can hide all of it, such as one fixed bar on another. The pixels show if the text is hidden.
       const buried = lines.every(line => [...new Set(above)].some(node => {
         const box = node.getBoundingClientRect();
@@ -227,20 +231,27 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       state.bands = groups.map(targets => ({ targets, clip: boxOf(targets) }));
       return state.bands.map(({ targets, clip }) => ({ clip, indexes: targets.map(target => target.index) }));
     };
-    // Text without a finding already passed. It shows the result of hidden text when it is fully in view, has the same style, and has no box of its own.
-    const open = new Set(reported.map(selector => resolveSelector(selector)));
-    const agrees = ({ panel, nodes, opacity }: Target) => {
+    // Other text shows the result of hidden text when it is fully in view, has the same style, and has no box of its own.
+    const open = new Map(reported.map(item => [resolveSelector(item.selector), item]));
+    const mates = ({ panel, nodes, opacity }: Target) => {
       const el = nodes[0]?.parentElement;
-      if (!panel || !el || opacity !== 1) return false;
+      if (!panel || !el || opacity !== 1) return [];
       const view = panel.getBoundingClientRect(), look = (node: Element) => { const { webkitTextFillColor, fontSize, fontWeight } = getComputedStyle(node); return [webkitTextFillColor, fontSize, fontWeight].join(); };
-      return [...panel.querySelectorAll('*')].some(node => {
-        if (node === el || open.has(node) || ![...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && /[\p{L}\p{N}]/u.test(child.textContent ?? '')) || !visibility.visible(node) || look(node) !== look(el)) return false;
+      return [...panel.querySelectorAll('*')].filter(node => {
+        if (node === el || ![...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && /[\p{L}\p{N}]/u.test(child.textContent ?? '')) || !visibility.visible(node) || look(node) !== look(el)) return false;
         for (let box: Element | null = node; box && box !== panel; box = parent(box)) if (ownPaint(box)) return false;
         const box = node.getBoundingClientRect();
         return box.left >= view.left && box.right <= view.right && box.top >= view.top && box.bottom <= view.bottom;
       });
     };
-    const state = { agrees, behind, targets, beyond, crowded: targets.filter(target => !separate.includes(target)).map(target => target.index), required, painter, refresh, near, bands: bands.slice(0, maximumBands) };
+    // Text without a finding already passed.
+    const agrees = (target: Target) => mates(target).some(node => !open.has(node));
+    const fails = (target: Target) => {
+      // Other text without a result is not evidence.
+      const items = mates(target).map(node => open.get(node)).filter(item => !item || item.failed);
+      return items.length > 2 && items.every(item => item?.failed) ? items.reduce((a, b) => a!.ratio >= b!.ratio ? a : b)! : null;
+    };
+    const state = { agrees, fails, behind, targets, beyond, crowded: targets.filter(target => !separate.includes(target)).map(target => target.index), required, painter, refresh, near, bands: bands.slice(0, maximumBands) };
     return state;
   }, { selectors: pending.map(item => item.selector), required: pending.map(item => item.requiredContrastRatio!), reported, bandPixels, maximumBands });
   const results: Result[] = [];
@@ -434,19 +445,22 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         results.push(...next);
       }
     }
-    // Text outside the visible part of a panel gets the result of the visible text, when all of that text is readable.
+    // Text outside the visible part of a panel gets the result of the visible text, when all of that text has the same result.
+    const seen = results.length;
     results.push(...await state.evaluate((value, results) => {
       return [...value.targets, ...value.beyond].filter(target => target.away && !results.some(result => result.index === target.index && result.status === 'failed')).flatMap((target): Result[] => {
         const peers = value.targets.filter(other => other.panel === target.panel && !other.away && other.opacity === target.opacity && value.required[other.index] === value.required[target.index] && other.color.join() === target.color.join());
         const judged = peers.map(peer => results.find(result => result.index === peer.index));
         // The hidden text fails too, when each of several texts with its color fails in the same panel.
         if (peers.length > 2 && judged.every(result => result?.status === 'failed')) return [{ ...judged.reduce((a, b) => a!.ratio >= b!.ratio ? a : b)!, index: target.index }];
+        const same = peers.length ? null : value.fails(target);
+        if (same) return [{ index: target.index, status: 'failed', ratio: same.ratio, foreground: same.foreground, background: same.background }];
         const readable = judged.every(result => result?.status === 'passed');
         return readable && (peers.length || value.agrees(target)) ? [{ index: target.index, status: 'passed', ratio: 0, foreground: '', background: '' }] : [];
       });
     }, results));
     // The glyphs of other text are not the background. The pixels cannot show a problem where another text crosses this text.
-    const failed = results.filter(result => result.status === 'failed').map(result => result.index);
+    const failed = results.slice(0, seen).filter(result => result.status === 'failed').map(result => result.index);
     const crossed = failed.length ? await state.evaluate(({ targets }, { failed, tools }) => {
       const { visible, textRects, parent, descendants, opacityOf } = tools.visibility;
       type Box = { left: number; top: number; right: number; bottom: number };

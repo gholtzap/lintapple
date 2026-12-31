@@ -104,7 +104,7 @@ test('captures hide the caret of a field that blinks over other text', async () 
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    await page.setContent(html('main{position:relative}h2{margin:0;width:90px;white-space:nowrap}textarea{position:absolute;top:0;left:70px;height:90px;border:0;padding:0;background:transparent;caret-color:#c00}', '<main><h2>Options for this query</h2><textarea aria-label="Query" autofocus></textarea></main>'));
+    await page.setContent(html('main{position:relative;background:linear-gradient(#fff,#eee)}h2{margin:0;width:90px;white-space:nowrap}textarea{position:absolute;top:0;left:70px;height:90px;border:0;padding:0;background:transparent;caret-color:#c00}', '<main><h2>Options for this query</h2><textarea aria-label="Query" autofocus></textarea></main>'));
     await page.locator('textarea').focus();
     const caret = () => page.evaluate(() => getComputedStyle(document.activeElement!).caretColor);
     await page.evaluate(() => {

@@ -18,6 +18,16 @@ test('text-contrast measures text that is scrolled out of a local region', () =>
   { name: 'covered text', html: region('.far{position:relative}.far i{position:absolute;inset:0;background:#111}', 'Billing<i></i>'), expected: [unresolved] },
 ]));
 
+// The heading sticks to the top of the panel and covers more than half of one link.
+const pages = (color: string) => html(`nav{height:160px;overflow-y:auto;width:200px;line-height:20px;background:#fff}h2{position:sticky;top:0;margin:0;font-size:16px;line-height:30px;background:#fff;box-shadow:0 0 8px 8px #fff;z-index:1}a{display:block;padding:6px 0;color:${color};text-decoration:none}`,
+  `<nav aria-label="Pages"><h2>Pages</h2>${['Kernel setup', 'Boot problems', 'Fan speed', 'Power limits', 'Drivers', 'Display output', 'Sensors', 'Updates'].map((name, i) => `<a href="#p${i}">${name}</a>`).join('')}</nav><script>document.querySelector('nav').scrollTop=51</script>`);
+test('text-contrast measures a link that is partly under a sticky heading', () => auditCases('sticky-heading-contrast', 'text-contrast', [
+  { name: 'readable links', html: pages('#222'), expected: [] },
+  // Only two visible links have the color of the link under the heading. This is not sufficient proof.
+  { name: 'two pale links and the pale link under the heading', html: pages('#222').replace('</style>', 'a:nth-of-type(-n+4){color:#bbb}</style>'), expected: [failed, failed, unresolved, unresolved] },
+  { name: 'pale links', html: pages('#bbb'), expected: Array.from({ length: 8 }, () => failed) },
+]));
+
 const beside = (css: string) => html(`main{position:relative;background:white}p,aside{margin:0;width:300px}aside{position:absolute;top:0;left:20px;height:40px}${css}`, '<main><p>Orders for this month</p><aside></aside></main>');
 test('text-contrast measures text below a transparent box', () => auditCases('overlapped-contrast', 'text-contrast', [
   { name: 'readable text', html: beside(''), expected: [] },
@@ -258,4 +268,13 @@ test('text-contrast measures text behind an open modal on its own background', (
   { name: 'faint text on a gradient', html: notice('color:#aaa;background:linear-gradient(#fff,#eee)'), expected: [failed] },
   { name: 'faint text on a gradient with a separate backdrop', html: notice('color:#aaa;background:linear-gradient(#fff,#eee)', true), expected: [failed] },
   { name: 'backdrop without a dialog', html: notice('color:#222').replace(' role="dialog" aria-modal="true"', ''), expected: [] },
+]));
+
+const menu = (css: string) => html(`nav{position:fixed;top:0;left:0;width:240px;height:100%;background:rgba(26,26,46,.85);backdrop-filter:blur(20px);transform:translateX(-240px);color:rgba(255,255,255,.85)}nav p{margin:0;padding:8px}button{all:unset;padding:8px;opacity:.58}${css}`,
+  '<p>Home</p><nav aria-label="Pages"><p class="far">Guides and tutorials</p><button aria-label="Open the list">❱</button></nav>');
+test('text-contrast measures a closed translucent menu', () => auditCases('closed-translucent-menu', 'text-contrast', [
+  { name: 'readable text and a faded arrow', html: menu(''), expected: [] },
+  { name: 'dark text', html: menu('.far{color:#444}'), expected: [failed] },
+  { name: 'arrow that is too faint', html: menu('button{opacity:.15}'), expected: [failed] },
+  { name: 'text that is too faint', html: menu('.far{opacity:.2}'), expected: [failed] },
 ]));
