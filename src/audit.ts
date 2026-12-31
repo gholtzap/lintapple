@@ -63,6 +63,19 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const suppressed: SuppressedFinding[] = [];
   const allElements = document.body ? [document.body, ...descendants(document.body)] : [];
   const elements = allElements.filter(visible);
+  const places = new Map<Element, { container: Element | ShadowRoot; index: number }>();
+  const setPlaces = (containers: Element[]) => {
+    for (const element of containers) for (const container of [element, element.shadowRoot]) if (container) [...container.children].forEach((child, index) => places.set(child, { container, index }));
+  };
+  // A clock or a live list can put a new element in the place of an element.
+  const current = (el: Element): Element | null => {
+    if (el.isConnected) return el;
+    const place = places.get(el);
+    if (!place) return null;
+    const container = place.container instanceof ShadowRoot ? place.container : current(place.container), next = container?.children[place.index];
+    return next?.isConnected && next.localName === el.localName ? next : null;
+  };
+  setPlaces(allElements);
   if (!elements.length) throw new Error('Page has no visible body. Wait for the interface before checking it.');
   if (elements.length > 20000) throw new Error('Page exceeds the 20000 element limit. Check a smaller page or component.');
   const hovered = allElements.findLast(el => el.matches(':hover'));
@@ -1375,12 +1388,24 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     contrastRatio: { normal: { expected: 4.5 }, large: { expected: 3 } },
     pseudoSizeThreshold: 0.25, shadowOutlineEmMax: 0.2, textStrokeEmMin: 0.03,
   } }] });
-  const contrastResult = await contrast.run(document, {
+  const measure = (context: Parameters<typeof contrast.run>[0]) => contrast.run(context, {
     runOnly: ['color-contrast'], iframes: false, elementRef: true,
     resultTypes: ['violations', 'incomplete'],
   });
-  // The page can remove elements while the engine runs. The remaining checks use the elements that are still present.
-  const present = elements.filter(el => el.isConnected);
+  const contrastResult = await measure(document);
+  // The page can replace elements while the engine runs. Measure the new elements, because their colors can be different.
+  for (let attempt = 0, checked = elements; attempt < 3; attempt++) {
+    const include = [...new Set(checked.filter(el => !el.isConnected).map(current))].filter(el => el !== null);
+    if (!include.length) break;
+    setPlaces([...include.map(parent).filter(el => el !== null), ...include.flatMap(el => [el, ...descendants(el)])]);
+    const again = await measure({ include });
+    for (const result of [...contrastResult.violations, ...contrastResult.incomplete]) result.nodes = result.nodes.filter(node => !include.some(el => composedContains(el, node.element)));
+    contrastResult.violations.push(...again.violations); contrastResult.incomplete.push(...again.incomplete);
+    checked = include;
+  }
+  // The remaining checks use the elements that are still present.
+  const known = new Set(elements);
+  const present = [...new Set(elements.map(current))].filter(el => el !== null).filter(el => known.has(el) || visible(el));
   const inScope = new Set(present);
   // WCAG large text uses the rendered size. axe uses the computed size before CSS zoom.
   const requiredContrast = (el: Element, style: CSSStyleDeclaration) => {
@@ -1794,7 +1819,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       } catch (error) { reportContrast(el, 'unresolved', data, `zoomed text calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
     for (const el of present.filter(el => textRects(el).length && (!el.getBoundingClientRect().width || !el.getBoundingClientRect().height) && !el.closest(':disabled, [aria-disabled="true"]'))) {
-      const style = styles.get(el)!;
+      const style = styleOf(el);
       const required = requiredContrast(el, style);
       const data = { expectedContrastRatio: `${required}:1` };
       const rects = textRects(el);

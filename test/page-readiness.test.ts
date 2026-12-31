@@ -77,6 +77,32 @@ test('URL checks measure content that the page draws after it loads', async t =>
   }));
 });
 
+test('text-contrast measures the element that replaces a checked element', async () => {
+  const browser = await chromium.launch();
+  try {
+    // The page replaces the text at the start of the check, while the engine reads the page, or when the engine is done.
+    for (const [color, expected] of [['#ccc', ['failed']], ['#111', []]] as const) for (const moment of [1, 2, 3]) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      await page.setContent(html('', '<main><p style="color:#bbb">Loading</p></main>'));
+      await page.evaluate(({ color, moment }) => {
+        const main = document.querySelector('main')!, first = main.firstElementChild!, read = Element.prototype.getBoundingClientRect;
+        let turn = 0, queued = false;
+        Element.prototype.getBoundingClientRect = function () {
+          if (this === first && !queued) {
+            queued = true;
+            queueMicrotask(() => { queued = false; if (++turn === moment) main.innerHTML = `<p style="color:${color}">Orders</p>`; });
+          }
+          return read.call(this);
+        };
+      }, { color, moment });
+      const findings = (await checkPage(page)).findings.filter(item => item.rule === 'text-contrast');
+      assert.equal(await page.locator('p').textContent(), 'Orders');
+      assert.deepEqual(findings.map(item => item.status), expected, `${color} at moment ${moment}`);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
 test('URL checks wait for a page that says it is busy', async t => {
   const pages: Record<string, string> = {
     '/busy-region': html('', '<main aria-busy="true"><p style="color:#ccc">Loading</p></main><script>setTimeout(()=>{const main=document.querySelector("main");main.removeAttribute("aria-busy");main.firstElementChild.style.color="#111"},900)</script>'),

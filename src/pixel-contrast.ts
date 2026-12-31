@@ -377,7 +377,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         for (let node: Element | null = el; node; node = parent(node)) opacity *= parseFloat(getComputedStyle(node).opacity);
         return opacity > .1 && !/^rgba\(.*, 0\)$/.test(getComputedStyle(el).webkitTextFillColor);
       };
-      const checked = targets.filter(target => failed.includes(target.index)), found = new Set<number>();
+      const checked = targets.filter(target => failed.includes(target.index) && target.nodes.every(node => node.isConnected)), found = new Set<number>();
       for (const el of descendants(document.body)) {
         if (![...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())) continue;
         const lines = textRects(el).map(({ left, top, right, bottom }) => ({ left: left + scrollX, top: top + scrollY, right: right + scrollX, bottom: bottom + scrollY }));

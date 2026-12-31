@@ -175,7 +175,7 @@ export interface AxeNode { element: Element; any: AxeCheck[]; all: AxeCheck[]; n
 export interface AxeCheck { id: string; message?: string; relatedNodes?: { element?: Element }[]; data?: ContrastData & { messageKey?: string; needsReview?: string } }
 export interface AxeResult { id: string; nodes: AxeNode[]; description: string; help: string; helpUrl: string }
 export interface AxeEngine {
-  run(context: Document, options: { runOnly: string[]; iframes: boolean; elementRef: boolean; rules?: Record<string, { enabled: boolean }>; resultTypes: string[] }): Promise<{ violations: AxeResult[]; incomplete: AxeResult[] }>;
+  run(context: Document | { include: Element[] }, options: { runOnly: string[]; iframes: boolean; elementRef: boolean; rules?: Record<string, { enabled: boolean }>; resultTypes: string[] }): Promise<{ violations: AxeResult[]; incomplete: AxeResult[] }>;
   configure(options: { checks: { id: string; options: { ignoreUnicode: boolean; ignoreLength: boolean; ignorePseudo: boolean; boldValue: number; boldTextPt: number; largeTextPt: number; contrastRatio: { normal: { expected: number }; large: { expected: number } }; pseudoSizeThreshold: number; shadowOutlineEmMax: number; textStrokeEmMin: number } }[] }): void;
   setup(document: Document): void;
   teardown(): void;
