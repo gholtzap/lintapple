@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/SnowLeopard-Elysia/SnowLeopard-Vision",
+ "commit": "053e70d26e30df7f678511af0612a51f3cdd271c",
+ "site": "SnowLeopard-Vision",
+ "base": "/SnowLeopard-Vision",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/SnowLeopard-Vision/"
+ ]
+}

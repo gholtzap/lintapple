@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/little-scale/genmddj",
+ "commit": "fc97803263def30c8f1bdc456f3bf720a4204099",
+ "site": "genmddj",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

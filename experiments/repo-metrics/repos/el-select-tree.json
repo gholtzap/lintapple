@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/yujinpan/el-select-tree",
+ "commit": "aa68210c24af191d02c9f179833a35f3cc33d0c1",
+ "site": "el-select-tree",
+ "base": "/el-select-tree",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/el-select-tree/",
+  "/el-select-tree/README.html"
+ ]
+}

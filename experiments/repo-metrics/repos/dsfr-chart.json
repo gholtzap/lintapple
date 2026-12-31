@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/GouvernementFR/dsfr-chart",
+ "commit": "f36187ce0069e190280817df0d680a4176887a26",
+ "site": "dsfr-chart",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/"
+ ]
+}

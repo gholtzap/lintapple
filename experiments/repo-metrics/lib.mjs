@@ -63,7 +63,7 @@ export async function freeze(context) {
       delete headers['content-encoding']; delete headers['content-length'];
       writeFileSync(key, body); writeFileSync(key + '.json', JSON.stringify({ url: route.request().url(), status: r.status(), headers }));
       await route.fulfill({ status: r.status(), headers, body });
-    } catch (e) { writeFileSync(key + '.json', JSON.stringify({ url: route.request().url(), failed: String(e).slice(0, 200) })); await route.abort().catch(() => {}); }
+    } catch (e) { /* The browser closed during the request. The next visit can record it. */ if (/disposed|has been closed/.test(String(e))) return; writeFileSync(key + '.json', JSON.stringify({ url: route.request().url(), failed: String(e).slice(0, 200) })); await route.abort().catch(() => {}); }
   });
 }
 // checkUrl starts its own browser. Freeze its contexts without changing the checker.

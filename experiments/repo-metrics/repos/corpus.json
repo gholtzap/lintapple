@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/jamiewilson/corpus",
+ "commit": "4adee606413a0aecd391f65726163dcb6a2f6672",
+ "site": "corpus",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

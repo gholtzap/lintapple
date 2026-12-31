@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/ValentinH/react-easy-crop",
+ "commit": "14597dbed0b76b92e7e6effce42eaaeccc203734",
+ "site": "react-easy-crop",
+ "base": "/react-easy-crop",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/react-easy-crop/",
+  "/react-easy-crop/docs/styling.html",
+  "/react-easy-crop/docs/examples/output.html",
+  "/react-easy-crop/docs/known-issues.html",
+  "/react-easy-crop/docs/getting-started.html",
+  "/react-easy-crop/docs/props.html"
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/Tucsky/aggr",
+ "commit": "f64ee393ec5dc7a7c36ce31b7c2862cb65a70676",
+ "site": "aggr",
+ "base": "/aggr",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/aggr/"
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/xonsh/awesome-xontribs",
+ "commit": "0674d19dcde53c206b88806d552cf1552bd92d97",
+ "site": "awesome-xontribs",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

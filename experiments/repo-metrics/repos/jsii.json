@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/aws/jsii",
+ "commit": "6aa6c79ffc70932ca3f3e73be2160ad9cd0d8af1",
+ "site": "jsii",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/specification/compliance-suite/02-classes/",
+  "/user-guides/lib-author/",
+  "/user-guides/lib-author/hints/",
+  "/user-guides/lib-user/language-specific/python/",
+  "/specification/compliance-suite/05-collections/"
+ ]
+}

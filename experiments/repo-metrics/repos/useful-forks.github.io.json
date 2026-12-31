@@ -1,0 +1,12 @@
+{
+  "url": "https://github.com/useful-forks/useful-forks.github.io",
+  "commit": "e59637e34da0b71b6ae1bde2ad314870e41a3142",
+  "site": "useful-forks.github.io",
+  "base": "",
+  "schemes": [
+    "light"
+  ],
+  "routes": [
+    "/"
+  ]
+}

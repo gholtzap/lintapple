@@ -1,0 +1,16 @@
+{
+ "url": "https://github.com/kawaii-ghost/linux-x64-asm",
+ "commit": "a10d3f97b0127289095eaf81c01cd451f8f2e0fc",
+ "site": "linux-x64-asm",
+ "base": "/linux-x64-asm",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/linux-x64-asm/",
+  "/linux-x64-asm/x/2.Ukuran-data-memori-statis-register.md.html",
+  "/linux-x64-asm/x/3. Mengambil Input dan Mencetaknya.md.html",
+  "/linux-x64-asm/x/1.Perkenalan.md.html",
+  "/linux-x64-asm/x/4. Instruksi Aritmatika serta basic debugging.md.html"
+ ]
+}
