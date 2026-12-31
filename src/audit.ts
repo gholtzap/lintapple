@@ -918,9 +918,37 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (edges.length)
       add('content-overflow', control, edges.map(([edge, amount]) => `${edge} text overflow ${Number(amount.toFixed(2))}px`).join(', '), 'label text inside the painted control', 'Use a minimum height instead of a fixed height, or give the label enough width to stay on one line.');
   }
+  // The corners of a polygon clip in the window. A rotated or scaled box has no simple corners.
+  const polygonCorners = (el: Element) => {
+    const points = /^polygon\((?:(?:nonzero|evenodd), )?(.*)\)(?: border-box)?$/.exec(styleOf(el).clipPath)?.[1].split(/, ?/);
+    if (!points || !(el instanceof HTMLElement)) return null;
+    const box = el.getBoundingClientRect();
+    if (Math.abs(box.width - el.offsetWidth) > 1 || Math.abs(box.height - el.offsetHeight) > 1) return null;
+    const place = (value: string, size: number) => {
+      const [, percent, , sign, pixels] = /^(?:calc\()?(-?[\d.]+)(%|px)(?: ([+-]) ([\d.]+)px\))?$/.exec(value) ?? [], unit = value.match(/%|px/)?.[0];
+      return percent === undefined ? NaN : parseFloat(percent) * (unit === '%' ? size / 100 : 1) + (pixels ? parseFloat(pixels) * (sign === '-' ? -1 : 1) : 0);
+    };
+    const corners = points.map(point => { const [x, y] = point.match(/calc\([^)]*\)|\S+/g) ?? []; return { x: box.left + place(x ?? '', box.width), y: box.top + place(y ?? '', box.height) }; });
+    return corners.length > 2 && corners.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y)) ? corners : null;
+  };
+  // Check that a rectangle is fully inside the polygon. No corner of the polygon is then in the rectangle.
+  const insidePolygon = (corners: { x: number; y: number }[], { left, right, top, bottom }: Bounds) => {
+    const within = (x: number, y: number) => corners.reduce((inside, a, index) => {
+      const b = corners[(index + 1) % corners.length];
+      return (a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x ? !inside : inside;
+    }, false);
+    const steps = [.01, .25, .5, .75, .99];
+    return !corners.some(({ x, y }) => x > left + 1 && x < right - 1 && y > top + 1 && y < bottom - 1) &&
+      steps.every(across => steps.every(down => within(left + (right - left) * across, top + (bottom - top) * down)));
+  };
   const shapeBounds = (el: Element): Bounds | null => {
     const value = styleOf(el).clipPath;
     if (value === 'none') return null;
+    const corners = polygonCorners(el);
+    if (corners) {
+      const xs = corners.map(({ x }) => x), ys = corners.map(({ y }) => y);
+      return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+    }
     const match = /^inset\(([^()]*)\)(?: border-box)?$/.exec(value);
     const values = match?.[1].split(/\s+round\s+/)[0].trim().split(/\s+/);
     if (!(el instanceof HTMLElement) || !values?.length || values.length > 4 || values.some(value => !/^-?[\d.]+(?:px|%)$/.test(value))) return null;
@@ -936,7 +964,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (!(node instanceof Element) || !visible(node)) return [];
     return styleOf(node).display === 'contents' ? contentsBoxes(node) : [node.getBoundingClientRect()];
   });
-  const reachableSize = (el: Element) => {
+  const reachableSize = (el: Element, minimum: number) => {
     let { left, right, top, bottom }: Bounds = el.getBoundingClientRect();
     let split = false;
     if (styleOf(el).display === 'contents') {
@@ -958,6 +986,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       left = Math.max(left, ownShape.left); right = Math.min(right, ownShape.right);
       top = Math.max(top, ownShape.top); bottom = Math.min(bottom, ownShape.bottom);
     }
+    // A square of the minimum size inside the shape is a sufficient hit area. The shape of a parent must not cut the control.
+    const across = (left + right) / 2, down = (top + bottom) / 2, own = el.getBoundingClientRect();
+    const square = { left: across - minimum / 2, right: across + minimum / 2, top: down - minimum / 2, bottom: down + minimum / 2 };
+    const cutByShape = ancestors.some(node => { const corners = polygonCorners(node); return !!corners && !insidePolygon(corners, node === el ? square : own); });
     let maxWidth = Math.max(0, right - left), maxHeight = Math.max(0, bottom - top);
     // Carry reachable positions out through nested scrollports without scrolling the app.
     for (const node of ancestors.slice(1)) {
@@ -984,24 +1016,25 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       maxWidth = Math.min(maxWidth, Math.max(0, right - left));
       maxHeight = Math.min(maxHeight, Math.max(0, bottom - top));
     }
-    const unresolved = ancestors.some(node => styleOf(node).clipPath !== 'none' && !shapeBounds(node));
+    const small = maxWidth + .1 < minimum || maxHeight + .1 < minimum;
+    const unresolved = ancestors.some(node => styleOf(node).clipPath !== 'none' && !shapeBounds(node)) || cutByShape && !small;
     return { width: maxWidth, height: maxHeight, unresolved, split };
   };
   for (const el of controls) {
-    const rect = reachableSize(el);
+    const minimum = policy.controlSizeRules.find(rule => el.matches(rule.selector) && innerWidth >= (rule.minViewportWidth ?? 1) && innerWidth <= (rule.maxViewportWidth ?? 10000))?.minSize ?? policy.minControlSize;
+    const rect = reachableSize(el, minimum);
     if (rect.split) {
       add('control-size', el, 'display: contents hit area has several boxes', 'a measurable control hit area', 'Review the control hit area. Give the control its own box to make it measurable.', undefined, { status: 'unresolved' });
       continue;
     }
     if (rect.unresolved) add('control-size', el, 'clip-path hit area could not be measured', 'a measurable control hit area', 'Review the clipped control hit area.', undefined, { status: 'unresolved' });
-    const minimum = policy.controlSizeRules.find(rule => el.matches(rule.selector) && innerWidth >= (rule.minViewportWidth ?? 1) && innerWidth <= (rule.maxViewportWidth ?? 10000))?.minSize ?? policy.minControlSize;
     if (rect.width + 0.1 < minimum || rect.height + 0.1 < minimum)
       add('control-size', el, `${Number(rect.width.toFixed(2))} × ${Number(rect.height.toFixed(2))}px`, `at least ${minimum}px in each dimension`, 'Increase the control hit area.');
   }
   for (const el of elements) {
     const rule = policy.iconSizeRules.find(rule => el.matches(rule.selector));
     if (!rule) continue;
-    const rect = reachableSize(el);
+    const rect = reachableSize(el, policy.minControlSize);
     if (rect.unresolved) add('icon-size', el, 'clip-path bounds could not be measured', 'measurable icon bounds', 'Review the clipped icon bounds.', undefined, { status: 'unresolved' });
     if (!rule.sizes.some(size => Math.abs(rect.width - size) <= 0.1 && Math.abs(rect.height - size) <= 0.1))
       add('icon-size', el, `${Number(rect.width.toFixed(2))} × ${Number(rect.height.toFixed(2))}px`, `a square icon of one of ${rule.sizes.join(', ')}px`, 'Use an allowed icon size. Check the rendered width, height, borders, and transforms.');
@@ -1400,8 +1433,17 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   for (const family of new Set([...document.fonts].filter(font => font.status === 'error').map(font => font.family))) {
     add('font-loading', root, `failed font ${family}`, 'all requested font files to load', 'Fix the font URL or font file.');
   }
+  // The browser gives a failed image with an empty alt an empty box and shows no icon. A block or a flex item keeps the size from its CSS. A tracking image is only 1px.
+  const lostPicture = (el: Element) => {
+    if (!(el instanceof HTMLImageElement) || el.alt || visible(el) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    // A link that contains only the image also has an empty box.
+    let holder = parent(el);
+    while (holder && !visible(holder) && styleOf(holder).overflow === 'visible' && !holder.textContent?.trim()) holder = parent(holder);
+    const sizes = el.computedStyleMap();
+    return !!holder && visible(holder) && ['width', 'height'].some(side => { const size = sizes.get(side); return size instanceof CSSUnitValue && (size.unit === 'px' ? size.value >= 12 : size.unit === 'percent' && size.value > 0); });
+  };
   // An image without a source, or a lazy image that has not started, is not a failed image.
-  const failedImages = await Promise.all(elements.filter((el): el is HTMLImageElement => el instanceof HTMLImageElement && el.complete && !el.naturalWidth && !!el.currentSrc && !visuallyHidden(el))
+  const failedImages = await Promise.all([...elements, ...allElements.filter(lostPicture)].filter((el): el is HTMLImageElement => el instanceof HTMLImageElement && el.complete && !el.naturalWidth && !!el.currentSrc && !visuallyHidden(el) && Math.max(el.offsetWidth, el.offsetHeight) > 2)
     .map(async el => { try { await el.decode(); return null; } catch { return el; } }));
   for (const el of failedImages) {
     // The app can replace a failed source while the browser decodes it.
@@ -1854,15 +1896,19 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     // A row of a wheel turns to the middle, where no layer fades it.
     const wheel = contextFor(el).clips.find(clip => wheelRow(el, clip))?.element, rows = wheel && closest(el, '[role="listbox"]');
     if (!scrolled && !overlapped && !wheel) return null;
-    if (style.textShadow !== 'none' || parseFloat(style.webkitTextStrokeWidth) > 0 || style.backgroundClip.includes('text')) return null;
+    // A faint shadow, such as the shadow of a code highlighter, can change the background a little. The background beside it decides, but the text must also be readable on the shadow.
+    const shadows = (style.textShadow.match(/rgba?\([^)]*\)/g) ?? []).map(shadow => new color.Color().parseString(shadow));
+    if (style.textShadow !== 'none' && !shadows.length || shadows.some(({ alpha }) => alpha > .3) || parseFloat(style.webkitTextStrokeWidth) > 0 || style.backgroundClip.includes('text')) return null;
     // Only a box that paints can change the background. A box outside the scroll region matters only where the region shows the text.
     const shown = area ? rects.map(rect => ({ left: Math.max(rect.left, area.left), right: Math.min(rect.right, area.right), top: Math.max(rect.top, area.top), bottom: Math.min(rect.bottom, area.bottom) })) : rects;
     if (someNear(presentNear([...rects, ...shown]), node => !node.contains(el) && (scroller?.contains(node) ? rects : shown).some(rect => meets(boxOf(node), rect)) && paints(node) && !(wheel?.contains(node) && !rows?.contains(node)) && !behindCard(node, el, rects) && !scrollsAway(node, el, rects) && !separated(node, el, rects) && !modalLayer(node, el))) return null;
     const text = new color.Color().parseString(style.webkitTextFillColor || style.color);
-    const results = layeredBackgrounds(el, rects)?.map(background => {
+    const backgrounds = layeredBackgrounds(el, rects);
+    const results = backgrounds?.map(background => {
       const foreground = color.flattenColors(text, background);
       return { ratio: color.getContrast(background, foreground), foreground: foreground.toHexString(), background: background.toHexString() };
     }).sort((a, b) => b.ratio - a.ratio);
+    if (results?.every(({ ratio }) => ratio >= required) && backgrounds!.some(background => shadows.some(shadow => { const veil = color.flattenColors(shadow, background); return color.getContrast(veil, color.flattenColors(text, veil)) < required; }))) return null;
     // The result is certain when the text passes, or fails, on each of the colors.
     return results?.length && results.every(({ ratio }) => ratio >= required === results[0].ratio >= required) ? results[0] : null;
   };

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { checkPage } from '../src/index.js';
+import { finding } from '../src/report.js';
+import { measureTextContrast } from '../src/pixel-contrast.js';
 import { auditCases, html } from './audit-cases.js';
 
 const fade = 'background:linear-gradient(#fff,#ddd)';
@@ -22,6 +24,9 @@ test('text-contrast measures painted pixels when the background has no computed 
   { name: 'text with a shadow needs review', html: html('', `<p style="${fade};color:#bbb;text-shadow:0 0 2px #000">Project details</p>`), expected: ['unresolved'] },
   { name: 'readable text with a light glow', html: html('', `<p style="${fade};color:#111;text-shadow:0 0 5px rgba(255,255,255,.8)">Project details</p>`), expected: [] },
   { name: 'pale text with a faint glow', html: html('', `<p style="${fade};color:#bbb;text-shadow:0 0 8px rgba(255,255,255,.12)">Project details</p>`), expected: ['failed'] },
+  // Code highlighters often add this shadow to code on a dark background.
+  { name: 'readable code with a shadow', html: html('', `<p style="background:linear-gradient(#272822,#2d2e28);color:#a6e22e;text-shadow:0 1px rgba(0,0,0,.3)">Project details</p>`), expected: [] },
+  { name: 'dark code with a shadow', html: html('', `<p style="background:linear-gradient(#272822,#2d2e28);color:#b3204f;text-shadow:0 1px rgba(0,0,0,.3)">Project details</p>`), expected: ['failed'] },
   { name: 'readable text with a faint shadow', html: html('', `<p style="${fade};color:#111;text-shadow:0 1px 2px rgba(0,0,0,.2)">Project details</p>`), expected: [] },
   { name: 'faint text that a gradient hides at one end', html: html('', '<p style="background:linear-gradient(90deg,#ccc,#fff);color:#eef6ff;width:max-content">Project details for this month</p>'), expected: ['failed'] },
   { name: 'text over a copy of itself needs review', html: html('', '<div style="position:relative;background:#111"><p aria-hidden="true" style="position:absolute;inset:0;color:#5fd5b6">Project details</p><p style="position:relative;color:#fff">Project details</p></div>'), expected: ['unresolved'] },
@@ -199,3 +204,20 @@ test('text-contrast measures a placeholder beside a key hint in the same field',
   { name: 'readable placeholder', html: hinted('#333'), expected: [] },
   { name: 'pale placeholder', html: hinted('rgba(54,54,54,.3)'), expected: ['failed'] },
 ]));
+
+const neon = (color: string, glow: string) => html(`html{background:#0a0a0f}main{background:linear-gradient(#0a0a0f,#12121a);padding:24px}a{color:rgb(${color});text-shadow:0 0 10px rgba(${color.replaceAll(' ', ', ')}, ${glow});font:16px/24px system-ui;text-decoration:none}`, '<main><a href="/new">Release notes for version 5</a></main>');
+test('text-contrast measures text with a soft glow in its own color', () => auditCases('soft-glow', 'text-contrast', [
+  { name: 'readable text', html: neon('255 0 170', '.5'), expected: [] },
+  { name: 'dark text', html: neon('120 20 90', '.5'), expected: ['failed'] },
+]));
+
+test('text-contrast keeps the report when the page has no time left', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(neon('255 0 170', '.5'));
+    const pending = [{ ...finding('text-contrast', 'main > a', 'contrast could not be measured', 'text contrast of at least 4.5:1', 'Review the text.'), status: 'unresolved' as const, requiredContrastRatio: 4.5 }];
+    assert.deepEqual(await measureTextContrast(page, pending, performance.now() + 100), pending);
+    assert.deepEqual(await measureTextContrast(page, pending), []);
+  } finally { await browser.close(); }
+});

@@ -53,8 +53,8 @@ export function createTextPainter() {
       hidden = sheet;
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     },
-    // A highlight cannot reach the text of a field. A field selector, such as #name::placeholder, repaints it.
-    paint: async (nodes: Node[], color: string, fields: { root: Node; selector: string }[] = []) => {
+    // A highlight cannot reach the text of a field. A field selector, such as #name::placeholder, repaints it. A highlight also cannot remove the glow of a text.
+    paint: async (nodes: Node[], color: string, fields: { root: Node; selector: string; glows?: boolean }[] = []) => {
       const ranges = nodes.map(node => { const range = document.createRange(); range.selectNodeContents(node); return range; });
       const highlight = new Highlight(...ranges);
       highlight.priority = 2147483647;
@@ -65,7 +65,7 @@ export function createTextPainter() {
         const sheet = sheets.get(root) ?? new CSSStyleSheet();
         const paint = `color:${color}!important;-webkit-text-fill-color:${color}!important`;
         // The caret of a field can blink over other text between two captures.
-        const page = [root === document ? ':focus,:focus *{caret-color:transparent!important}' : '', ...fields.filter(field => field.root === root).map(field => `${field.selector}{${paint};transition:none!important}`)].join('');
+        const page = [root === document ? ':focus,:focus *{caret-color:transparent!important}' : '', ...fields.filter(field => field.root === root).map(field => `${field.selector}{${field.glows ? 'text-shadow:none!important' : paint};transition:none!important}`)].join('');
         sheet.replaceSync(`::highlight(${name}){${paint}}${page}`);
         // Constructed sheets also work under a strict content security policy.
         sheets.set(root, sheet);

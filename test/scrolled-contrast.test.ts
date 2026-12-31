@@ -340,3 +340,10 @@ test('text-contrast measures a bar link that ends outside the window on its own 
   { name: 'readable link', html: wide(''), expected: [] },
   { name: 'pale link', html: wide('.bar .last{color:#456}'), expected: [failed] },
 ]));
+
+const highlighted = (color: string) => html(`pre{margin:0;overflow:auto;background:#272822;color:#f8f8f2;text-shadow:0 1px rgba(0,0,0,.3);font:14px/21px monospace}code{display:block;overflow:auto;padding:12px;white-space:pre}i{font-style:normal;color:${color}}`, `<pre><code tabindex="0">${'const article = '.repeat(12)}<i>articleId</i></code></pre>`);
+test('text-contrast measures code with a faint shadow outside its scroll region', () => auditCases('code-shadow', 'text-contrast', [
+  { name: 'readable code', html: highlighted('#a6e22e'), expected: [] },
+  { name: 'dark code', html: highlighted('#b3204f'), expected: [failed] },
+  { name: 'code that is readable only on the shadow', html: highlighted('#f92672'), expected: [failed] },
+]));

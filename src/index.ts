@@ -158,13 +158,13 @@ async function checkDocument(page: Page | Frame, policy: Policy, options: PageCh
   if (remaining < 1) throw new Error('Page checks exceeded the time limit.');
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([auditPage(page, policy, options), new Promise<never>((_, reject: (reason?: unknown) => void) => {
+    return await Promise.race([auditPage(page, policy, options, performance.now() + remaining), new Promise<never>((_, reject: (reason?: unknown) => void) => {
       timer = setTimeout(() => reject(new Error('Page checks exceeded the time limit.')), remaining);
     })]);
   } finally { clearTimeout(timer); }
 }
 
-async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckOptions): Promise<PageReport> {
+async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckOptions, deadline = Infinity): Promise<PageReport> {
   const svgContrast = await svgTextContrast(page, options.scope);
   const textOverlaps = await findTextOverlaps(page);
   const frame = 'mainFrame' in page ? page.mainFrame() : page;
@@ -177,7 +177,7 @@ async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckO
     // Text on other text has no single background, also in the captured pixels. The overlap is the problem to fix.
     const overlapping = new Set(result.findings.filter(item => item.rule === 'text-overlap').flatMap(item => [item.selector, item.relatedSelector]));
     result.findings = result.findings.filter(item => item.rule !== 'text-contrast' || item.status !== 'unresolved' || !overlapping.has(item.selector));
-    result.findings = await measureTextContrast(page, result.findings);
+    result.findings = await measureTextContrast(page, result.findings, deadline);
     const descendants = (parent: Frame): Frame[] => parent.childFrames().flatMap(child => [child, ...descendants(child)]);
     const path = (frame: Frame): string => {
       const parent = frame.parentFrame();
