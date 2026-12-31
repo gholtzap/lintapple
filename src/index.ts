@@ -3,7 +3,10 @@ import type { Policy, PageReport, InteractionPlan, InteractionReport, CheckOptio
 import policyDefaults from '../ui-policy.json' with { type: 'json' };
 export type * from './types.js';
 import { launchBrowser, openPage, waitForPageLayout } from './browser.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, appendFileSync } from 'node:fs';
+import { chromium as probe } from 'playwright';
+export const tally = (kind: string) => appendFileSync('/tmp/lintapple-tally', `${kind}\t${process.env.LT_TEST ?? '-'}\n`);
+if (process.argv[1]?.includes('bin/lintapple')) { tally('cli'); const launch = probe.launch.bind(probe); probe.launch = async options => { tally('launch'); return launch(options); }; }
 import { fileURLToPath } from 'node:url';
 import { audit } from './audit.js';
 import { auditAccessibility } from './accessibility.js';
@@ -44,10 +47,10 @@ async function takeTools(page: Page | Frame, frame: Frame): Promise<JSHandle<Pag
   // Checks that overlap must not share an engine, because a run changes its state.
   idleTools.delete(frame);
   if (idle) {
-    try { await idle.evaluate(tools => tools.contrast.reset()); return idle; }
+    try { await idle.evaluate(tools => tools.contrast.reset()); tally('repeat'); return idle; }
     catch { await idle.dispose(); /* The document was replaced. */ }
   }
-  return page.evaluateHandle<PageTools>(toolSource());
+  tally(process.argv[1]?.includes('bin/lintapple') ? 'first-cli' : 'first'); return page.evaluateHandle<PageTools>(toolSource());
 }
 
 export const ruleIds = ['font-family', 'font-size', 'copy', 'broken-text', 'control-size', 'control-gap', 'control-inset', 'control-content-gap', 'content-inset', 'icon-size', 'image-framing', 'layout-gap', 'layout-separation', 'layout-alignment', 'layout-stability', 'tabular-numbers', 'numeric-alignment', 'nested-radius', 'root-background', 'horizontal-overflow', 'viewport-bounds', 'content-clipping', 'content-overflow', 'text-overlap', 'text-contrast', 'font-loading', 'image-loading', 'image-distortion', 'accessible-name', 'form-label', 'aria-reference', 'label-consistency', 'control-state', 'keyboard-operation', 'focus-visible', 'focus-obscured', 'dialog-focus', 'icon-button-tooltip', 'native-tooltip-conflict', 'target-size'] as const;

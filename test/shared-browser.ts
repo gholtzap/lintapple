@@ -1,4 +1,7 @@
-import { after } from 'node:test';
+import { after, beforeEach } from 'node:test';
+import { appendFileSync } from 'node:fs';
+beforeEach(t => { process.env.LT_TEST = 'name' in t ? t.name : '-'; process.env.LT_START = String(Date.now()); });
+const tally = (kind: string) => appendFileSync('/tmp/lintapple-tally', `${kind}\t${process.env.LT_TEST ?? '-'}\n`);
 import { chromium } from 'playwright';
 import type { Browser, BrowserContext, LaunchOptions } from 'playwright';
 
@@ -13,7 +16,7 @@ const launch = chromium.launch.bind(chromium);
 const shared = new Map<string, Promise<Browser>>();
 
 const start = (options: LaunchOptions, key: string): Promise<Browser> => {
-  const browser = launch(options);
+  tally('launch'); const browser = launch(options);
   shared.set(key, browser);
   const forget = () => { if (shared.get(key) === browser) shared.delete(key); };
   browser.then(value => value.on('disconnected', forget), forget);
@@ -26,7 +29,7 @@ chromium.launch = async (options: LaunchOptions = {}): Promise<Browser> => {
   const browser = await (shared.get(key) ?? start(options, key));
   const own = new Set<BrowserContext>();
   const newContext: Browser['newContext'] = async contextOptions => {
-    const context = await browser.newContext(contextOptions);
+    tally('context'); const context = await browser.newContext(contextOptions);
     own.add(context);
     context.on('close', () => own.delete(context));
     return context;

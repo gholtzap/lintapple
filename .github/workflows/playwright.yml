@@ -108,6 +108,7 @@ jobs:
             wait "$pid" || result=1
           done
           cat test-results/ci-tests-*.log
+          sed 's/^/TALLY /' <(sort /tmp/lintapple-tally | uniq -c)
           exit "$result"
       - name: Run Playwright against the same build
         run: bun run test:playwright:built
