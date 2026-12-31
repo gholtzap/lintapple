@@ -20,6 +20,7 @@ test('text-contrast measures painted pixels when the background has no computed 
   { name: 'pale text with a thin glow in its color', html: html('', `<p style="${fade};color:#bbb;text-shadow:0 0 .25px currentcolor">Project details</p>`), expected: ['failed'] },
   { name: 'readable text with a thin glow in its color', html: html('', `<p style="${fade};color:#111;text-shadow:0 0 .25px currentcolor">Project details</p>`), expected: [] },
   { name: 'text with a shadow needs review', html: html('', `<p style="${fade};color:#bbb;text-shadow:0 0 2px #000">Project details</p>`), expected: ['unresolved'] },
+  { name: 'readable text with a light glow', html: html('', `<p style="${fade};color:#111;text-shadow:0 0 5px rgba(255,255,255,.8)">Project details</p>`), expected: [] },
   { name: 'pale text with a faint glow', html: html('', `<p style="${fade};color:#bbb;text-shadow:0 0 8px rgba(255,255,255,.12)">Project details</p>`), expected: ['failed'] },
   { name: 'readable text with a faint shadow', html: html('', `<p style="${fade};color:#111;text-shadow:0 1px 2px rgba(0,0,0,.2)">Project details</p>`), expected: [] },
   { name: 'faint text that a gradient hides at one end', html: html('', '<p style="background:linear-gradient(90deg,#ccc,#fff);color:#eef6ff;width:max-content">Project details for this month</p>'), expected: ['failed'] },
@@ -127,4 +128,11 @@ test('contrast measures faded text over a gradient', () => auditCases('faded-gra
   { name: 'faint', html: html('div{background:linear-gradient(#159957,#155799)}p{color:#fff;opacity:.5}', '<div><p>Project details and history</p></div>'), expected: ['failed'] },
   { name: 'faded group with its own background', html: html('div{background:linear-gradient(#036,#024)}p{color:#fff;background:#111;opacity:.8}p span{background:linear-gradient(#111,#222)}', '<div><p><span>Project details and history</span></p></div>'), expected: [] },
   { name: 'faint text in a faded group with its own background', html: html('div{background:linear-gradient(#036,#024)}p{color:#555;background:#111;opacity:.8}p span{background:linear-gradient(#111,#222)}', '<div><p><span>Project details and history</span></p></div>'), expected: ['failed'] },
+]));
+
+const picture = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#335"/></svg>')}")`;
+const wide = (color: string, css = '') => html(`body{margin:0}main{width:2600px;background:${picture};color:${color}}p{padding:20px 0 20px 2200px}${css}`, '<main><p>Project details</p></main>');
+test('text-contrast measures text that a user scrolls to sideways', () => auditCases('sideways-contrast', 'text-contrast', [
+  { name: 'readable text', html: wide('#fff'), expected: [] },
+  { name: 'pale text', html: wide('#667'), expected: ['failed'] },
 ]));

@@ -73,7 +73,10 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     type Target = { panel: Element | null; away: boolean; buried: boolean; index: number; nodes: Node[]; field: string; color: number[]; alpha: number; opacity: number; glow: boolean; halo: boolean; exact: boolean; gradient: boolean; twin: boolean; tucked: boolean; alone: boolean; renewed: boolean; unclear: boolean; covers: { left: number; top: number; right: number; bottom: number }[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
     // Text outside the window has no pixels. It can only get the result of other text in its panel.
     const targets: Target[] = [], beyond: Target[] = [], behind: number[] = [];
-    const bandHeight = bandPixels / document.documentElement.clientWidth / devicePixelRatio ** 2;
+    // A user can scroll a wide page sideways to its other text.
+    const root = document.documentElement, cuts = [root, document.body].some(box => /^(?:hidden|clip)$/.test(getComputedStyle(box).overflowX));
+    const pageWidth = cuts ? root.clientWidth : Math.max(root.clientWidth, Math.min(root.scrollWidth, 4000));
+    const bandHeight = bandPixels / pageWidth / devicePixelRatio ** 2;
     const images = [...document.images].filter(image => !image.complete).map(image => image.getBoundingClientRect());
     const supported = painter.supported && !!context;
     const ownPaint = (node: Element) => [undefined, '::before', '::after'].some(pseudo => { const paint = getComputedStyle(node, pseudo); return paint.backgroundImage !== 'none' || !/^rgba\(.*, 0\)$/.test(paint.backgroundColor); });
@@ -98,10 +101,11 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       // A gradient clipped to transparent text gives each part of the glyphs its own color.
       const gradient = style.backgroundClip.split(', ').every(clip => clip === 'text') && style.backgroundImage !== 'none' && style.textShadow === 'none' && /^rgba\(.*, 0\)$/.test(style.webkitTextFillColor);
       // An outline in another color is a part of the background. The text passes only when it is readable on the outline and beside it.
-      const halo = !glow && /^(?:rgb\([^)]*\)(?: -?[01]px){2} [01]px(?:, )?)+$/.test(style.textShadow);
       // A faint shadow stays in each capture, so the measured background includes it.
       const shadows = style.textShadow.match(/rgba?\([^)]*\)/g) ?? [];
       const faint = shadows.length > 0 && shadows.every(shadow => { const alpha = /^rgba\(.*, ([\d.]+)\)$/.exec(shadow); return !!alpha && parseFloat(alpha[1]) <= .2; });
+      // Each other shadow is also a part of the background.
+      const halo = !glow && !faint && style.textShadow !== 'none';
       let plain = (style.textShadow === 'none' || glow || halo || faint) && parseFloat(style.webkitTextStrokeWidth) === 0 && (gradient || !style.backgroundClip.includes('text')) &&
         (!!input || ['::first-line', '::first-letter'].every(pseudo => getComputedStyle(el, pseudo).webkitTextFillColor === style.webkitTextFillColor));
       // Opacity fades the text only, when no box inside the faded group paints a background. A mask, such as the faded end of a row, can then only make text lighter.
@@ -150,7 +154,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       const covers = [...new Set(above)].filter(node => { const box = getComputedStyle(node); return /^rgb\(/.test(box.backgroundColor) && box.opacity === '1'; })
         .map(node => node.getBoundingClientRect()).map(box => ({ left: box.left + scrollX - 4, top: box.top + scrollY - 4, right: box.right + scrollX + 4, bottom: box.bottom + scrollY + 4 }));
       const rects = lines.map(rect => ({ left: rect.left + scrollX, top: rect.top + scrollY, right: rect.right + scrollX, bottom: rect.bottom + scrollY }))
-        .filter(rect => rect.right > 0 && rect.bottom > 0 && rect.left < document.documentElement.clientWidth);
+        .filter(rect => rect.right > 0 && rect.bottom > 0 && rect.left < pageWidth);
       const top = Math.min(...rects.map(rect => rect.top)), bottom = Math.max(...rects.map(rect => rect.bottom));
       // Transparent text usually has another paint source.
       if (!color[3] && !gradient || !lines.length || bottom - top > bandHeight) continue;
@@ -170,7 +174,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       // Text can be behind a drawing that moves with it, or almost fully outside the page. The pixels show if a part of it is visible.
       const drawn = [...new Set(above)].filter(node => (ownPaint(node) || node.matches('canvas, img, video, iframe, svg')) && pinned(node) === pinned(el)).map(node => node.getBoundingClientRect());
       tucked ||= lines.every(line => {
-        const left = Math.max(line.left, -scrollX), right = Math.min(line.right, document.documentElement.clientWidth - scrollX), top = Math.max(line.top, -scrollY);
+        const left = Math.max(line.left, -scrollX), right = Math.min(line.right, pageWidth - scrollX), top = Math.max(line.top, -scrollY);
         return right - left < (line.right - line.left) / 4 || line.bottom <= top || drawn.some(box => box.left <= left + 1 && box.right >= right - 1 && box.top <= top + 1 && box.bottom >= line.bottom - 1);
       });
       const nodes = [...el.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
@@ -187,7 +191,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       if (!group.length) return;
       const rects = group.flatMap(target => target.rects);
       const x = Math.max(0, Math.floor(Math.min(...rects.map(rect => rect.left)))), y = Math.max(0, Math.floor(Math.min(...rects.map(rect => rect.top))));
-      const right = Math.min(document.documentElement.clientWidth, Math.ceil(Math.max(...rects.map(rect => rect.right))));
+      const right = Math.min(pageWidth, Math.ceil(Math.max(...rects.map(rect => rect.right))));
       const bottom = Math.min(document.documentElement.scrollHeight, Math.ceil(Math.max(...rects.map(rect => rect.bottom))));
       if (right > x && bottom > y) bands.push({ targets: group, clip: { x, y, width: right - x, height: bottom - y } });
       group = [];
@@ -218,7 +222,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       const boxOf = (targets: Target[]) => {
         const rects = targets.flatMap(target => target.rects);
         const x = Math.max(0, Math.floor(Math.min(...rects.map(rect => rect.left)))), y = Math.max(0, Math.floor(Math.min(...rects.map(rect => rect.top))));
-        const right = Math.min(document.documentElement.clientWidth, Math.ceil(Math.max(...rects.map(rect => rect.right)))), bottom = Math.ceil(Math.max(...rects.map(rect => rect.bottom)));
+        const right = Math.min(pageWidth, Math.ceil(Math.max(...rects.map(rect => rect.right)))), bottom = Math.ceil(Math.max(...rects.map(rect => rect.bottom)));
         return { x, y, width: right - x, height: bottom - y };
       };
       const groups: Target[][] = [];

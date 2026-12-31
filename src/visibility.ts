@@ -71,6 +71,9 @@ export function createVisibility() {
     return right <= left || bottom <= top;
   };
   const emptyInset = (path: string) => {
+    // A polygon with each point on one place, or on one line, shows nothing.
+    const points = path.match(/^polygon\((?:(?:nonzero|evenodd),? )?([^()]*)\)$/)?.[1].split(',').map(point => point.trim().split(/\s+/));
+    if (points) return [0, 1].some(axis => points.every(point => point[axis] === points[0][axis]));
     const values = path.match(/^inset\(([^()]*)\)$/)?.[1].trim().split(/\s+/) ?? [];
     if (!values.length || values.some(value => !/^(?:[\d.]+%|0px)$/.test(value))) return false;
     const [top, right = top, bottom = top, left = right] = values.map(parseFloat);
