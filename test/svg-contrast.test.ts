@@ -201,3 +201,21 @@ test('scoped SVG sampling keeps outside paint in the page and captures only scop
     assert.equal(captures, 0);
   } finally { await browser.close(); }
 });
+
+test('SVG text with its own opacity is measured on the main background, not on small spots', async () => {
+  const browser = await chromium.launch({ channel: process.env.LINTAPPLE_BROWSER_CHANNEL || undefined });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const check = async (color: string, text = 'opacity=".85"', group = '') => {
+      await page.setContent(`<!doctype html><html lang="en"><title>Scan</title><body style="background:#fff"><svg width="300" height="60"><defs><pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r="1" fill="#888"/></pattern></defs><rect width="300" height="60" fill="url(#dots)"/><g ${group}><text x="8" y="36" font-size="16" font-family="system-ui" fill="${color}" ${text}>Scan complete</text></g></svg></body></html>`);
+      return (await checkPage(page)).findings.filter(row => row.rule === 'text-contrast');
+    };
+    assert.deepEqual(await check('#222'), []);
+    // The painted color is #aaaaaa. It has a contrast of 2.32:1 on white, and less on a dot.
+    const [pale, ...others] = await check('#9b9b9b');
+    assert.equal(others.length, 0);
+    assert.equal(pale.status, 'failed');
+    assert.match(pale.actual, /^2\.3\d:1 .*background rgb\(255, 255, 255\)/);
+    assert.deepEqual((await check('#222', '', 'opacity=".5"')).map(row => row.status), ['unresolved']);
+  } finally { await browser.close(); }
+});

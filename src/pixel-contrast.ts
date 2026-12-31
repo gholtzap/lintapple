@@ -59,6 +59,16 @@ async function measureSteady(tools: JSHandle<TextTools>, take: (clip: Clip, scal
       return { opacity: el ? opacityOf(el) : 0, fades: !!el && !!fades?.get(el), place: box ? [box.left + scrollX, box.top + scrollY] : [] };
     });
   }, { selectors: items.map(elementOf), settle });
+  // The first capture outside the window can draw parts that the browser skipped before. The text below these parts then moves. A capture of one pixel does this before the check reads the places.
+  const lowest = await tools.evaluate(({ visibility }, selectors) => {
+    const bottoms = selectors.map(visibility.resolveSelector).map(el => el?.getBoundingClientRect().bottom ?? 0), last = Math.max(...bottoms);
+    return last > innerHeight ? Math.min(last + scrollY, document.documentElement.scrollHeight) : 0;
+  }, pending.map(elementOf));
+  if (lowest) {
+    // On a large page, a capture before the browser draws its next frames can wait for more than two seconds.
+    await tools.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await take({ x: 0, y: Math.floor(lowest) - 1, width: 1, height: 1 });
+  }
   const results: Result[] = [];
   let left = pending.map((_, index) => index);
   for (let attempt = 0; attempt < 2 && left.length; attempt++) {
