@@ -95,6 +95,8 @@ jobs:
               copies+=("$copy")
             done
           fi
+          node scripts/sample-ci.mjs > test-results/sample.log 2>&1 &
+          sampler=$!
           # Start the tests only after the last copy. They write to dist/test, and tar fails if a folder changes while it reads it.
           node dist/scripts/ci-tests.js --concurrency=6 > test-results/ci-tests-all.log 2>&1 &
           pids+=("$!")
@@ -107,7 +109,9 @@ jobs:
           for pid in "${pids[@]}"; do
             wait "$pid" || result=1
           done
-          cat test-results/ci-tests-*.log
+          kill -TERM "$sampler"; wait "$sampler" || true
+          cat test-results/ci-tests-*.log test-results/sample.log
+          cat test-results/ci-tests.json
           exit "$result"
       - name: Run Playwright against the same build
         run: bun run test:playwright:built
