@@ -81,6 +81,14 @@ export function createVisibility() {
     return rects;
   };
   const textRects = (el: Element) => textNodeRects(el.childNodes);
+  // An open modal dialog covers the page until a user closes it. Its backdrop can be the dialog, a parent, or a separate fixed box.
+  const modalLayer = (node: Element, el: Element) => {
+    const modals = [...document.querySelectorAll('dialog:modal, [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')].filter(visible);
+    if (!modals.length || modals.some(modal => modal.contains(el)) || node.contains(el)) return false;
+    if (modals.some(modal => modal.contains(node))) return true;
+    const box = node.getBoundingClientRect();
+    return getComputedStyle(node).position === 'fixed' && box.left <= 0 && box.top <= 0 && box.right >= document.documentElement.clientWidth && box.bottom >= innerHeight;
+  };
   const renderedTextRects = (el: Element) => textNodeRects(renderedChildNodes(el));
   const generatedTextStyles = (el: Element) => ['::before', '::after'].flatMap(pseudo => {
     const style = getComputedStyle(el, pseudo);
@@ -155,5 +163,5 @@ export function createVisibility() {
       throw new Error(`Page scope must match one visible element: ${value}`);
     return matches[0];
   });
-  return { visuallyHidden, clippedAway, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots };
+  return { visuallyHidden, clippedAway, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots, modalLayer };
 }

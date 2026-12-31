@@ -43,8 +43,16 @@ export async function withTextCapture<Result>(page: Page, measure: (tools: JSHan
 export function createTextPainter() {
   const name = 'lintapple-text';
   const sheets = new Map<Document | ShadowRoot, CSSStyleSheet>();
+  let hidden: CSSStyleSheet | undefined;
   return {
     supported: 'highlights' in CSS,
+    // Show the page behind an open dialog without a change to the elements or the layout.
+    hide: (selectors: string[]) => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(`${selectors.flatMap(item => [item, `${item} *`]).join(', ')} { opacity: 0 !important; pointer-events: none !important; transition: none !important; animation: none !important; }\n${selectors.map(item => `${item}::backdrop`).join(', ')} { opacity: 0 !important; }`);
+      hidden = sheet;
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    },
     // A highlight cannot reach the text of a field. A field selector, such as #name::placeholder, repaints it.
     paint: async (nodes: Node[], color: string, fields: string[] = []) => {
       const ranges = nodes.map(node => { const range = document.createRange(); range.selectNodeContents(node); return range; });
@@ -64,6 +72,7 @@ export function createTextPainter() {
     },
     restore: () => {
       CSS.highlights?.delete(name);
+      if (hidden) document.adoptedStyleSheets = document.adoptedStyleSheets.filter(item => item !== hidden);
       for (const [root, sheet] of sheets) root.adoptedStyleSheets = root.adoptedStyleSheets.filter(item => item !== sheet);
       sheets.clear();
     },

@@ -14,7 +14,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.before);
     document.querySelector(rule.after);
   }
-  const { visuallyHidden, clippedAway, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles } = visibility;
+  const { visuallyHidden, clippedAway, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, modalLayer } = visibility;
   const roots = options?.scope && visibility.scopeRoots(options.scope);
   const inReportScope = (el: Element): boolean => {
     if (!roots) return true;
@@ -1549,7 +1549,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         const box = boxOf(node), stack = document.elementsFromPoint((Math.max(rect.left, box.left) + Math.min(rect.right, box.right)) / 2, (Math.max(rect.top, box.top) + Math.min(rect.bottom, box.bottom)) / 2);
         return stack.includes(node) && stack.includes(el) && stack.indexOf(node) < stack.indexOf(el);
       });
-    if (present.some(node => !node.contains(el) && (scroller?.contains(node) ? rects : shown).some(rect => meets(boxOf(node), rect)) && paints(node) && !scrollsAway(node))) return null;
+    if (present.some(node => !node.contains(el) && (scroller?.contains(node) ? rects : shown).some(rect => meets(boxOf(node), rect)) && paints(node) && !scrollsAway(node) && !modalLayer(node, el))) return null;
     const text = new color.Color().parseString(style.webkitTextFillColor || style.color);
     const results = layeredBackgrounds(el, rects)?.map(background => {
       const foreground = color.flattenColors(text, background);
@@ -1561,7 +1561,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // A translucent panel can be opaque enough for each color behind it. The text on it is then readable when the page behind it moves or is blurred.
   const draws = (node: Element) => paints(node) || !!ownText(node).trim();
   // axe can report another box for text that starts with a line break, when no box is there.
-  const alone = (el: Element) => { const rects: Bounds[] = el instanceof HTMLSelectElement ? [optionBounds(el)] : textRects(el); return rects.length > 0 && !present.some(node => rects.some(rect => meets(boxOf(node), rect)) && !node.contains(el) && !el.contains(node) && draws(node)); };
+  const alone = (el: Element) => { const rects: Bounds[] = el instanceof HTMLSelectElement ? [optionBounds(el)] : textRects(el); return rects.length > 0 && !present.some(node => rects.some(rect => meets(boxOf(node), rect)) && !node.contains(el) && !el.contains(node) && draws(node) && !modalLayer(node, el)); };
   const panelText = (el: Element, required: number) => {
     const color = contrast.commons.color, style = styleOf(el), rects: Bounds[] = textRects(el);
     if (!(el instanceof HTMLElement) || !rects.length || style.textShadow !== 'none' || parseFloat(style.webkitTextStrokeWidth) > 0 || style.backgroundClip.includes('text')) return null;

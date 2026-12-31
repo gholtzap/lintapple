@@ -51,3 +51,9 @@ test('content-clipping uses the view of a nested svg', () => auditCases('nested-
   { name: 'text wider than the view', html: nested('', 30), expected: ['failed'] },
   { name: 'text wider than a turned view', html: nested('rotate(11)', 30), expected: ['failed'] },
 ]));
+
+const badges = (gap: number) => html('body{margin:20px}a{line-height:10px;font-size:10px}img{width:34px;height:18px;vertical-align:-6px}div{height:18px}', ['en', 'de'].map(name => `<div style="margin-bottom:${gap}px"><a href="/${name}"><img alt="${name}" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='34' height='18'/%3E"></a></div>`).join(''));
+test('target-size measures an image that is taller than its link', () => auditCases('image-target', 'target-size', [
+  { name: 'close images', html: badges(2), expected: ['failed', 'failed'] },
+  { name: 'images with space', html: badges(20), expected: [] },
+]));

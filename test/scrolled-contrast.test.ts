@@ -246,3 +246,16 @@ test('text-contrast reports the best case of a translucent panel', async () => {
     assert.ok(finding.contrastRatio! > 2.5 && finding.contrastRatio! < 4.5, finding.actual);
   } finally { await browser.close(); }
 });
+
+const notice = (css: string, separate = false) => html(`body{margin:0}main{padding:300px 20px;${css}}.mask{position:fixed;inset:0;background:rgba(15,23,42,.5);backdrop-filter:blur(3px)}.card{position:fixed;top:20px;left:20px;background:#fff;color:#222}`,
+  `<main><p>Orders for March</p></main>${separate ? '<div class="mask"></div><div class="card" role="dialog" aria-modal="true" aria-label="Notice">Saved</div>' : '<div class="mask" role="dialog" aria-modal="true" aria-label="Notice"><div class="card">Saved</div></div>'}`);
+test('text-contrast measures text behind an open modal on its own background', () => auditCases('modal-contrast', 'text-contrast', [
+  { name: 'readable text', html: notice('color:#222'), expected: [] },
+  { name: 'readable text with a separate backdrop', html: notice('color:#222', true), expected: [] },
+  { name: 'faint text', html: notice('color:#bbb'), expected: [failed] },
+  { name: 'faint text with a separate backdrop', html: notice('color:#bbb', true), expected: [failed] },
+  { name: 'text on a gradient', html: notice('color:#222;background:linear-gradient(#fff,#eee)'), expected: [] },
+  { name: 'faint text on a gradient', html: notice('color:#aaa;background:linear-gradient(#fff,#eee)'), expected: [failed] },
+  { name: 'faint text on a gradient with a separate backdrop', html: notice('color:#aaa;background:linear-gradient(#fff,#eee)', true), expected: [failed] },
+  { name: 'backdrop without a dialog', html: notice('color:#222').replace(' role="dialog" aria-modal="true"', ''), expected: [] },
+]));
