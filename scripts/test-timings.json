@@ -67,6 +67,7 @@
     "outside-viewport.test.js": 1410,
     "page-readiness.test.js": 1130,
     "page-states.test.js": 12510,
+    "painted-backgrounds.test.js": 15000,
     "pixel-contrast.test.js": 7030,
     "playwright-integration.test.js": 3130,
     "popup-reference.test.js": 1230,
@@ -170,7 +171,7 @@
     "text-overlap.test.js": 12450,
     "type-safety.test.js": 1310,
     "typed-text.test.js": 3500,
-    "unmarked-dialogs.test.js": 5000,
+    "unmarked-dialogs.test.js": 9000,
     "visibility-workflows.test.js": 19180,
     "visible-control-edges.test.js": 1610,
     "widget-keyboard.test.js": 36260
