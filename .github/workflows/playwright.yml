@@ -21,7 +21,8 @@ jobs:
   ui:
     # GitHub runners are free only for a public repository. The Mac mini has no such limit.
     if: github.event.action != 'closed' && (github.server_url != 'https://github.com' || !github.event.repository.private)
-    runs-on: ubuntu-latest
+    # Use the same system as the Mac mini. Another version has other fonts, and two tests need the size of the text.
+    runs-on: ubuntu-24.04
     env:
       LINTAPPLE_ORIGIN: ${{ github.event.inputs.origin }}
       # Pushes to main repeat the tests that depend on Node.js on the versions that pull requests do not use.
@@ -109,7 +110,7 @@ jobs:
           fi
           # Start the tests only after the last copy. They write to dist/test, and tar fails if a folder changes while it reads it.
           # More processes fill the 3 GB of the Mac mini job. Linux then reads program files again and again, and the tests take longer.
-          node dist/scripts/ci-tests.js --shard="$SHARD" --concurrency="$([[ "$OTHER_VERSIONS" == true ]] && echo 6 || echo 7)" > test-results/ci-tests-all.log 2>&1 &
+          node dist/scripts/ci-tests.js --shard="$SHARD" --concurrency="$([[ "$SHARD" != 1/1 ]] && echo 4 || { [[ "$OTHER_VERSIONS" == true ]] && echo 6 || echo 7; })" > test-results/ci-tests-all.log 2>&1 &
           pids+=("$!")
           # Run these versions one after another. Together they fill the memory of the job, and their three browser downloads then take more than a minute.
           (
@@ -131,7 +132,8 @@ jobs:
         if: startsWith(matrix.shard, '1/')
         run: bun run test:playwright:built
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        # Free storage on GitHub has a limit, so GitHub keeps only the reports of failed parts. The log has the results of the other parts.
+        if: ${{ !cancelled() && (failure() || github.server_url != 'https://github.com') }}
         with:
           name: playwright-report-node-${{ matrix.node }}-${{ strategy.job-index }}
           path: |
