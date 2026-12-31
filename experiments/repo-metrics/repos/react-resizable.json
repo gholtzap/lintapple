@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/react-grid-layout/react-resizable",
+ "commit": "71b48c5917ef64a37513ffd0c07efbf43425e7fa",
+ "site": "react-resizable",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/examples/"
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/marmelab/crm-builder",
+ "commit": "2a8b2465c2bd39f680c3961061035eb52fd3d210",
+ "site": "crm-builder",
+ "base": "/crm-builder",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/crm-builder/",
+  "/crm-builder/fr/",
+  "/crm-builder/.superpowers/brainstorm/242152-1776414596/content/chat-layout.html",
+  "/crm-builder/404/",
+  "/crm-builder/.superpowers/brainstorm/242152-1776414596/content/orchestrator-flow.html",
+  "/crm-builder/.superpowers/brainstorm/242152-1776414596/content/architectures.html"
+ ]
+}

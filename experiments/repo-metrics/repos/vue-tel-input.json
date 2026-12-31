@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/iamstevendao/vue-tel-input",
+ "commit": "b5b33ee1150471b3546dcf17136ab7339e848027",
+ "site": "vue-tel-input",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/documentation/v3.html",
+  "/documentation/getting-started.html",
+  "/documentation/typescript-support.html",
+  "/documentation/slots.html",
+  "/documentation/v2.html"
+ ]
+}

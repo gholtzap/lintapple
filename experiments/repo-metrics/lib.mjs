@@ -31,7 +31,7 @@ export async function serve() {
     let f = join(site, p);
     if (!(await stat(f).catch(() => null))?.isFile()) f = existsSync(f + '.html') ? f + '.html' : existsSync(join(f, 'index.html')) ? join(f, 'index.html') : config.fallback ? join(site, config.fallback) : f;
     // A page can load its own files by the full address of the site. The browser must see them as local.
-    try { let b = await readFile(f); if (config.home && f.endsWith('.html')) b = b.toString().replaceAll(config.home, ''); served.add(f); s.setHeader('content-type', types[extname(f)] ?? 'application/octet-stream'); s.end(b); }
+    try { let b = await readFile(f); if (config.home && f.endsWith('.html')) b = b.toString().replaceAll(config.home, ''); served.add(f); s.setHeader('content-type', ((t = types[extname(f)] ?? 'application/octet-stream') => /^text\/|javascript|json/.test(t) && !/charset/.test(t) ? t + '; charset=utf-8' : t)() /* GitHub Pages sends this encoding. */); s.end(b); }
     catch { s.statusCode = 404; s.end('missing'); }
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));

@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/mapbox/tokml",
+ "commit": "04595e17e28e972cf916ceb1bb54d1e216020255",
+ "site": "tokml",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

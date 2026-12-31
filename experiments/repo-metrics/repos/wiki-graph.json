@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/blinpete/wiki-graph",
+ "commit": "8bfb8ecaab2c6a4afb70c3d48cb458283adbd6e0",
+ "site": "wiki-graph",
+ "base": "/wiki-graph",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/wiki-graph/"
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/hemanth/awesome-pwa",
+ "commit": "fa75839c4deeb5a2382a63c5ecc576dd68c77062",
+ "site": "awesome-pwa",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

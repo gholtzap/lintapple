@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/GoogleChromeLabs/chrome-for-testing",
+ "commit": "aa3370bab0c8558c157fa4bffff014811585c969",
+ "site": "chrome-for-testing",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/files.html"
+ ]
+}
