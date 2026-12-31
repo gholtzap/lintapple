@@ -40,6 +40,12 @@ export function createVisibility() {
     for (let node: Element | null = el; node; node = parent(node)) opacity *= parseFloat(getComputedStyle(node).opacity);
     return opacity;
   };
+  // Pages can put an exact copy on a text to give a part of it a different color. The two read as one text.
+  const copies = (one: Element, two: Element) => {
+    const a = one.getBoundingClientRect(), b = two.getBoundingClientRect();
+    return one !== two && !one.contains(two) && !two.contains(one) && one.textContent!.trim() === two.textContent!.trim() && getComputedStyle(one).font === getComputedStyle(two).font &&
+      Math.max(Math.abs(a.left - b.left), Math.abs(a.right - b.right), Math.abs(a.top - b.top), Math.abs(a.bottom - b.bottom)) < 1;
+  };
   // A script can fade text in or out. Wait for the end of the fade. Return the elements that changed, and tell if each one still changes.
   const settleOpacity = async (elements: Element[], limit = 1500): Promise<Map<Element, boolean>> => {
     // Text that pulses stands still for a moment at the end of each cycle, so the end of a fade needs two equal steps.
@@ -187,5 +193,5 @@ export function createVisibility() {
       throw new Error(`Page scope must match one visible element: ${value}`);
     return matches[0];
   });
-  return { visuallyHidden, clippedAway, opacityOf, settleOpacity, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots, modalLayer };
+  return { visuallyHidden, clippedAway, opacityOf, settleOpacity, copies, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots, modalLayer };
 }

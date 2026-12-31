@@ -166,6 +166,7 @@
     "svg-contrast.test.js": 6870,
     "symbol-contrast.test.js": 6040,
     "text-contrast.test.js": 4250,
+    "text-copies.test.js": 3500,
     "text-overlap.test.js": 12450,
     "type-safety.test.js": 1310,
     "visibility-workflows.test.js": 19180,
