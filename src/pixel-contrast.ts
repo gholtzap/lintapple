@@ -5,6 +5,8 @@ import type { Finding } from './types.js';
 
 // One capture holds at most this many device pixels.
 const bandPixels = 8_640_000, maximumBands = 8;
+// The time for a capture does not depend on its size. An empty area up to this limit costs less time than another capture. The browser cannot capture more than 16384 pixels in one direction.
+const emptyPixels = 2_160_000, longestSide = 16_000;
 // Slow pages keep the remaining findings unresolved instead of exceeding the page-check timeout.
 const timeLimit = 4000;
 // A layer or a faded group changes the painted text color. A capture at the larger scale shows the solid part of small glyphs.
@@ -85,17 +87,18 @@ async function measureSteady(tools: JSHandle<TextTools>, take: (clip: Clip, scal
 }
 
 async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, scale?: number) => Promise<string>, pending: Finding[], reported: Reported[]): Promise<Result[]> {
-  const state = await tools.evaluateHandle(({ visibility, painter }, { selectors, required, reported, bandPixels, maximumBands }) => {
+  const state = await tools.evaluateHandle(({ visibility, painter }, { selectors, required, reported, bandPixels, maximumBands, emptyPixels, longestSide }) => {
     painter.clear();
     const { copies, resolveSelector, textRects, parent, identityFilter } = visibility, modals = visibility.openModals();
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-    type Target = { panel: Element | null; away: boolean; buried: boolean; index: number; nodes: Node[]; root: Node; field: string; color: number[]; alpha: number; opacity: number; glow: boolean; halo: boolean; exact: boolean; gradient: boolean; twin: boolean; tucked: boolean; alone: boolean; renewed: boolean; unclear: boolean; covers: { left: number; top: number; right: number; bottom: number }[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
+    type Target = { panel: Element | null; away: boolean; buried: boolean; index: number; nodes: Node[]; root: Node; field: string; color: number[]; alpha: number; opacity: number; glow: boolean; halo: boolean; exact: boolean; gradient: boolean; twin: boolean; tucked: boolean; alone: boolean; single: boolean; renewed: boolean; unclear: boolean; covers: { left: number; top: number; right: number; bottom: number }[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
     // Text outside the window has no pixels. It can only get the result of other text in its panel.
     const targets: Target[] = [], beyond: Target[] = [], behind: number[] = [];
     // A user can scroll a wide page sideways to its other text.
     const root = document.documentElement, cuts = [root, document.body].some(box => /^(?:hidden|clip)$/.test(getComputedStyle(box).overflowX));
     const pageWidth = cuts ? root.clientWidth : Math.max(root.clientWidth, Math.min(root.scrollWidth, 4000));
-    const bandHeight = bandPixels / pageWidth / devicePixelRatio ** 2;
+    const density = devicePixelRatio ** 2;
+    const fits = ({ width, height }: { width: number; height: number }) => width * height * density <= bandPixels && height * devicePixelRatio <= longestSide;
     const images = [...document.images].filter(image => !image.complete).map(image => image.getBoundingClientRect());
     const supported = painter.supported && !!context;
     const ownPaint = (node: Element) => [undefined, '::before', '::after'].some(pseudo => { const paint = getComputedStyle(node, pseudo); return paint.backgroundImage !== 'none' || !/^rgba\(.*, 0\)$/.test(paint.backgroundColor); });
@@ -106,12 +109,13 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       return [];
     });
     // Generated text in the flow is in the lines of its element. The place of positioned text comes from its computed style.
+    const range = document.createRange();
     const generatedRects = (el: Element, pseudo: string) => {
       const style = getComputedStyle(el, pseudo);
       if (style.transform !== 'none' && style.transform !== 'matrix(1, 0, 0, 1, 0, 0)' || style.float !== 'none' || style.position === 'fixed') return [];
       if (style.position !== 'absolute') {
         // The other content of the element starts after ::before and ends before ::after.
-        const range = document.createRange(), shown = (rect: DOMRect) => rect.width > 0 && rect.height > 0;
+        const shown = (rect: DOMRect) => rect.width > 0 && rect.height > 0;
         range.selectNodeContents(el);
         const boxes = [...el.getClientRects()].filter(shown), content = [...range.getClientRects()].filter(shown);
         if (!content.length || !boxes.length) return boxes;
@@ -148,9 +152,28 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       const fieldBox = () => {
         const { left, top } = el.getBoundingClientRect(), box = getComputedStyle(el), px = (name: string) => parseFloat(box.getPropertyValue(name));
         const x = left + input!.clientLeft + px('padding-left'), y = top + input!.clientTop + px('padding-top');
-        return [new DOMRect(x, y, input!.clientWidth - px('padding-left') - px('padding-right'), input!.clientHeight - px('padding-top') - px('padding-bottom'))];
+        // The field can hold a key hint or an icon beside its text.
+        const { textAlign, direction, letterSpacing, wordSpacing, font, textTransform } = style, simple = el instanceof HTMLInputElement && el.type !== 'password' && /^(?:start|left)$/.test(textAlign) && direction === 'ltr' && letterSpacing === 'normal' && wordSpacing === '0px' && textTransform === 'none';
+        if (simple) context!.font = font;
+        const width = input!.clientWidth - px('padding-left') - px('padding-right');
+        return [new DOMRect(x, y, simple ? Math.min(width, Math.ceil(context!.measureText(input!.value || input!.placeholder).width) + 2) : width, input!.clientHeight - px('padding-top') - px('padding-bottom'))];
       };
-      const lines = pseudo ? generated : input ? fieldBox() : textRects(el);
+      // A cell can cut its text at an ellipsis. The next cell starts there. Measure only the part that shows.
+      const cut = (lines: DOMRect[]) => {
+        let shown = lines;
+        for (let node: Element | null = el; node; node = parent(node)) {
+          const { overflowX, overflowY, display, position } = getComputedStyle(node), box = node.getBoundingClientRect(), clips = /^(?:hidden|clip)$/;
+          if (node.matches('html, body')) break;
+          if (!/^(?:inline|contents)$/.test(display)) shown = shown.map(line => {
+            const x = clips.test(overflowX), y = clips.test(overflowY), left = x ? Math.max(line.left, box.left) : line.left, top = y ? Math.max(line.top, box.top) : line.top;
+            return new DOMRect(left, top, Math.max(0, (x ? Math.min(line.right, box.right) : line.right) - left), Math.max(0, (y ? Math.min(line.bottom, box.bottom) : line.bottom) - top));
+          });
+          if (/^(?:absolute|fixed)$/.test(position)) break;
+        }
+        shown = shown.filter(line => line.width > 0 && line.height > 0);
+        return shown.length ? shown : lines;
+      };
+      const lines = pseudo ? generated : input ? fieldBox() : cut(textRects(el));
       // A photo that a script moves behind the text comes to its place only when the page scrolls there.
       if (moving.some(({ photo, place }) => !place.contains(el) && lines.some(line => meets(place.getBoundingClientRect(), line) && !meets(photo.getBoundingClientRect(), line)))) continue;
       // The computed text color must be the painted color.
@@ -210,7 +233,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         .filter(rect => rect.right > 0 && rect.bottom > 0 && rect.left < pageWidth);
       const top = Math.min(...rects.map(rect => rect.top)), bottom = Math.max(...rects.map(rect => rect.bottom));
       // Transparent text usually has another paint source.
-      if (!color[3] && !gradient || !lines.length || bottom - top > bandHeight) continue;
+      if (!color[3] && !gradient || !lines.length || !fits({ width: Math.min(pageWidth, Math.max(...lines.map(line => line.right)) - Math.min(...lines.map(line => line.left))), height: bottom - top })) continue;
       // Text that is scrolled out of a panel has no pixels. It comes into view at the place of the other text of the panel.
       let scroller: Element | null = parent(el), flat = !ownPaint(el);
       const scrolls = ({ overflowX, overflowY }: CSSStyleDeclaration, box: Element) => /^(?:auto|scroll)$/.test(overflowY) && box.scrollHeight > box.clientHeight || /^(?:auto|scroll)$/.test(overflowX) && box.scrollWidth > box.clientWidth;
@@ -231,7 +254,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         return right - left < (line.right - line.left) / 4 || line.bottom <= top || drawn.some(box => box.left <= left + 1 && box.right >= right - 1 && box.top <= top + 1 && box.bottom >= line.bottom - 1);
       });
       const nodes = [...el.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
-      if (rects.length || away) (rects.length ? targets : beyond).push({ panel: view ? scroller : null, away, buried, index, nodes, root: el.getRootNode(), field: pseudo || input ? `${selector}${placeholder ? '::placeholder' : ''}`.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', color, alpha, opacity, glow, halo, exact, gradient, twin, tucked, alone: false, renewed: false, unclear: false, rects, covers, top, bottom });
+      if (rects.length || away) (rects.length ? targets : beyond).push({ panel: view ? scroller : null, away, buried, index, nodes, root: el.getRootNode(), field: pseudo || input ? `${selector}${placeholder ? '::placeholder' : ''}`.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', color, alpha, opacity, glow, halo, exact, gradient, twin, tucked, alone: false, single: false, renewed: false, unclear: false, rects, covers, top, bottom });
     }
     // Text that overlaps other measured text would remove part of its background.
     const overlaps = (target: Target) => targets.some(other => other !== target && other.top < target.bottom && other.bottom > target.top && target.rects.some(a => other.rects.some(b => {
@@ -241,26 +264,33 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     const separate = targets.filter(target => !target.buried && !overlaps(target));
     const bands: { targets: Target[]; clip: { x: number; y: number; width: number; height: number } }[] = [];
     let group: Target[] = [];
-    const close = () => {
-      if (!group.length) return;
-      const rects = group.flatMap(target => target.rects);
+    const around = (targets: Target[]) => {
+      const rects = targets.flatMap(target => target.rects);
       const x = Math.max(0, Math.floor(Math.min(...rects.map(rect => rect.left)))), y = Math.max(0, Math.floor(Math.min(...rects.map(rect => rect.top))));
       const right = Math.min(pageWidth, Math.ceil(Math.max(...rects.map(rect => rect.right))));
       const bottom = Math.min(document.documentElement.scrollHeight, Math.ceil(Math.max(...rects.map(rect => rect.bottom))));
-      if (right > x && bottom > y) bands.push({ targets: group, clip: { x, y, width: right - x, height: bottom - y } });
+      return { x, y, width: right - x, height: bottom - y };
+    };
+    const close = () => {
+      const clip = group.length ? around(group) : null;
+      if (clip && clip.width > 0 && clip.height > 0) bands.push({ targets: group, clip });
       group = [];
     };
+    const size = ({ width, height }: { width: number; height: number }) => width * height * density;
+    let current = { x: 0, y: 0, width: 0, height: 0 };
     for (const target of separate.sort((a, b) => a.top - b.top)) {
-      if (group.length && (target.bottom - group[0].top > bandHeight || target.top - Math.max(...group.map(item => item.bottom)) > 600)) close();
+      const own = around([target]), x = Math.min(current.x, own.x), y = Math.min(current.y, own.y);
+      const next = { x, y, width: Math.max(current.x + current.width, own.x + own.width) - x, height: Math.max(current.y + current.height, own.y + own.height) - y };
+      if (group.length && (!fits(next) || size(next) - size(current) - size(own) > emptyPixels)) close();
+      current = group.length ? next : own;
       group.push(target);
     }
     close();
     // One capture without the other text shows which of these texts are hidden.
     const buried = targets.filter(target => target.buried);
     if (buried.length) {
-      const [firstTop, lastBottom] = [Math.min(...buried.map(target => target.top)), Math.max(...buried.map(target => target.bottom))];
       group = buried;
-      if (lastBottom - firstTop <= bandHeight) close();
+      if (fits(around(buried))) close();
       group = [];
       if (bands.length > 1 && bands.at(-1)!.targets === buried) bands.unshift(bands.pop()!);
     }
@@ -283,8 +313,16 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       for (const target of targets.filter(target => indexes.includes(target.index)).sort((a, b) => a.top - b.top)) {
         // Text under a translucent box gets the color of that box too. Its own capture shows both colors.
         target.exact ||= target.buried;
-        target.alone ||= !separate.includes(target) && (!target.buried || overlaps(target));
-        const last = groups.at(-1), shared = last && !target.alone && !last[0].alone && !target.buried && !last[0].buried ? boxOf([...last, target]) : null;
+        if (!target.single && !separate.includes(target) && (!target.buried || overlaps(target))) {
+          target.single = true;
+          // The letters that no other text crosses still show the result. Without enough of them, a capture can only show that the text is readable.
+          const others = targets.filter(other => other !== target).flatMap(other => other.rects).filter(other => target.rects.some(rect => other.left < rect.right && other.right > rect.left && other.top < rect.bottom && other.bottom > rect.top));
+          const places = target.rects.flatMap(rect => Array.from({ length: 20 }, (_, index) => ({ x: rect.left + (rect.right - rect.left) * (index + .5) / 20, rect })));
+          const free = places.filter(({ x, rect }) => !others.some(other => other.left - 1 < x && other.right + 1 > x && other.top < rect.bottom && other.bottom > rect.top));
+          if (target.buried && free.length * 4 >= places.length) target.covers.push(...others);
+          else target.alone = true;
+        }
+        const last = groups.at(-1), shared = last && !target.single && !last[0].single && !target.buried && !last[0].buried ? boxOf([...last, target]) : null;
         if (shared && shared.width * shared.height <= largest) last!.push(target);
         else groups.push([target]);
       }
@@ -313,7 +351,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     };
     const state = { agrees, fails, behind, targets, beyond, crowded: targets.filter(target => !separate.includes(target)).map(target => target.index), required, painter, refresh, near, bands: bands.slice(0, maximumBands) };
     return state;
-  }, { selectors: pending.map(item => item.selector), required: pending.map(item => item.requiredContrastRatio!), reported, bandPixels, maximumBands });
+  }, { selectors: pending.map(item => item.selector), required: pending.map(item => item.requiredContrastRatio!), reported, bandPixels, maximumBands, emptyPixels, longestSide });
   const results: Result[] = [];
   try {
     const start = performance.now();
@@ -462,10 +500,10 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
             const pair = lost.some(letter => { const [line, place] = letter.split(':').map(Number); return lost.includes(`${line}:${place + 1}`); });
             // A pattern can put small spots behind the text. The text is readable when less than 10% of it is on these spots, most letters do not touch them, and no two letters side by side are mostly on them.
             const spotted = () => solid[Math.floor((solid.length - 1) * .1)].ratio >= required && [...letters.values()].filter(([hard]) => hard > 0).length * 3 <= letters.size && !pair;
-            // A gradient can cross a letter. The text is readable when most of each letter has enough contrast.
-            const readable = enough || target.gradient && part.ratio >= required && !lost.length || slight() || spotted();
-            // One end of a gradient can be too light. The text is hard to read when two letters side by side, or a quarter of a short word, are mostly in this part.
-            const pale = target.gradient && !readable && (pair || lost.length * 4 >= letters.size) ? solid.filter(({ ratio }) => ratio < required) : [];
+            // A gradient, or the edge of a translucent box above the text, can cross a letter. The text is readable when most of each letter has enough contrast.
+            const uneven = target.gradient || target.buried, readable = enough || uneven && part.ratio >= required && !lost.length || slight() || spotted();
+            // One part can be too light. The text is hard to read when two letters side by side, or a quarter of a short word, are mostly in this part.
+            const pale = uneven && !readable && (pair || lost.length * 4 >= letters.size) ? solid.filter(({ ratio }) => ratio < required) : [];
             const status = part.ratio < required || pale.length ? 'failed' : readable ? 'passed' : null;
             if (part.ratio >= required && pale.length) part = pale[pale.length >> 1];
             return status && !(status === 'failed' && (target.alone || target.unclear)) ? [{ index: target.index, status, ratio: Math.floor(part.ratio * 100) / 100, foreground: css(part.foreground), background: css(part.background) }] : [];

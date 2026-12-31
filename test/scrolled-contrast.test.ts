@@ -23,8 +23,8 @@ const pages = (color: string) => html(`nav{height:160px;overflow-y:auto;width:20
   `<nav aria-label="Pages"><h2>Pages</h2>${['Kernel setup', 'Boot problems', 'Fan speed', 'Power limits', 'Drivers', 'Display output', 'Sensors', 'Updates'].map((name, i) => `<a href="#p${i}">${name}</a>`).join('')}</nav><script>document.querySelector('nav').scrollTop=51</script>`);
 test('text-contrast measures a link that is partly under a sticky heading', () => auditCases('sticky-heading-contrast', 'text-contrast', [
   { name: 'readable links', html: pages('#222'), expected: [] },
-  // Only two visible links have the color of the link under the heading. This is not sufficient proof.
-  { name: 'two pale links and the pale link under the heading', html: pages('#222').replace('</style>', 'a:nth-of-type(-n+4){color:#bbb}</style>'), expected: [failed, failed, unresolved, unresolved] },
+  // The panel scrolls each link away from the heading. Each link then has the background of the panel.
+  { name: 'two pale links and the pale link under the heading', html: pages('#222').replace('</style>', 'a:nth-of-type(-n+4){color:#bbb}</style>'), expected: [failed, failed, failed, failed] },
   { name: 'pale links', html: pages('#bbb'), expected: Array.from({ length: 8 }, () => failed) },
 ]));
 
@@ -294,4 +294,49 @@ const parallax = (color: string) => html(`body{margin:0}.hero{position:relative;
 test('text-contrast measures text on a fixed photo behind the page', () => auditCases('fixed-photo', 'text-contrast', [
   { name: 'white text on a dark photo', html: parallax('#f4f4f4'), expected: [] },
   { name: 'dark text on a dark photo', html: parallax('#205'), expected: [failed] },
+]));
+
+const cells = (css: string) => html(`body{margin:0}.table{position:relative;width:360px;height:560px;overflow:auto}.row{position:absolute;display:flex;width:360px;height:40px;background:#fff}.cell{box-sizing:border-box;width:90px;padding:8px;overflow:hidden;font:14px/24px system-ui}.cell div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#333}${css}`,
+  `<div class="table">${Array.from({ length: 14 }, (_, row) => `<div class="row" style="top:${row * 40}px">${Array.from({ length: 4 }, (_, cell) => `<div class="cell"><div class="c${row}${cell}">Order ${row} from store ${cell}</div></div>`).join('')}</div>`).join('')}</div>`);
+test('text-contrast measures only the part of a cell text that shows', () => auditCases('cut-cells', 'text-contrast', [
+  { name: 'readable cells', html: cells(''), expected: [] },
+  { name: 'one pale cell', html: cells('.cell .c12{color:#aaa}'), expected: [failed] },
+]));
+
+const code = (button: string, text = 'const columns = createColumns(10)') => html(`.box{position:relative;width:260px}pre{margin:0;overflow:auto;border-radius:4px}code{display:block;width:600px;height:90px;padding:12px;background:#282c34;color:#fff;font:14px/20px monospace}button{position:absolute;top:0;right:0;border:0;padding:4px 10px;background:#eee;color:#000;font:14px/18px system-ui;${button}}`,
+  `<div class="box"><pre tabindex="0"><code>\n${text}</code></pre><button>Copy</button></div>`);
+test('text-contrast measures a button on the content of a scroll region', () => auditCases('button-on-region', 'text-contrast', [
+  { name: 'readable translucent button', html: code('opacity:.5'), expected: [] },
+  { name: 'pale label on a clear button', html: code('background:none;color:#555'), expected: [failed] },
+  { name: 'light label on a clear button', html: code('background:none;color:#ddd'), expected: [] },
+]));
+
+// The phone shows a small part of the table. Most cells are outside the window, and two of them start below a frozen column.
+const frozen = (css: string) => html(`body{margin:0}.region{width:200px;overflow:auto}.table{position:relative;width:700px;height:80px;background:#fff}.main,.side{position:absolute;top:0;height:80px;background:#fff}.main{left:0;width:700px;overflow:hidden}.main{overflow-x:auto}.row{display:flex;width:900px}.row p,.side p{box-sizing:border-box;flex:0 0 150px;margin:0;padding:8px;font:14px/24px system-ui;color:#333}.row p{color:#345}.start{left:0;width:320px;display:flex}.end{left:550px;width:150px}${css}`,
+  '<div class="region" tabindex="0"><div class="table"><div class="main" tabindex="0"><div class="row"><p>Order 1</p><p>March</p><p class="under">Store in Berlin</p><p>Paid</p><p>Open</p><p class="far">Notes</p></div></div><div class="side start"><p>Order 1</p><p>March</p></div><div class="side end"><p>Open</p></div></div></div>');
+test('text-contrast measures cells that scroll below a frozen column', () => auditCases('frozen-column', 'text-contrast', [
+  { name: 'readable cells', html: frozen(''), expected: [] },
+  { name: 'pale cell below the column', html: frozen('.row .under{color:#aaa}'), expected: [failed] },
+  { name: 'pale cell outside the region', html: frozen('.row .far{color:#aaa}'), expected: [failed] },
+]));
+
+const bar = (css: string) => html(`main{height:1800px;padding:1px 24px}li{padding:8px 0}.bar{position:fixed;left:0;right:0;bottom:0;height:120px;background:rgba(255,255,255,.96);backdrop-filter:blur(6px)}.bar p{margin:0;padding:8px 24px;font:16px/24px system-ui;color:#222}ul{margin-top:700px}${css}`,
+  '<main><ul><li>Project details</li><li class="last">Release notes</li></ul></main><aside class="bar"><p>New version</p><p>Read the guide</p></aside>');
+test('text-contrast measures page text below a fixed bar without the bar', () => auditCases('below-fixed-bar', 'text-contrast', [
+  { name: 'readable text', html: bar(''), expected: [] },
+  { name: 'pale text', html: bar('.last{color:#aaa}'), expected: [failed] },
+]));
+
+const anchor = (color: string) => html(`h3{margin:-60px 0 0;padding-top:90px}a{color:${color}}`, '<ul><li><a href="/fonts">Font files</a></li><li><a href="/icons">Icon files</a></li></ul><h3>Project details</h3>');
+test('text-contrast ignores the empty part of a heading box above other text', () => auditCases('anchor-heading', 'text-contrast', [
+  { name: 'readable links', html: anchor('#224'), expected: [] },
+  { name: 'pale links', html: anchor('#aac'), expected: [failed, failed] },
+]));
+
+// The last link starts inside the fixed bar and ends outside the window. An inline link with a background is at the center of the page.
+const wide = (css: string) => html(`html,body{margin:0;width:100%;height:100%}.bar{position:fixed;top:0;left:0;width:100%;height:50px;background:#182a3d;display:flex;white-space:nowrap}.bar a{flex:none;padding:14px 0;color:#bcc9d1;font:16px/22px system-ui;text-decoration:none}.bar .last{margin-left:calc(100vw - 100px)}main{height:100%;text-align:center;line-height:900px}main a{padding:30px 80px;background:#06c;color:#fff;font-size:16px}${css}`,
+  '<nav class="bar" aria-label="Pages"><a class="last" href="/play">Playground and examples for tables</a></nav><main><a href="/start">Start</a></main>');
+test('text-contrast measures a bar link that ends outside the window on its own bar', () => auditCases('wide-bar-link', 'text-contrast', [
+  { name: 'readable link', html: wide(''), expected: [] },
+  { name: 'pale link', html: wide('.bar .last{color:#456}'), expected: [failed] },
 ]));

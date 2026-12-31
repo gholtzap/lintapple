@@ -259,6 +259,8 @@ A translucent panel can have a background that moves or is blurred. The check ca
 
 A fixed box and a box that scrolls can share the same place, such as a clear header on a banner or a page on a fixed photo. The check measures this text from pixels at the top of the page. Text below the first screen that has enough contrast with its computed background is not measured again. Text stays `unresolved` when a script has moved the fixed photo away from its place.
 
+The check measures only the part of a text that shows. A cell can cut its text at an ellipsis, and a fixed bar or a frozen column can cover a part of it. When the page or a scroll region can move the text away from the bar or the column, the check uses the background that the text then has. Text stays `unresolved` when it cannot move away and no part of it can be measured.
+
 A grayscale filter on a box changes the text and the solid background in the same way. The check calculates the contrast of the two gray colors. SVG text with an `opacity` of its own is measured with this opacity.
 
 A page can draw a part late and move the text during the captures. The check then measures the text again at its new place.
@@ -299,7 +301,7 @@ A `focus` entry in an interaction plan checks that keyboard focus changes a pain
 
 A button without a visible text label must have a linked text tooltip. Otherwise the check reports `icon-button-tooltip`. Visible text includes generated `::before` and `::after` text on the button and its descendants. A label must contain a letter or a digit. Icon-font glyphs in the Unicode Private Use Area and symbols, such as `✕`, are not labels.
 
-Words that CSS adds to a link or a button, such as `a::after { content: "Edit this page" }`, are part of its accessible name. The characters of an icon font are not.
+Words that CSS adds to a link or a button, such as `a::after { content: "Edit this page" }`, are part of its accessible name. Symbols, such as `§`, are also part of it. The characters of an icon font are not.
 
 A button that is at least 96 px wide and 96 px high is a clickable area, such as a card, a video cover, or a drop zone. It does not need a tooltip, but it still needs an accessible name.
 

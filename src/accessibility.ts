@@ -104,10 +104,11 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
     return { crowded, width: own.right - own.left, height: own.bottom - own.top };
   };
   const listItem = (el: Element) => el.matches('button[tabindex="-1"], a[href][tabindex="-1"]') && /\p{L}{3}/u.test(el.textContent ?? '');
-  // CSS can add the visible words of a link or a button. A screen reader also reads them. An icon font uses characters without a meaning.
+  // CSS can add the visible words or symbols of a link or a button. A screen reader also reads them. An icon font uses private characters without a meaning.
+  const plainContent = (words: string) => words.slice(1, -1).replace(/\\([\da-f]{1,6})\s?/gi, (_, hex: string) => String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)));
   const generatedWords = (el: Element) => [el, ...descendants(el)].some(node => visible(node) && !ariaHidden(node) && ['::before', '::after'].some(pseudo => {
     const { content, display, visibility } = getComputedStyle(node, pseudo);
-    return display !== 'none' && visibility === 'visible' && (content.match(/"(?:[^"\\]|\\.)*"/g) ?? []).some(words => /[\p{L}\p{N}]/u.test(words));
+    return display !== 'none' && visibility === 'visible' && (content.match(/"(?:[^"\\]|\\.)*"/g) ?? []).some(words => /[^\p{C}\p{Z}]/u.test(plainContent(words)));
   }));
   const scope = new Set(elements);
   const reported = new Set<string>();
@@ -126,6 +127,8 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
           const attributes = [...node.any, ...node.all, ...node.none].flatMap(check => Array.isArray(check.data) ? check.data as string[] : [check.data?.needsReview ?? '']).map(value => value.split('=')[0]);
           if (attributes.length && attributes.every(attribute => brokenReferences.get(el)?.includes(attribute))) continue;
         }
+        // The browser ignores an empty value on a number field and uses the value of the field.
+        if (rule.id === 'aria-valid-attr-value' && status === 'unresolved' && el.matches('input[type="number"], input[type="range"]') && [...node.any, ...node.all, ...node.none].every(check => check.data?.messageKey === 'empty' && /^aria-value/.test(check.data.needsReview ?? ''))) continue;
         // The engine reports a name on an element without a role for review when the element has text. A screen reader reads this text.
         if (rule.id === 'aria-prohibited-attr' && status === 'unresolved') continue;
         // The engine cannot tell if a dialog keeps the focus away from the hidden page. Focus guards do this.
