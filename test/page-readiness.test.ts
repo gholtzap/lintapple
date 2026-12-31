@@ -62,9 +62,15 @@ test('opening a page without scripts does not ask the browser again and again', 
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const browser = await chromium.launch();
   t.after(async () => { await browser.close(); server.close(); });
-  const page = await browser.newPage(), evaluate = t.mock.method(page, 'evaluate');
-  await openPage(page, `http://127.0.0.1:${(server.address() as AddressInfo).port}`, 15000);
-  assert.ok(evaluate.mock.callCount() < 10, `${evaluate.mock.callCount()} calls`);
+  const page = await browser.newPage();
+  let calls = 0;
+  const counted = new Proxy(page, { get(target, name) {
+    if (name === 'evaluate') calls++;
+    const value: unknown = Reflect.get(target, name);
+    return typeof value === 'function' ? value.bind(target) as unknown : value;
+  } });
+  await openPage(counted, `http://127.0.0.1:${(server.address() as AddressInfo).port}`, 15000);
+  assert.ok(calls > 0 && calls < 10, `${calls} calls`);
 });
 
 test('URL checks measure content that the page draws after it loads', async t => {
