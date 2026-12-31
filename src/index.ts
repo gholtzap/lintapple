@@ -3,7 +3,7 @@ import type { Policy, PageReport, InteractionPlan, InteractionReport, CheckOptio
 import policyDefaults from '../ui-policy.json' with { type: 'json' };
 export type * from './types.js';
 import { launchBrowser, openPage, waitForPageLayout } from './browser.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { audit } from './audit.js';
 import { auditAccessibility } from './accessibility.js';
@@ -152,6 +152,7 @@ async function checkDocument(page: Page | Frame, policy: Policy, options: PageCh
     throw new Error('Page readiness timeout must be a positive integer.');
   const started = performance.now();
   await waitForPageLayout(page, readyTimeout, 'Timeout waiting for fonts and layout before the page check. Check that the page can finish loading its fonts.');
+  appendFileSync('/tmp/lintapple-phases', `layout ${performance.now() - started}\n`);
   if (timeout === undefined) return auditPage(page, policy, options);
 
   const remaining = timeout - Math.ceil(performance.now() - started);
@@ -165,19 +166,20 @@ async function checkDocument(page: Page | Frame, policy: Policy, options: PageCh
 }
 
 async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckOptions, deadline = Infinity): Promise<PageReport> {
-  const svgContrast = await svgTextContrast(page, options.scope);
-  const textOverlaps = await findTextOverlaps(page);
+  let mark = performance.now(); const note = (name: string) => { const now = performance.now(); appendFileSync('/tmp/lintapple-phases', `${name} ${now - mark}\n`); mark = now; };
+  const svgContrast = await svgTextContrast(page, options.scope); note('svg');
+  const textOverlaps = await findTextOverlaps(page); note('overlap');
   const frame = 'mainFrame' in page ? page.mainFrame() : page;
-  const tools = await takeTools(page, frame);
+  const kept = idleTools.has(frame); const tools = await takeTools(page, frame); note(kept ? 'tools-kept' : 'tools-new');
   let reusable = false;
   try {
     const result = await page.evaluate(({ tools, ...input }) => tools.audit({ ...input, contrast: tools.contrast, accessibility: tools.accessibility, format: tools.format, visibility: tools.createVisibility() }),
       { tools, policy, svgContrast, textOverlaps, options });
-    reusable = true;
+    reusable = true; note('audit');
     // Text on other text has no single background, also in the captured pixels. The overlap is the problem to fix.
     const overlapping = new Set(result.findings.filter(item => item.rule === 'text-overlap').flatMap(item => [item.selector, item.relatedSelector]));
     result.findings = result.findings.filter(item => item.rule !== 'text-contrast' || item.status !== 'unresolved' || !overlapping.has(item.selector));
-    result.findings = await measureTextContrast(page, result.findings, deadline);
+    result.findings = await measureTextContrast(page, result.findings, deadline); note('contrast');
     const descendants = (parent: Frame): Frame[] => parent.childFrames().flatMap(child => [child, ...descendants(child)]);
     const path = (frame: Frame): string => {
       const parent = frame.parentFrame();

@@ -95,10 +95,11 @@ jobs:
               copies+=("$copy")
             done
           fi
+          node scripts/wait-parts.mjs
           node scripts/sample-ci.mjs > test-results/sample.log 2>&1 &
           sampler=$!
           # Start the tests only after the last copy. They write to dist/test, and tar fails if a folder changes while it reads it.
-          node dist/scripts/ci-tests.js --concurrency=6 > test-results/ci-tests-all.log 2>&1 &
+          node dist/scripts/ci-tests.js --concurrency=9 > test-results/ci-tests-all.log 2>&1 &
           pids+=("$!")
           for index in "${!copies[@]}"; do
             copy="${copies[$index]}"
@@ -112,6 +113,7 @@ jobs:
           kill -TERM "$sampler"; wait "$sampler" || true
           cat test-results/ci-tests-*.log test-results/sample.log
           cat test-results/ci-tests.json
+          awk '{n[$1]++;t[$1]+=$2} END{for(k in n) print "PHASE",k,n[k],t[k]/1000" s",t[k]/n[k]" ms"}' /tmp/lintapple-phases
           exit "$result"
       - name: Run Playwright against the same build
         run: bun run test:playwright:built
