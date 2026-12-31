@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/intlify/vue-i18n",
+ "commit": "eeea90957cb0c26ec496fe9ae85ebf30c63b4ae6",
+ "site": "vue-i18n",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/advanced/optimaization.html",
+  "/essentials/pluralization.html",
+  "/essentials/number.html",
+  "/started.html",
+  "/advanced/sfc.html"
+ ]
+}

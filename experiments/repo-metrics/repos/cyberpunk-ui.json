@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/whanxueyu/cyberpunk-ui",
+ "commit": "60e7e3d4093fab22d3047e2bf430d891005e211c",
+ "site": "cyberpunk-ui",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/components/glitch-image.html",
+  "/guide/theme.html",
+  "/components/holo-card.html",
+  "/components/divider.html",
+  "/components/tree.html"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/toutesdesfemmes/administrans",
+ "commit": "35cb4d496d05f22d9b5c21bd2119402ab434176e",
+ "site": "administrans",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/documents/changement-prenom-mairie/",
+  "/documents/demande-maj/",
+  "/documents/requete-changement-etat-civil-tribunal/",
+  "/cec/",
+  "/documents/"
+ ]
+}

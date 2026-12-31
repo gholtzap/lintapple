@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/ChainSafe/lodestar",
+ "commit": "f9a22d34f56633350763e0b5dfde6d14e5f0964a",
+ "site": "lodestar",
+ "base": "/lodestar",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/lodestar/",
+  "/lodestar/1.49.0/run/beacon-management/starting-a-node/",
+  "/lodestar/run/getting-started/quick-start/",
+  "/lodestar/run/beacon-management/mev-and-builder-integration/",
+  "/lodestar/1.50.0/run/getting-started/quick-start-custom-guide/",
+  "/lodestar/1.49.0/contribution/dev-cli/"
+ ]
+}
