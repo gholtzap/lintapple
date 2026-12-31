@@ -190,6 +190,50 @@ test('text-contrast measures text that the page scrolls away from a fixed bar', 
   { name: 'faint text', html: under('#aaa'), expected: [failed] },
 ]));
 
+const multiplied = (css: string, wrap = '') => html(`main{background:#e0f8e0;padding:16px}var{mix-blend-mode:multiply;${css}}${wrap}`, '<main><p>Return <var>order</var></p></main>');
+test('text-contrast measures multiplied text', () => auditCases('multiplied-contrast', 'text-contrast', [
+  { name: 'text that only the blend makes readable', html: multiplied('color:#207d73'), expected: [] },
+  { name: 'faint text', html: multiplied('color:#8bb'), expected: [failed] },
+  { name: 'text in a separate layer', html: multiplied('color:#207d73', 'p{isolation:isolate}'), expected: [failed] },
+]));
+
+const leaving = (background: string) => html(`ins{display:block;height:20px;text-decoration:none;background:${background}}h2{margin:0;font-size:18px;line-height:14px;color:#111}aside{position:absolute;top:0;left:0;width:300px;height:60px}`, '<div style="position:relative"><ins><h2>Bound names</h2></ins><aside></aside></div>');
+test('text-contrast measures text that leaves its box a little', () => auditCases('leaving-contrast', 'text-contrast', [
+  { name: 'readable on the box and beside it', html: leaving('#e0f8e0'), expected: [] },
+  { name: 'readable on one of them only', html: leaving('#222'), expected: [failed] },
+]));
+
+test('text-contrast ignores hidden generated content and fields behind an editor', () => auditCases('unseen-contrast', 'text-contrast', [
+  { name: 'hidden generated box', html: html('ol{padding-left:40px}li::before{content:"x";display:none;background:#222}li::marker{color:#bbb}', '<ol><li>Paid</li></ol>'), expected: [failed] },
+  { name: 'key field of an editor', html: html('div{position:relative;z-index:0;height:40px;background:#222}textarea{position:absolute;z-index:-10;top:0;left:0;width:20px;height:20px;border:0;background:#222;color:#333}', '<div><textarea aria-label="Code"></textarea></div>'), expected: [] },
+]));
+
+const faded = (color: string) => html(`.row{width:300px;mask-image:linear-gradient(90deg,#000 calc(100% - 15px),transparent)}.row::before{content:"";position:absolute;width:20px;height:2px;background:#e90}label{position:relative;color:${color}}label::after{content:"";position:absolute}`, '<div class="row"><label><span>Billing</span></label></div>');
+test('text-contrast measures text in a row with a faded end', () => auditCases('faded-row-contrast', 'text-contrast', [
+  { name: 'readable text', html: faded('#333'), expected: [] },
+  { name: 'faint text', html: faded('#bbb'), expected: [failed] },
+]));
+
+const arrow = (color: string) => html(`.box{position:relative;width:200px}.tabs{display:flex;overflow-x:auto}.tabs span{flex:0 0 70px;color:${color}}i{position:absolute;right:0;top:0;width:50px;height:20px;background:linear-gradient(90deg,transparent,#fff)}`, '<div class="box"><div class="tabs"><span>Orders</span><span>Billing</span><span>Reports</span><span>Members</span></div><i></i></div>');
+test('text-contrast ignores an arrow that covers the end of a scrolling row', () => auditCases('arrow-row-contrast', 'text-contrast', [
+  { name: 'readable text', html: arrow('#333'), expected: [] },
+  { name: 'faint text', html: arrow('#bbb'), expected: [failed, failed, failed, failed] },
+]));
+
+const cycle = (colors: string, css = '') => html(`span{padding:4px;color:#222;animation:cycle 300s infinite;${css}}@keyframes cycle{${colors}}`, '<span>Orders</span>');
+test('text-contrast measures text on each color of an endless animation', () => auditCases('cycle-contrast', 'text-contrast', [
+  { name: 'readable on each color', html: cycle('from{background:#fff}to{background:#9cf}'), expected: [] },
+  { name: 'readable at the start only', html: cycle('from{background:#fff}to{background:#444}'), expected: [failed] },
+  { name: 'effects canvas over the page', html: cycle('from{background:#fff}to{background:#444}', '}canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none').replace('</span>', '</span><canvas></canvas>'), expected: [failed] },
+  { name: 'readable later only', html: cycle('from{background:#444}to{background:#fff}'), expected: [failed] },
+]));
+
+const tabs = (color: string, last = '') => html(`.tabs{display:flex;width:200px;overflow-x:auto;background:linear-gradient(#fff,#eee)}.tabs span{flex:0 0 90px;color:${color}}${last}`, '<div class="tabs"><span>Orders</span><span>Billing</span><span class="last">Reports for this month</span></div>');
+test('text-contrast uses the visible text of a row for text that is scrolled away', () => auditCases('row-text-contrast', 'text-contrast', [
+  { name: 'readable text', html: tabs('#222'), expected: [] },
+  { name: 'faint text', html: tabs('#ccc'), expected: [failed, failed, failed] },
+]));
+
 test('text-contrast reports the best case of a translucent panel', async () => {
   const browser = await chromium.launch();
   try {

@@ -206,7 +206,7 @@ The visual checks also skip positioned content that is at least 900px before the
 
 A skip link can wait outside the viewport until it has focus. The `viewport-bounds` check skips a positioned link to a page fragment, such as `href="#main"`, while the link is fully outside. It skips a link with `href="#"` only when a CSS rule changes the link on focus. Check the link again after it receives focus.
 
-A closed drawer can also wait outside the viewport. The check skips a positioned box that is fully outside when its transform moves it by its own width or height, or when a CSS rule for another state, such as `.drawer.open`, moves it. A rule for hover, focus, or another screen size does not count. It also skips an empty box that paints nothing and is fully before the page, such as the glow of a loading bar. Check the drawer again after it opens.
+A closed drawer can also wait outside the viewport. The check skips a positioned box that is fully outside when its transform moves it by its own width or height, or when a CSS rule for another state, such as `.drawer.open`, moves it. A rule for hover, focus, or another screen size does not count. It also skips an empty box that paints nothing and is fully before the page, such as the glow of a loading bar, and the empty edge of a grid with a negative margin. Check the drawer again after it opens.
 
 A table cell that contains only a number must show its digits at the right content edge. A number is one amount, percentage, or time, such as `1,200`, `($1,200)`, `¥1,200`, `12.5%`, or `10:30`. Dates, version numbers, IP addresses, and phone numbers are not numbers in this check. When fewer than half of the values in a column are numbers, or exactly half, the check skips the column. It also skips a column that only counts the rows, a column of years, and a column whose heading names an identifier, such as Version, Release, ID, Code, Default, or Section. A value that starts with a zero, such as `012`, is a code. The check measures where the digits paint, so `align="right"`, a right-aligned child, and a flex end child pass. When the digits fill the cell width, the check uses the declared alignment of the blocks that hold them.
 
@@ -241,9 +241,11 @@ The first rule that matches a group supplies its alignment and item selectors. N
 
 A symbol, such as `☆` or `✓`, must have a contrast of at least 3:1 when it is the only content of a control, or when it has a `title`, an `aria-label`, or `role="img"`. Other symbols are decoration, such as a separator or an arrow beside text. The check skips them and emoji. An empty field is checked with its text color. A transparent field is skipped.
 
+The `control-state` check fails an `aria-label` on an empty element without a role, because a screen reader can skip it. It ignores the attribute when the element has text, because a screen reader reads this text.
+
 The `label-consistency` check ignores a keyboard shortcut beside a label, such as `Search ⌘K`. It also ignores a visible label without letters or digits, such as `←`, when the comparison has no clear result.
 
-Text that shares its place with a transparent box, or that leaves a box onto a page of the same color, is measured against that color. A background image that sits beside the text, such as the arrow of a select, does not prevent the measurement when CSS gives its width in pixels.
+Text that shares its place with a transparent box, or that leaves a box a little, is measured against each color behind it. It passes when it is readable on all of them, and it fails when it is readable on none. Text with `mix-blend-mode: multiply` is measured in the darker color that the browser paints. A background image that sits beside the text, such as the arrow of a select, does not prevent the measurement when CSS gives its width in pixels.
 
 Gradient text passes when all colors of the gradient meet the required ratio, and it fails when none of them do. Other gradient text stays `unresolved`.
 
@@ -255,7 +257,9 @@ Some text has a painted color that is different from its computed color: gradien
 
 A translucent panel can have a background that moves or is blurred. The check calculates the contrast on this panel over black and over white. The text passes when it is readable for each color between them, and it fails when it is readable for none. When the text fails, the finding gives the better of the two results. Other text on the panel is measured from pixels.
 
-Text that is scrolled out of a panel has no pixels. It passes when all visible text of the same color in this panel passes. Text that another fixed bar hides fully is not measured.
+A background can change color in an endless animation. The check measures the text on each color of this animation. It fails when the text is hard to read on one of them, and the finding gives the worst color.
+
+Text that is scrolled out of a panel has no pixels. The same is true for text under a box that stays at the end of a scrolling row, such as an arrow. This text passes when all visible text of the same color in this panel passes. A mask that fades the end of a row does not change the result. Text that another fixed bar hides fully is not measured.
 
 Placeholders and field values are measured in the same way as other text. When an opaque box covers a part of the text, the check measures the other part.
 

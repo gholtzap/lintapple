@@ -107,3 +107,13 @@ test('URL checks measure a page after its entry animations end', async t => {
     assert.deepEqual(report.findings.filter(item => item.rule === 'content-clipping'), [], path);
   }));
 });
+
+test('a font family with two failed files has one finding', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('**/*.woff2', route => route.abort());
+  await page.setContent(`<style>${[400, 700].map(weight => `@font-face{font-family:Orders;font-weight:${weight};src:url(https://fonts.test/${weight}.woff2)}`).join('')}p{font-family:Orders}</style><p>Paid <b>today</b></p>`);
+  const report = await checkPage(page, {}, { readyTimeout: 5000 });
+  assert.equal(report.findings.filter(item => item.rule === 'font-loading').length, 1);
+});
