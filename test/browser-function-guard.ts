@@ -3,6 +3,9 @@ import ts from 'typescript';
 
 type BrowserFunction = ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction;
 
+// Installed declaration files do not change during a test run, and each check uses the same options. Parse them one time.
+const declarations = new Map<string, ts.SourceFile | undefined>();
+
 // Check serialized JavaScript and typed transport calls before type imports are erased.
 export function inspectBrowserFunctions(files: string[], { serialized = true } = {}): { functions: string[]; violations: string[] } {
   const options: ts.CompilerOptions = {
@@ -11,6 +14,12 @@ export function inspectBrowserFunctions(files: string[], { serialized = true } =
     types: [], lib: ['lib.es2023.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts'],
   };
   const host = ts.createCompilerHost(options);
+  const readSource = host.getSourceFile.bind(host);
+  host.getSourceFile = (file, ...input) => {
+    if (!file.endsWith('.d.ts') || !file.includes('/node_modules/')) return readSource(file, ...input);
+    if (!declarations.has(file)) declarations.set(file, readSource(file, ...input));
+    return declarations.get(file);
+  };
   // A sibling declaration file must not replace the JavaScript being checked.
   host.resolveModuleNames = (names, from) => names.map(name => {
     const file = resolve(dirname(from), name);

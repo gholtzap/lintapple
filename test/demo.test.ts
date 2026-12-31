@@ -186,12 +186,11 @@ test('demo examples report expected errors, fixes pass, and all routes and contr
           await link.click({ trial: true });
         }
         // Each return to the index loads its previews again, and links do not depend on the size or theme.
-        // One group opens every rule from its card. The other groups go from one rule page to the next.
-        const fromCards = theme === 'dark' && viewport === defaultPolicy.viewports[0];
+        // So the tests go from one rule page to the next. One group then opens every rule from its card, with empty previews.
         for (const [index, rule] of rules.entries()) {
           // Keep the pointer off the next example, because leaving a trigger or its tooltip closes the tooltip.
           await page.mouse.move(0, 0);
-          if (fromCards || index === 0) await page.locator(`[data-rule="${rule.id}"]`).getByRole('link', { name: rule.title, exact: true }).press('Enter');
+          if (index === 0) await page.locator(`[data-rule="${rule.id}"]`).getByRole('link', { name: rule.title, exact: true }).press('Enter');
           else await page.locator(`.sidebar a[href="rule/${rule.id}"]`).dispatchEvent('click');
           await page.getByRole('heading', { name: rule.title, exact: true, level: 1 }).waitFor();
           assert.equal(await page.locator('iframe').count(), 1);
@@ -289,9 +288,21 @@ test('demo examples report expected errors, fixes pass, and all routes and contr
               await clean(`Detail ${rule.id} resized ${state}, ${theme}, ${viewport.width}px`);
             }
           }
-          const returns = fromCards || index === rules.length - 1;
+          const returns = index === rules.length - 1;
           await page.locator('.back-link').click({ trial: !returns });
           if (returns) await page.getByRole('heading', { name: 'About', level: 1, exact: true }).waitFor();
+        }
+        if (theme === 'dark' && viewport === defaultPolicy.viewports[0]) {
+          const previews = '**/demo/specimen.html?*';
+          await page.route(previews, route => route.fulfill({ contentType: 'text/html', body: '' }));
+          for (const [index, rule] of rules.entries()) {
+            await page.locator(`[data-rule="${rule.id}"]`).getByRole('link', { name: rule.title, exact: true }).press('Enter');
+            await page.getByRole('heading', { name: rule.title, exact: true, level: 1 }).waitFor();
+            assert.ok(new URL(page.url()).pathname.endsWith(`/rule/${rule.id}`));
+            if (index === rules.length - 1) await page.unroute(previews);
+            await page.locator('.back-link').click();
+            await page.getByRole('heading', { name: 'About', level: 1, exact: true }).waitFor();
+          }
         }
         assert.equal(await page.locator('[data-state="after"][aria-pressed="true"]').count(), rules.length);
         await clean(`Index after, ${theme}, ${viewport.width}px`);
