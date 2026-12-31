@@ -80,23 +80,29 @@ jobs:
           pids=()
           # Keep compiled scripts between the many short Node.js processes.
           export NODE_COMPILE_CACHE="$RUNNER_TEMP/node-compile-cache"
-          node dist/scripts/ci-tests.js --concurrency=6 > test-results/ci-tests-all.log 2>&1 &
-          pids+=("$!")
+          directories=()
+          copies=()
           if [[ "$OTHER_VERSIONS" == true ]]; then
-            mapfile -t versions < "$RUNNER_TEMP/other-node-versions"
-            [[ "${#versions[@]}" == 3 ]]
-            for directory in "${versions[@]}"; do
+            mapfile -t directories < "$RUNNER_TEMP/other-node-versions"
+            [[ "${#directories[@]}" == 3 ]]
+            for directory in "${directories[@]}"; do
               # Each version writes its results to its own copy of the checkout.
-              version=$("$directory/node" --version)
-              copy="$RUNNER_TEMP/lintapple-$version"
+              copy="$RUNNER_TEMP/lintapple-$("$directory/node" --version)"
               mkdir "$copy"
               # The installed packages are only read, so the copies share them to save memory.
               tar --create --exclude=./node_modules --exclude=./.git . | tar --extract --directory "$copy"
               ln -s "$PWD/node_modules" "$copy/node_modules"
-              (cd "$copy" && PATH="$directory:$PATH" node dist/scripts/ci-tests.js --node-version --concurrency=1) > "test-results/ci-tests-node-$version.log" 2>&1 &
-              pids+=("$!")
+              copies+=("$copy")
             done
           fi
+          # Start the tests only after the last copy. They write to dist/test, and tar fails if a folder changes while it reads it.
+          node dist/scripts/ci-tests.js --concurrency=6 > test-results/ci-tests-all.log 2>&1 &
+          pids+=("$!")
+          for index in "${!copies[@]}"; do
+            copy="${copies[$index]}"
+            (cd "$copy" && PATH="${directories[$index]}:$PATH" node dist/scripts/ci-tests.js --node-version --concurrency=1) > "test-results/ci-tests-node-${copy##*-}.log" 2>&1 &
+            pids+=("$!")
+          done
           result=0
           for pid in "${pids[@]}"; do
             wait "$pid" || result=1
