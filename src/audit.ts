@@ -1167,6 +1167,18 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const shown = rects.map(rect => clippedRect(rect, clips, el, true)).filter(rect => rect.left < rect.right && rect.top < rect.bottom);
     return shown.length ? shown : rects;
   };
+  // An icon button can keep its label outside its box, where no letter shows. The icon is then the content that people see.
+  const iconLabel = (el: Element) => {
+    const button = closest(el, 'button, a[href], [role="button"]');
+    if (!button || !['hidden', 'clip'].includes(styleOf(button).overflowX)) return false;
+    const box = clientBounds(button), rects = textRects(el), width = box.right - box.left;
+    const beside = (rect: Bounds) => rect.left >= box.right - 1 || rect.right <= box.left + 1 || rect.top >= box.bottom - 1 || rect.bottom <= box.top + 1;
+    if (!rects.length || width > (box.bottom - box.top) * 1.5 || !rects.every(beside)) return false;
+    return ['::before', '::after'].some(pseudo => {
+      const style = getComputedStyle(button, pseudo);
+      return !['none', 'normal'].includes(style.content) && style.display !== 'none' && style.visibility === 'visible' && parseFloat(style.opacity) > 0 && parseFloat(style.width) >= 8 && parseFloat(style.height) >= 8 && (style.maskImage !== 'none' || style.backgroundImage !== 'none');
+    }) || [...button.querySelectorAll('svg, img')].some(icon => visible(icon) && !beside(boxOf(icon)));
+  };
   const hasFocusStyle = (el: Element, changes = (_style: CSSStyleDeclaration) => true) => {
     const applies = (rules: CSSRuleList): boolean => [...rules].some(rule => {
       if (rule instanceof CSSStyleRule && rule.selectorText.includes(':focus') && changes(rule.style)) {
@@ -1322,6 +1334,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   let reportedOverflow = 0;
   const reportedCuts = new Map<Element, { container: Element; cuts: Map<string, number> }>();
   const placed = elements.filter(el => el instanceof HTMLElement || el instanceof SVGSVGElement || el instanceof SVGTextContentElement);
+  // The text of a CSS counter is not known. When the box of its element holds it, and no container cuts this box, the text is not cut.
+  const counterFits = (el: Element, context: ReturnType<typeof contextFor>) => {
+    if (!el.clientWidth || el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight || parseFloat(styleOf(el).textIndent) < 0) return false;
+    if (!generatedTextStyles(el).every(({ style }) => style.position === 'static' && ['transform', 'translate', 'rotate', 'scale'].every(name => style.getPropertyValue(name) === 'none') && parseFloat(style.marginLeft) >= 0 && parseFloat(style.marginTop) >= 0 && parseFloat(style.textIndent) >= 0)) return false;
+    return context.clips.every(clip => !outside(clip.bounds, el.getBoundingClientRect(), clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y')).length);
+  };
   const withGeneratedText = placed.filter(el => generatedTextStyles(el).length), groupSize = 100;
   const generatedPlaces = new Map(Array.from({ length: Math.ceil(withGeneratedText.length / groupSize) }, (_, index) => [...measureGeneratedText(withGeneratedText.slice(index * groupSize, (index + 1) * groupSize))]).flat());
   for (const el of placed) {
@@ -1331,7 +1349,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     // Check the current style so text that appears on focus can still fail.
     const checkClipping = context.clips.length > 0 && !visuallyHidden(el);
     const generated = generatedPlaces.get(el) ?? (generatedPlaces.has(el) ? null : []);
-    if (generated === null && checkClipping)
+    if (generated === null && checkClipping && !counterFits(el, context))
       add('content-clipping', el, 'generated text geometry could not be measured', 'text lines inside the clipping area', 'Review the generated text and its clipping area.', undefined, { status: 'unresolved' });
     const rects = [...textRects(el), ...(generated ?? [])];
     const escaped = new Map<string, number>();
@@ -1386,7 +1404,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     })) continue;
     const glyphs = context.clips.some(clip => clip.y && rects.some(rect => outside(clip.bounds, rect, false, true).length)) ? [...textGlyphRects(el), ...(generated ?? [])] : rects;
     // A large negative indent hides the text of an icon button or an image link on purpose.
-    const shown = parseFloat(styleOf(el).textIndent) > -900 ? glyphs : glyphs.filter(rect => {
+    const shown = parseFloat(styleOf(el).textIndent) > -900 && !iconLabel(el) ? glyphs : glyphs.filter(rect => {
       const painted = clippedRect(rect, context.clips, el, true);
       return painted.left < painted.right;
     });
@@ -1440,10 +1458,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     let holder = parent(el);
     while (holder && !visible(holder) && styleOf(holder).overflow === 'visible' && !holder.textContent?.trim()) holder = parent(holder);
     const sizes = el.computedStyleMap();
-    return !!holder && visible(holder) && ['width', 'height'].some(side => { const size = sizes.get(side); return size instanceof CSSUnitValue && (size.unit === 'px' ? size.value >= 12 : size.unit === 'percent' && size.value > 0); });
+    // An image file of the site itself is a part of the page, also when nothing gives it a size.
+    const own = URL.canParse(el.currentSrc) && new URL(el.currentSrc).origin === location.origin && /\.(?:avif|jpe?g|png|svg|webp)$/i.test(new URL(el.currentSrc).pathname) && !['width', 'height'].some(side => { const size = sizes.get(side); return size instanceof CSSUnitValue && size.value <= 2; });
+    return !!holder && visible(holder) && (own || ['width', 'height'].some(side => { const size = sizes.get(side); return size instanceof CSSUnitValue && (size.unit === 'px' ? size.value >= 12 : size.unit === 'percent' && size.value > 0); }));
   };
   // An image without a source, or a lazy image that has not started, is not a failed image.
-  const failedImages = await Promise.all([...elements, ...allElements.filter(lostPicture)].filter((el): el is HTMLImageElement => el instanceof HTMLImageElement && el.complete && !el.naturalWidth && !!el.currentSrc && !visuallyHidden(el) && Math.max(el.offsetWidth, el.offsetHeight) > 2)
+  const failedImages = await Promise.all([...elements.filter(el => el instanceof HTMLImageElement && Math.max(el.offsetWidth, el.offsetHeight) > 2), ...allElements.filter(lostPicture)].filter((el): el is HTMLImageElement => el instanceof HTMLImageElement && el.complete && !el.naturalWidth && !!el.currentSrc && !visuallyHidden(el))
     .map(async el => { try { await el.decode(); return null; } catch { return el; } }));
   for (const el of failedImages) {
     // The app can replace a failed source while the browser decodes it.
@@ -1547,6 +1567,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const left = area.left + (end ? free - Number(end[1]) : share ? free * Number(share[1]) / 100 : Number(start![1]));
     return rects.every(rect => rect.right <= left || rect.left >= left + width);
   };
+  // Tables can draw their borders as images of one or two pixels. These lines are not the background of text.
+  const onlyLines = (style: CSSStyleDeclaration) => style.backgroundImage !== 'none' && style.backgroundRepeat.split(', ').every(value => value === 'no-repeat') &&
+    style.backgroundSize.split(', ').every(size => size.split(' ').some(length => /^[\d.]+px$/.test(length) && parseFloat(length) <= 2));
   const layeredBackground = (el: Element, rects: Bounds[]) => { const colors = layeredBackgrounds(el, rects); return colors?.length === 1 ? colors[0] : null; };
   // A generated box with one color can be behind the text of its element, such as the stroke of a highlighter.
   const strokeBehind = (el: Element, style: CSSStyleDeclaration) => {
@@ -1563,7 +1586,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       // The background of a table does not reach its caption.
       if (nodeStyle.display === 'contents' || node instanceof HTMLTableElement && node.caption?.contains(el)) continue;
       if (parseFloat(nodeStyle.opacity) !== 1 || !identityFilter(nodeStyle.filter) || nodeStyle.mixBlendMode !== 'normal' || nodeStyle.maskImage !== 'none' || nodeStyle.clipPath !== 'none') return null;
-      const generated = paintedPseudos(node).map(pseudo => getComputedStyle(node!, pseudo)).filter(style => { const place = generatedBox(node!, style); return !place || rects.some(rect => meets(place, rect)); });
+      const generated = paintedPseudos(node).map(pseudo => getComputedStyle(node!, pseudo)).filter(style => { const place = generatedBox(node!, style); return !(onlyLines(style) && clearColor(style.backgroundColor)) && (!place || rects.some(rect => meets(place, rect))); });
       if (!generated.every(style => strokeBehind(node!, style))) return null;
       // A part of the text, or all of it, can be on the stroke.
       for (const style of generated) { const stroke = new color.Color().parseString(style.backgroundColor); stroke.alpha *= parseFloat(style.opacity); layers.push({ color: stroke, partial: true }); }
@@ -1581,7 +1604,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       // The body background covers the page when the root element has none.
       const root = node === document.documentElement || node === document.body && !paintsBackground(styleOf(document.documentElement));
       if (!root && !rects.some(rect => meets(boxOf(node!), rect))) continue;
-      if (nodeStyle.backgroundImage !== 'none' && !imageBeside(node, nodeStyle, rects)) return null;
+      if (nodeStyle.backgroundImage !== 'none' && !onlyLines(nodeStyle) && !imageBeside(node, nodeStyle, rects)) return null;
       const layer = new color.Color().parseString(nodeStyle.backgroundColor);
       if (!layer.alpha) continue;
       const partial = !root && rects.some(rect => outside(boxOf(node!), rect, true, true).length > 0);
@@ -1844,7 +1867,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const under = rects.filter(rect => meets(boxOf(node), rect));
     if (region) {
       const area = clientBounds(region), box = boxOf(node), order = layerOf(node, el) - layerOf(el, node);
-      if (region.contains(node) || order < 0 || order === 0 && !(el.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+      // A heading can stay at the top of the region while the text scrolls out from under it.
+      if (region.contains(node)) {
+        let heading: Element | null = node;
+        while (heading && heading !== region && styleOf(heading).position !== 'sticky') heading = parent(heading);
+        return !!heading && heading !== region && !heading.contains(el) && styleOf(heading).top !== 'auto' && scrolls(region, 'Y') &&
+          under.every(rect => region.scrollTop >= box.bottom - rect.top && area.bottom - box.bottom >= rect.bottom - rect.top);
+      }
+      if (order < 0 || order === 0 && !(el.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
       // The free part of the region must have space for the text.
       return under.every(rect => scrolls(region, 'X') && Math.max(box.left - area.left, area.right - box.right) >= rect.right - rect.left ||
         scrolls(region, 'Y') && Math.max(box.top - area.top, area.bottom - box.bottom) >= rect.bottom - rect.top);
@@ -2067,7 +2097,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         if (status === 'failed' && Number(data.contrastRatio) >= required) continue;
         data.expectedContrastRatio = `${required}:1`;
       }
-      if (status === 'unresolved' && !(el instanceof SVGElement) && coveredBeside(el)) continue;
+      if (status === 'unresolved' && !(el instanceof SVGElement) && (coveredBeside(el) || iconLabel(el))) continue;
       if (status === 'unresolved') {
         // axe does not measure text that shares its place with another box, also when that box is transparent.
         let known: ReturnType<typeof layeredColors> = null;
@@ -2085,7 +2115,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (axeReported.has(el) || el instanceof SVGElement || visuallyHidden(el) || el.closest(':disabled, [aria-disabled="true"]')) continue;
     const rects = textRects(el);
     const bounds = el.getBoundingClientRect();
-    if (!rects.length || !bounds.width || !bounds.height) continue;
+    if (!rects.length || !bounds.width || !bounds.height || iconLabel(el)) continue;
     // An opaque background at or below an effect hides what the effect paints behind it.
     let covered = false, repainted = false;
     for (let node: Element | null = el; node && !repainted; node = parent(node)) {

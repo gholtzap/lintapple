@@ -34,6 +34,8 @@ test('text-overlap accepts covered, hidden, decorative, and close text', () => a
 const crossed = (extra: string, script: string) => html('p{margin:0;font-size:24px;white-space:nowrap}i{position:absolute;width:1px;height:1px;pointer-events:none}', `<div style="position:relative"><p>Orders for March are ready</p><p id="top" style="position:absolute;top:2px;left:4px">Totals for the last quarter</p>${extra}</div><script>${script}</script>`);
 test('text-overlap ignores faint repaint traces, but not text that moves or fades', () => auditCases('text-overlap-second-look', 'text-overlap', [
   { name: 'faint traces', html: crossed(Array.from({ length: 8 }, (_, i) => `<i style="left:${20 + i * 24}px;top:8px"></i>`).join(''), "setInterval(()=>document.querySelectorAll('i').forEach(dot=>dot.style.background=Math.random()<.5?'#fff':'#ebebeb'),50)"), expected: failed },
+  // The strip is in the wide space of the first text, just before the second text.
+  { name: 'shade that changes beside the glyphs', html: crossed('<i style="left:37px;top:0;width:3px;height:36px"></i>', "let on=0;setInterval(()=>{on^=1;document.querySelector('i').style.background=on?'#fff':'#ebebeb'},270)").replace('Orders for', 'A&emsp;&emsp;Orders for').replace('left:4px', 'left:41px'), expected: failed },
   { name: 'moving text', html: crossed('', "setInterval(()=>top.style.left=performance.now()/20%160+'px',30)".replace('top.', "document.querySelector('#top').")), expected: [] },
   { name: 'fading text', html: crossed('', "setInterval(()=>{const shade=performance.now()/25%200;document.querySelector('#top').style.color=`rgb(${shade},${shade},${shade})`},30)"), expected: [] },
 ]));

@@ -124,8 +124,10 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
           const i = (y * width + x) * 4;
           // Moving content cannot prove a collision.
           if (again && differs(shown, again, i, 48)) return 0;
-          if (again && differs(shown, again, i, 8)) changed++;
-          if (!differs(shown, withoutA, i, 48)) continue;
+          const inkA = differs(shown, withoutA, i, 48);
+          // The browser can paint an edge near the texts again in another shade. Only the pixels of the two texts show movement.
+          if (again && differs(shown, again, i, 8) && (inkA || differs(shown, withoutB, i, 48))) changed++;
+          if (!inkA) continue;
           if ([-1, 0, 1].some(dy => [-1, 0, 1].some(dx => hasB(x + dx, y + dy)))) touching++;
         }
         // The browser can paint a few edge pixels of the same text again in a slightly different shade. Movement and fades change much more.

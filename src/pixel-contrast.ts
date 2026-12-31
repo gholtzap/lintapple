@@ -106,6 +106,21 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     const images = [...document.images].filter(image => !image.complete).map(image => image.getBoundingClientRect());
     const supported = painter.supported && !!context;
     const ownPaint = (node: Element) => [undefined, '::before', '::after'].some(pseudo => { const paint = getComputedStyle(node, pseudo); return paint.backgroundImage !== 'none' || !/^rgba\(.*, 0\)$/.test(paint.backgroundColor); });
+    // A gradient with one opaque color paints like a background color. Tooltips use it to leave space for an arrow.
+    const paintedAreas = (style: CSSStyleDeclaration, box: DOMRect) => {
+      if (!style.backgroundImage.includes('linear-gradient(') || ['Top', 'Right', 'Bottom', 'Left'].some(side => parseFloat(style.getPropertyValue(`border-${side.toLowerCase()}-width`)) > 0) || !/^(?:none|matrix\(1, 0, 0, 1, .*\))$/.test(style.transform)) return [];
+      const list = (value: string) => value.split(/, (?![^(]*\))/);
+      const images = style.backgroundImage.split(/, (?=(?:[a-z-]+-gradient|url)\()/), sizes = list(style.backgroundSize), xs = list(style.backgroundPositionX), ys = list(style.backgroundPositionY), clips = list(style.backgroundClip);
+      const length = (value: string, base: number) => value === 'auto' ? base : parseFloat(/(-?[\d.]+)%/.exec(value)?.[1] ?? '0') / 100 * base + parseFloat(/(?:^|[+-] )-?[\d.]+px/.exec(value)?.[0].replace(' ', '') ?? '0');
+      return images.flatMap((image, index) => {
+        if (!/^linear-gradient\((?:[\d.]+deg, )?(rgb\([^)]*\)), \1\)$/.test(image) || clips[index % clips.length] !== 'border-box') return [];
+        const [wide, high = 'auto'] = sizes[index % sizes.length].split(/ (?![^(]*\))/);
+        if (/cover|contain/.test(wide)) return [];
+        const width = length(wide, box.width), height = length(high, box.height);
+        const left = box.left + length(xs[index % xs.length], box.width - width), top = box.top + length(ys[index % ys.length], box.height - height);
+        return [{ left, top, right: left + width, bottom: top + height }];
+      });
+    };
     const pinned = (el: Element) => { for (let node: Element | null = el; node; node = parent(node)) if (/^(?:fixed|sticky)$/.test(getComputedStyle(node).position)) return true; return false; };
     const meets = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
     const moving = [...document.querySelectorAll('[style*="fixed"]')].flatMap(photo => {
@@ -207,7 +222,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         ownBackground ||= effect.backgroundImage !== 'none' || !/^rgba\(.*, 0\)$/.test(effect.backgroundColor);
         // The shadow of a solid box is outside this box. It does not change the text in the box.
         const area = node.getBoundingClientRect();
-        solid ||= /^rgb\(/.test(effect.backgroundColor) && !/^(?:inline|contents)$/.test(effect.display) && lines.every(line => area.left <= line.left && area.right >= line.right && area.top <= line.top && area.bottom >= line.bottom);
+        solid ||= !/^(?:inline|contents)$/.test(effect.display) && [/^rgb\(/.test(effect.backgroundColor) ? area : null, ...paintedAreas(effect, area)].some(box => !!box && lines.every(line => box.left <= line.left && box.right >= line.right && box.top <= line.top && box.bottom >= line.bottom));
         const filter = solid ? effect.filter.replace(/drop-shadow\((?:[^()]|\([^()]*\))*\)/g, '').trim() || 'none' : effect.filter;
         if (effect.display !== 'contents' && parseFloat(effect.opacity) !== 1) {
           opacity *= parseFloat(effect.opacity);
