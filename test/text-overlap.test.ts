@@ -30,6 +30,14 @@ test('text-overlap accepts covered, hidden, decorative, and close text', () => a
   { name: 'inline formatting', html: html('', '<p style="width:300px">Text with <b>bold</b>, <a href="#x">links</a>, <sup>1</sup>, <sub>2</sub>, and <span style="font-size:24px">big</span> words on several lines.</p>'), expected: [] },
 ]));
 
+// The browser can paint a few edge pixels in another shade when it draws the same text again.
+const crossed = (extra: string, script: string) => html('p{margin:0;font-size:24px;white-space:nowrap}i{position:absolute;width:1px;height:1px;pointer-events:none}', `<div style="position:relative"><p>Orders for March are ready</p><p id="top" style="position:absolute;top:2px;left:4px">Totals for the last quarter</p>${extra}</div><script>${script}</script>`);
+test('text-overlap ignores faint repaint traces, but not text that moves or fades', () => auditCases('text-overlap-second-look', 'text-overlap', [
+  { name: 'faint traces', html: crossed(Array.from({ length: 8 }, (_, i) => `<i style="left:${20 + i * 24}px;top:8px"></i>`).join(''), "setInterval(()=>document.querySelectorAll('i').forEach(dot=>dot.style.background=Math.random()<.5?'#fff':'#ebebeb'),50)"), expected: failed },
+  { name: 'moving text', html: crossed('', "setInterval(()=>top.style.left=performance.now()/20%160+'px',30)".replace('top.', "document.querySelector('#top').")), expected: [] },
+  { name: 'fading text', html: crossed('', "setInterval(()=>{const shade=performance.now()/25%200;document.querySelector('#top').style.color=`rgb(${shade},${shade},${shade})`},30)"), expected: [] },
+]));
+
 test('text-overlap works in shadow roots, follows exceptions, and leaves the page unchanged', async () => {
   const browser = await chromium.launch();
   try {

@@ -1,6 +1,6 @@
 import type { AccessibilityInput, AccessibilityCoverage, RuleId } from './types.js';
 // Runs in the browser with the same scope and report helpers as the layout audit.
-export async function auditAccessibility({ elements: checkedElements, controls: checkedControls, visible, hasVisibleContent, parent, descendants, generatedTextStyles, add, engine }: AccessibilityInput): Promise<AccessibilityCoverage> {
+export async function auditAccessibility({ elements: checkedElements, controls: checkedControls, visible, hasVisibleContent, parent, descendants, generatedTextStyles, openModals, guardsFocus, add, engine }: AccessibilityInput): Promise<AccessibilityCoverage> {
   const byId = (el: Element, id: string) => (el.getRootNode() as Document | ShadowRoot).getElementById(id);
   const ariaHidden = (el: Element) => {
     for (let node: Element | null = el; node; node = parent(node))
@@ -120,6 +120,8 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
         }
         // The engine reports a name on an element without a role for review when the element has text. A screen reader reads this text.
         if (rule.id === 'aria-prohibited-attr' && status === 'unresolved') continue;
+        // The engine cannot tell if a dialog keeps the focus away from the hidden page. Focus guards do this.
+        if (rule.id === 'aria-hidden-focus' && status === 'unresolved' && openModals().some(modal => !el.contains(modal) && guardsFocus(modal))) continue;
         const id = rules[rule.id];
         let visibleLabel = '';
         if (id === 'form-label' && ariaHidden(el)) continue;

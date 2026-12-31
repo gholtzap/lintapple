@@ -23,7 +23,7 @@ export async function measureTextContrast(page: Page | Frame, findings: Finding[
     if (!behind.length) return first;
     // The text behind an open dialog is measured as it looks after the dialog closes.
     await tools.evaluate(({ visibility, painter }, selectors) => {
-      const { resolveSelector, textRects, modalLayer, selector } = visibility, layers = new Set<Element>(document.querySelectorAll('dialog:modal, [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]'));
+      const { resolveSelector, textRects, modalLayer, openModals, selector } = visibility, layers = new Set(openModals());
       for (const el of selectors.map(resolveSelector)) if (el) for (const line of textRects(el))
         for (const node of document.elementsFromPoint((line.left + line.right) / 2, (line.top + line.bottom) / 2)) if (modalLayer(node, el)) layers.add(node);
       painter.hide([...layers].map(selector));
