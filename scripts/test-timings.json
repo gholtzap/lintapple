@@ -74,6 +74,7 @@
     "popup-reference.test.js": 760,
     "product-rules.test.js": 9207,
     "project-setup.test.js": 8125,
+    "regression-body-direction.test.js": 4000,
     "regression-boxless-opacity.test.js": 296,
     "regression-boxless-stack.test.js": 283,
     "regression-button-role-list.test.js": 406,

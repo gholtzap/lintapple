@@ -1339,8 +1339,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // A box that leaves the viewport takes its content with it. Report the box, and a child only when the child goes further.
   // A box that is fully outside covers its content at any distance.
   const outsideEdges = new Map<Element, Map<string, number>>();
-  // The page scrolls toward the end of its text direction.
-  const scrollEdge = styleOf(document.documentElement).direction === 'rtl' ? 'left' : 'right';
+  // The page scrolls toward the end of its text direction. The browser takes this direction from the body, if the body has a box.
+  const scrollEdge = styleOf(document.body && styleOf(document.body).display !== 'contents' ? document.body : document.documentElement).direction === 'rtl' ? 'left' : 'right';
   let reportedOverflow = 0;
   const reportedCuts = new Map<Element, { container: Element; cuts: Map<string, number> }>();
   // A box can grow to show its text letter by letter. It does not have its final size, so it cannot prove that the text is cut.
