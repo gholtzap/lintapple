@@ -362,6 +362,34 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         return readable && (peers.length || value.agrees(target)) ? [{ index: target.index, status: 'passed', ratio: 0, foreground: '', background: '' }] : [];
       });
     }, results));
+    // The glyphs of other text are not the background. The pixels cannot show a problem where another text crosses this text.
+    const failed = results.filter(result => result.status === 'failed').map(result => result.index);
+    const crossed = failed.length ? await state.evaluate(({ targets }, { failed, tools }) => {
+      const { visible, textRects, parent, descendants } = tools.visibility;
+      type Box = { left: number; top: number; right: number; bottom: number };
+      const shown = (el: Element) => {
+        const boxes: Box[] = [];
+        for (let node: Element | null = el; node && node !== document.body && node !== document.documentElement; node = parent(node)) if (getComputedStyle(node).overflow !== 'visible') boxes.push(node.getBoundingClientRect());
+        return (line: Box) => boxes.reduce((a, b) => ({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) }), line);
+      };
+      const paints = (el: Element) => {
+        let opacity = 1;
+        for (let node: Element | null = el; node; node = parent(node)) opacity *= parseFloat(getComputedStyle(node).opacity);
+        return opacity > .1 && !/^rgba\(.*, 0\)$/.test(getComputedStyle(el).webkitTextFillColor);
+      };
+      const checked = targets.filter(target => failed.includes(target.index)), found = new Set<number>();
+      for (const el of descendants(document.body)) {
+        if (![...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())) continue;
+        const lines = textRects(el).map(({ left, top, right, bottom }) => ({ left: left + scrollX, top: top + scrollY, right: right + scrollX, bottom: bottom + scrollY }));
+        const meets = (a: Box, b: Box) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > Math.min(a.bottom - a.top, b.bottom - b.top) / 2;
+        const near = checked.filter(target => !found.has(target.index) && !target.nodes.some(node => node.parentElement === el) && target.rects.some(rect => lines.some(line => meets(line, rect))));
+        if (!near.length || !visible(el) || !paints(el)) continue;
+        const clip = shown(el), painted = textRects(el).map(clip).map(({ left, top, right, bottom }) => ({ left: left + scrollX, top: top + scrollY, right: right + scrollX, bottom: bottom + scrollY }));
+        for (const target of near) if (target.rects.some(rect => painted.some(line => meets(line, rect)))) found.add(target.index);
+      }
+      return [...found];
+    }, { failed, tools }) : [];
+    for (const index of crossed) results.splice(results.findIndex(result => result.index === index && result.status === 'failed'), 1);
   } finally {
     await state.dispose();
   }

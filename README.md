@@ -384,6 +384,8 @@ An `image-distortion` finding means that an `img` box stretches or squashes a ph
 
 The check skips text that is inside `aria-hidden="true"` and has no visible part, such as a carousel slide that waits outside its frame. It still reports a slide that shows only part of its text.
 
+A closed section, such as an accordion panel, has no height or no width. The check skips its text when a CSS rule for an open state, or a size transition, shows that the section opens. A box without a size and without this evidence still fails. The check also skips text that a scrollbar drawn by a script brings into view. This scrollbar needs `role="scrollbar"` or a class name that contains `scrollbar`, and it must be at the edge of the clipping box. A skip button that has almost no size until it has focus is also skipped, when a focus style gives it a size.
+
 When nested containers cut the same text, you get one finding. It gives the largest cut on each edge and names the container that cuts the most.
 
 ## Broken text

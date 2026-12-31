@@ -1117,9 +1117,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     return result;
   };
-  const hasFocusStyle = (el: Element) => {
+  const hasFocusStyle = (el: Element, changes = (_style: CSSStyleDeclaration) => true) => {
     const applies = (rules: CSSRuleList): boolean => [...rules].some(rule => {
-      if (rule instanceof CSSStyleRule && rule.selectorText.includes(':focus')) {
+      if (rule instanceof CSSStyleRule && rule.selectorText.includes(':focus') && changes(rule.style)) {
         try { if (el.matches(rule.selectorText.replace(/:not\(:focus(?:-visible|-within)?\)|:focus(?:-visible|-within)?/g, ''))) return true; } catch { /* The rest of the selector is not valid without the focus state. */ }
       }
       return 'cssRules' in rule && applies(rule.cssRules as CSSRuleList);
@@ -1138,9 +1138,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const bounds = link.getBoundingClientRect();
     return positioned && (bounds.right <= viewport.left || bounds.left >= viewport.right || bounds.bottom <= viewport.top);
   };
-  // A closed drawer waits outside the viewport. A transform moves it by its own size, or a CSS rule for its open state moves it back.
-  const movedByRule = (el: Element) => {
-    const moves = ({ style }: CSSStyleRule) => /translate|matrix/.test(style.transform) || ['translate', 'left', 'right', 'top', 'bottom', 'inset-inline-start', 'inset-inline-end'].some(name => style.getPropertyValue(name));
+  // Find a CSS rule that changes the element in its open state.
+  const openedByRule = (el: Element, changes: (style: CSSStyleDeclaration) => boolean) => {
     // The state can be on the element, such as .drawer.open, or before it, such as .open .drawer.
     const opens = (selector: string) => {
       const last = selector.match(/(?:\[[^\]]*\]|\([^()]*\)|[^\s>+~[\]()])+$/)?.[0] ?? '';
@@ -1156,12 +1155,40 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     };
     const applies = (rules: CSSRuleList): boolean => [...rules].some(rule => {
       if (rule instanceof CSSMediaRule && !matchMedia(rule.conditionText).matches) return false;
-      if (rule instanceof CSSStyleRule && moves(rule) && rule.selectorText.split(/,(?![^(]*\))/).some(selector => opens(selector.trim()))) return true;
+      if (rule instanceof CSSStyleRule && changes(rule.style) && rule.selectorText.split(/,(?![^(]*\))/).some(selector => opens(selector.trim()))) return true;
       return 'cssRules' in rule && applies(rule.cssRules as CSSRuleList);
     });
     const root = el.getRootNode() as Document | ShadowRoot;
     return [...root.styleSheets, ...root.adoptedStyleSheets].some(sheet => { try { return applies(sheet.cssRules); } catch { return false; } });
   };
+  // A closed drawer waits outside the viewport. A transform moves it by its own size, or a CSS rule for its open state moves it back.
+  const movedByRule = (el: Element) => openedByRule(el, style => /translate|matrix/.test(style.transform) || ['translate', 'left', 'right', 'top', 'bottom', 'inset-inline-start', 'inset-inline-end'].some(name => style.getPropertyValue(name)));
+  // A closed section has no height or width. A CSS rule for its open state, or a transition, gives it a size.
+  const closedSections = new Map<Element, boolean>();
+  const closedSection = ({ element, bounds }: ReturnType<typeof contextFor>['clips'][number]) => {
+    const names = [...(bounds.bottom - bounds.top < 1 ? ['height', 'max-height', 'grid-template-rows'] : []), ...(bounds.right - bounds.left < 1 ? ['width', 'max-width', 'grid-template-columns'] : [])];
+    if (!names.length) return false;
+    const known = closedSections.get(element);
+    if (known !== undefined) return known;
+    const resizes = (el: Element) => { const { transitionProperty, transitionDuration } = styleOf(el); return /[1-9]/.test(transitionDuration) && transitionProperty.split(', ').some(name => names.includes(name)); };
+    // The grid around the section can change the size of its row.
+    const boxes = [element, parent(element)].filter(el => el !== null);
+    const closed = boxes.some(el => resizes(el) || openedByRule(el, style => names.some(name => { const size = style.getPropertyValue(name); return !!size && parseFloat(size) !== 0; })));
+    closedSections.set(element, closed);
+    return closed;
+  };
+  // A skip button can have almost no width until it has focus.
+  const growsOnFocus = ({ element, bounds }: Pick<Clip, 'element' | 'bounds'>) => element.matches('a[href], button') && !element.matches(':focus-within') && (bounds.right - bounds.left < 4 || bounds.bottom - bounds.top < 4) &&
+    hasFocusStyle(element, style => ['width', 'min-width', 'height', 'min-height', 'clip', 'clip-path'].some(name => style.getPropertyValue(name)));
+  // A script can draw a scrollbar at the edge of the box and move the content itself.
+  const hasDrawnScrollbar = ({ element }: Pick<Clip, 'element'>, axis: 'X' | 'Y') => [...element.querySelectorAll('*'), ...parent(element)?.children ?? []].some(bar => {
+    if (bar === element || !bar.matches('[role="scrollbar"], [class*="scrollbar" i], [class*="ps__rail"]') || styleOf(bar).display === 'none') return false;
+    const { left, right, bottom, width, height } = bar.getBoundingClientRect(), box = element.getBoundingClientRect(), long = axis === 'X' ? width : height, thin = axis === 'X' ? height : width;
+    const near = axis === 'X' ? Math.abs(bottom - box.bottom) < 4 : Math.min(Math.abs(right - box.right), Math.abs(left - box.left)) < 4;
+    return near && thin > 0 && thin <= 20 && long >= (axis === 'X' ? element.clientWidth : element.clientHeight) / 2;
+  });
+  // A box around the scrolling box cuts the same text.
+  const drawnScrollbar = (clip: Pick<Clip, 'element'>, axis: 'X' | 'Y', clips: Pick<Clip, 'element'>[]) => clips.some(inner => composedContains(clip.element, inner.element) && hasDrawnScrollbar(inner, axis));
   // A box without content or paint can wait before the page, such as the glow of a loading bar. The page cannot scroll there.
   const paintsNothing = (el: Element) => {
     const style = styleOf(el);
@@ -1270,7 +1297,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     let tightest: { element: Element; amount: number } | undefined;
     for (const clip of context.clips) {
       if (!inReportScope(el) && !inReportScope(clip.element)) continue;
-      for (const rect of shown) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y'))) {
+      for (const rect of shown) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X') && !drawnScrollbar(clip, 'X', context.clips), clip.y && !scrollsWithin(context.ancestors, clip, 'Y') && !drawnScrollbar(clip, 'Y', context.clips))) {
         cuts.set(edge, Math.max(cuts.get(edge) ?? 0, -distance));
         if (!tightest || -distance > tightest.amount) tightest = { element: clip.element, amount: -distance };
       }
@@ -1282,7 +1309,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const outer = ancestor !== el && reportedCuts.get(ancestor);
       return !!outer && outer.container === tightest!.element && [...cuts].every(([edge, amount]) => outer.cuts.has(edge) && (inline || amount <= outer.cuts.get(edge)! + 1));
     });
-    if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip))) {
+    if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip) || closedSection(clip) || growsOnFocus(clip))) {
       const before = findings.length;
       add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
       if (findings.length > before) reportedCuts.set(el, { container: tightest.element, cuts });
