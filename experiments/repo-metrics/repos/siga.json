@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/projeto-siga/siga",
+ "commit": "eeb02af5f70838f0e3a88acdbcc05017750a7200",
+ "site": "siga",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/javadoc/br/gov/jfrj/siga/ex/util/ExGraph.Nodo.html",
+  "/javadoc/br/gov/jfrj/siga/jee/FreemarkerSimplesDefault.html",
+  "/javadoc/br/gov/jfrj/siga/ex/class-use/AbstractExTipoDocumento.html",
+  "/javadoc/br/gov/jfrj/siga/wf/WfConhecimento.html",
+  "/javadoc/br/gov/jfrj/siga/ex/util/GeraMessageDigest.html"
+ ]
+}

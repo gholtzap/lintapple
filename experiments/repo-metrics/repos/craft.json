@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/getsentry/craft",
+ "commit": "36147e317234810ee9c332663aa0ca5530410304",
+ "site": "craft",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/targets/cocoapods/",
+  "/targets/docker/",
+  "/targets/brew/",
+  "/targets/registry/",
+  "/workspaces/"
+ ]
+}

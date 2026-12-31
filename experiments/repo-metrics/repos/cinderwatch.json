@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/kevintngo/cinderwatch",
+ "commit": "6640b81286df8b1fd2e5a745b48211c4a9323f83",
+ "site": "cinderwatch",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/src/shell.html"
+ ]
+}

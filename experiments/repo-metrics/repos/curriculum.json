@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/opsschool/curriculum",
+ "commit": "97561d326412a3e97d3b01a61f783ce7143fecf0",
+ "site": "curriculum",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

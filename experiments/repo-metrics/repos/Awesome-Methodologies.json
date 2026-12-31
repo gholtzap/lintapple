@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/wx-chevalier/Awesome-Methodologies",
+ "commit": "534536f875a11f7e8777cd9ef4251d323d229b20",
+ "site": "Awesome-Methodologies",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

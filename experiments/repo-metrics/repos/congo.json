@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/jpanther/congo",
+ "commit": "cfa67f9a5bd3a8d3d9e9e0bd02390f26b28c44a0",
+ "site": "congo",
+ "base": "/congo",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/congo/",
+  "/congo/ja/samples/diagrams-flowcharts/",
+  "/congo/ja/tags/icons/",
+  "/congo/ja/docs/content-examples/",
+  "/congo/zh-hans/tags/content/",
+  "/congo/ja/samples/emoji/"
+ ],
+ "home": "https://jpanther.github.io"
+}

@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/react-materialize/react-materialize",
+ "commit": "7e36f6903e3024ee87ddb8b6d466313817cb7af6",
+ "site": "react-materialize",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/iframe.html"
+ ]
+}

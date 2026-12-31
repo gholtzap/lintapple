@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/wan2land/vue-scroll-picker",
+ "commit": "b619d5d6a34c6625ccf4b0ebfdde29a176aa9d87",
+ "site": "vue-scroll-picker",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

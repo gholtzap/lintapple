@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/mdo/github-buttons",
+ "commit": "1102456c6480390b412f59bc2a200fbf4f7860df",
+ "site": "github-buttons",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/github-btn.html"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/vipshop/ams",
+ "commit": "b6168263c8fc1ab51c04ae92911fb4ff130e3e10",
+ "site": "ams",
+ "base": "/ams",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/ams/",
+  "/ams/docs/dist/api/api.html",
+  "/ams/field/file.html",
+  "/ams/field/datetime.html",
+  "/ams/market/",
+  "/ams/docs/dist/block/api.html"
+ ]
+}

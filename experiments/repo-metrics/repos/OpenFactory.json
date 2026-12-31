@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/AgentlyLabs/OpenFactory",
+ "commit": "04c3e1832d68bddc01d7c0033b9d6e46748128cc",
+ "site": "OpenFactory",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/agently/",
+  "/spec.html"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/dennisreimann/bitcoindevlist.com",
+ "commit": "9698864e837be37e59648e5147392f78742bc77b",
+ "site": "bitcoindevlist.com",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/michael-wuensch/",
+  "/vincenzopalazzo/",
+  "/tiago-vasconcelos/",
+  "/shocknet/",
+  "/luke-childs/"
+ ]
+}

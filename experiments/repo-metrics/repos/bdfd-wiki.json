@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/NilPointer-Software/bdfd-wiki",
+ "commit": "c42f60a4a7dbd47a5a93115741c8e52ff0107dc7",
+ "site": "bdfd-wiki",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/nightly/toc.html",
+  "/bdscript/modifyEvent.html",
+  "/nightly/bdscript/onlyIf.html",
+  "/nightly/bdscript/noMentionMessageComplex.html",
+  "/nightly/guides/general/interactions/buttons/aboutButtons.html"
+ ]
+}

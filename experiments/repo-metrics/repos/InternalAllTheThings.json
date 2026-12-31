@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/swisskyrepo/InternalAllTheThings",
+ "commit": "f45232c29f72d6e39185df8224b9a2ada899fd90",
+ "site": "InternalAllTheThings",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/active-directory/internal-dcom/",
+  "/methodology/vulnerability-reports/",
+  "/methodology/bug-hunting-methodology/",
+  "/active-directory/pwd-group-policy-preferences/",
+  "/active-directory/deployment-sccm/"
+ ]
+}

@@ -30,7 +30,8 @@ export async function serve() {
     if (p.endsWith('/')) p += 'index.html';
     let f = join(site, p);
     if (!(await stat(f).catch(() => null))?.isFile()) f = existsSync(f + '.html') ? f + '.html' : existsSync(join(f, 'index.html')) ? join(f, 'index.html') : config.fallback ? join(site, config.fallback) : f;
-    try { const b = await readFile(f); served.add(f); s.setHeader('content-type', types[extname(f)] ?? 'application/octet-stream'); s.end(b); }
+    // A page can load its own files by the full address of the site. The browser must see them as local.
+    try { let b = await readFile(f); if (config.home && f.endsWith('.html')) b = b.toString().replaceAll(config.home, ''); served.add(f); s.setHeader('content-type', types[extname(f)] ?? 'application/octet-stream'); s.end(b); }
     catch { s.statusCode = 404; s.end('missing'); }
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));

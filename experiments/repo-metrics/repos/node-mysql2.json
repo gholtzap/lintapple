@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/sidorares/node-mysql2",
+ "commit": "a25b7374cc8d3667f0960e506dc9e8be8f7ff07c",
+ "site": "node-mysql2",
+ "base": "/node-mysql2",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/node-mysql2/",
+  "/node-mysql2/docs/tags/vector.html",
+  "/node-mysql2/zh-CN/docs/tags/socks.html",
+  "/node-mysql2/zh-CN/docs/tags/reset-on-release.html",
+  "/node-mysql2/pt-BR/docs/examples/queries/prepared-statements/delete.html",
+  "/node-mysql2/docs/tags/rds.html"
+ ]
+}

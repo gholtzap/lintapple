@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/adventistchurch/alps",
+ "commit": "15562f7ec2c2ee1922409ed2c93b6a6b64e48d07",
+ "site": "alps",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/iframe.html"
+ ]
+}

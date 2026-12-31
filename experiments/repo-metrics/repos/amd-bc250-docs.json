@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/elektricM/amd-bc250-docs",
+ "commit": "7c64c0aa56dd63cf12d267ed96fea486a23e57e0",
+ "site": "amd-bc250-docs",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/hardware/cooling/",
+  "/hardware/power/",
+  "/getting-started/prerequisites/",
+  "/troubleshooting/boot/",
+  "/drivers/environment/"
+ ]
+}

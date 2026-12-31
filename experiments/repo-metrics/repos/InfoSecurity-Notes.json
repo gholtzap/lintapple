@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/wx-chevalier/InfoSecurity-Notes",
+ "commit": "58b3f9eb67a0eaa5f24bf29922ff13aaa9e824dd",
+ "site": "InfoSecurity-Notes",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/Web \u5b89\u5168/XSS/examples.html"
+ ]
+}

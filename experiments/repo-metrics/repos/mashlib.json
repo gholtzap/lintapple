@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/SolidOS/mashlib",
+ "commit": "ed2ee40e5930434c5b4c50e8543663a7bfae479c",
+ "site": "mashlib",
+ "base": "/mashlib",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/mashlib/dist/browse.html",
+  "/mashlib/dist/databrowser.html"
+ ]
+}
