@@ -88,6 +88,7 @@
     "regression-counter-font-size.test.js": 1263,
     "regression-disabled-svg.test.js": 1945,
     "regression-extra-text-fonts.test.js": 2291,
+    "regression-far-tooltip.test.js": 2500,
     "regression-fixed-containing-block.test.js": 1576,
     "regression-flipped-client-box.test.js": 565,
     "regression-focus-coverage.test.js": 3743,

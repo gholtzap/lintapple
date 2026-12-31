@@ -1281,6 +1281,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const [near, far] = edge === 'bottom' ? [before, after] : [after, before];
     return near >= 0 && far >= overflow && far - near >= .75 * overflow;
   };
+  // A tooltip that is open beside its trigger on another part of the page comes into view together with the trigger.
+  const besideFarTrigger = (el: Element) => {
+    const tip = closest(el, '[role="tooltip"][id], [data-ui-overlay][id]');
+    const triggers = tip ? elements.filter(node => node.getRootNode() === tip.getRootNode() && ['aria-describedby', 'data-ui-tooltip'].some(name => node.getAttribute(name)?.split(/\s+/).includes(tip.id))) : [];
+    return triggers.length > 0 && triggers.every(trigger => { const { top, bottom } = trigger.getBoundingClientRect(); return bottom <= viewport.top || top >= viewport.bottom; });
+  };
   const emptyOutside = (el: Element) => {
     const { left, right, bottom } = el.getBoundingClientRect();
     return (bottom <= viewport.top || (scrollEdge === 'right' ? right <= viewport.left : left >= viewport.right)) && !el.childElementCount && !el.textContent?.trim() && !el.matches('a[href], button, [tabindex]') && paintsNothing(el);
@@ -1366,11 +1372,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (generated === null && checkClipping && !counterFits(el, context))
       add('content-clipping', el, 'generated text geometry could not be measured', 'text lines inside the clipping area', 'Review the generated text and its clipping area.', undefined, { status: 'unresolved' });
     const rects = [...textRects(el), ...(generated ?? [])];
-    const escaped = new Map<string, number>();
+    const escaped = new Map<string, number>(), farTooltip = context.overlay && besideFarTrigger(el);
     for (const [rect, scrollX, scrollY, isTextRect] of ([[el.getBoundingClientRect(), context.boxScrollX, context.boxScrollY, false], ...rects.map(rect => [rect, context.textScrollX, context.textScrollY, true])] as [DOMRect, boolean, boolean, boolean][])) {
       const painted = clippedRect(rect, context.clips, el, isTextRect);
       if (painted.left >= painted.right || painted.top >= painted.bottom) continue;
-      for (const [edge, distance] of outside(viewport, painted, !scrollX, context.overlay && !scrollY))
+      for (const [edge, distance] of outside(viewport, painted, !scrollX, context.overlay && !scrollY && !farTooltip))
         if (isTextRect || !emptyEdge(el, edge) && !extraSpaceOutside(el, edge, -distance)) escaped.set(edge, Math.max(escaped.get(edge) ?? 0, -distance));
     }
     for (const ancestor of context.ancestors) if (ancestor !== el) for (const [edge, amount] of outsideEdges.get(ancestor) ?? [])
