@@ -9,6 +9,7 @@ import { auditCases, html } from './audit-cases.js';
 const fade = 'background:linear-gradient(#fff,#ddd)';
 const over = (text: string, layer: string) => `<div style="position:relative"><div style="position:absolute;inset:0;${layer}"></div><p style="position:relative;${text}">Project details</p></div>`;
 
+const tip = (color: string, back: string) => html('', `<div style="width:240px;padding:8px 8px 20px;color:${color};background:conic-gradient(from -33.69deg at 50% 100%,transparent 0deg,${back} 0deg,${back} 67.38deg,transparent 67.38deg) 50% 100%/8px 6px no-repeat,linear-gradient(90deg,${back},${back}) 50% calc(100% - 12px)/100% calc(100% - 12px) no-repeat;filter:drop-shadow(0 2px 6px rgba(0,0,18,.16))"><p style="margin:0">Project details</p></div>`);
 test('text-contrast measures painted pixels when the background has no computed color', () => auditCases('pixel-contrast', 'text-contrast', [
   { name: 'readable text on a gradient', html: html('', `<p style="${fade};color:#111">Project details</p>`), expected: [] },
   { name: 'pale text on a gradient', html: html('', `<p style="${fade};color:#bbb">Project details</p>`), expected: ['failed'] },
@@ -21,9 +22,14 @@ test('text-contrast measures painted pixels when the background has no computed 
   { name: 'text under a cover needs review', html: html('', '<div style="position:relative"><p>Project details</p><div style="position:absolute;inset:0;background:#fffd"></div></div>'), expected: ['unresolved'] },
   { name: 'pale text with a thin glow in its color', html: html('', `<p style="${fade};color:#bbb;text-shadow:0 0 .25px currentcolor">Project details</p>`), expected: ['failed'] },
   { name: 'readable text with a thin glow in its color', html: html('', `<p style="${fade};color:#111;text-shadow:0 0 .25px currentcolor">Project details</p>`), expected: [] },
+  { name: 'dark text with a glow that does not help', html: html('', `<p style="background:linear-gradient(#0a0a0f,#12121a);color:#1c1c26;text-shadow:0 0 10px rgba(0,240,255,.5)">Project details</p>`), expected: ['failed'] },
   { name: 'text with a shadow needs review', html: html('', `<p style="${fade};color:#bbb;text-shadow:0 0 2px #000">Project details</p>`), expected: ['unresolved'] },
   { name: 'readable text with a light glow', html: html('', `<p style="${fade};color:#111;text-shadow:0 0 5px rgba(255,255,255,.8)">Project details</p>`), expected: [] },
   { name: 'pale text with a faint glow', html: html('', `<p style="${fade};color:#bbb;text-shadow:0 0 8px rgba(255,255,255,.12)">Project details</p>`), expected: ['failed'] },
+  // The gradient leaves space for an arrow below the tooltip. The shadow is outside the solid part.
+  { name: 'readable tooltip with a shadow', html: tip('#3a3a3a', '#fff'), expected: [] },
+  { name: 'pale tooltip with a shadow', html: tip('#aaa', '#fff'), expected: ['failed'] },
+  { name: 'tooltip that is only partly solid', html: tip('#3a3a3a', '#fff').replace('100% calc(100% - 12px)', '40% calc(100% - 12px)'), expected: ['unresolved'] },
   // Code highlighters often add this shadow to code on a dark background.
   { name: 'readable code with a shadow', html: html('', `<p style="background:linear-gradient(#272822,#2d2e28);color:#a6e22e;text-shadow:0 1px rgba(0,0,0,.3)">Project details</p>`), expected: [] },
   { name: 'dark code with a shadow', html: html('', `<p style="background:linear-gradient(#272822,#2d2e28);color:#b3204f;text-shadow:0 1px rgba(0,0,0,.3)">Project details</p>`), expected: ['failed'] },

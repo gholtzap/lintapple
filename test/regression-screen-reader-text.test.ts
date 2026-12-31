@@ -62,3 +62,19 @@ test('viewport-bounds checks a skip link after it receives focus', async () => {
     assert.equal(await count(), 1);
   } finally { await browser.close(); }
 });
+
+// The padding and the icon fill the button, so the label starts at its right edge.
+const boxed = (css: string, before = 'background:#111;mask-image:linear-gradient(#000,#000)') => html(`button{display:flex;flex-wrap:nowrap;box-sizing:border-box;width:32px;height:32px;padding:4px 8px;border:0;overflow:hidden;white-space:nowrap;background:#fff;color:#111}button::before{content:"";flex:0 0 auto;width:16px;height:16px;margin-right:8px;${before}}${css}`, '<button>More information</button>');
+test('content-clipping skips the label that an icon button keeps outside its box', () => auditCases('icon-label', 'content-clipping', [
+  { name: 'label beside the icon', html: boxed(''), expected: [] },
+  { name: 'label that shows its first letters', html: boxed('button{padding-right:0}button::before{margin-right:-2px}'), expected: ['failed'] },
+  { name: 'button without an icon', html: boxed('', ''), expected: ['failed'] },
+  { name: 'wide button with an icon', html: boxed('button{width:120px}button::before{margin-right:120px}'), expected: ['failed'] },
+]));
+
+const lines = (css: string) => html(`main{overflow:hidden}pre{position:relative;width:240px;margin:0;padding:8px;overflow:auto}pre>span{display:block;width:40px;counter-reset:line}pre>span>span{display:block;counter-increment:line}pre>span>span::before{content:counter(line);display:block;padding-right:8px;text-align:right}${css}`, '<main><pre tabindex="0"><span><span></span><span></span></span>const orders = 1;</pre></main>');
+test('content-clipping accepts line numbers that stay inside their boxes', () => auditCases('line-numbers', 'content-clipping', [
+  { name: 'numbers inside the box', html: lines(''), expected: [] },
+  { name: 'numbers in a cut box', html: lines('pre{overflow:hidden}pre>span{margin-left:-30px}'), expected: ['unresolved', 'unresolved'] },
+  { name: 'numbers that leave their box', html: lines('pre>span>span::before{width:80px}'), expected: ['unresolved', 'unresolved'] },
+]));

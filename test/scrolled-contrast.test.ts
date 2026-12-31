@@ -347,3 +347,17 @@ test('text-contrast measures code with a faint shadow outside its scroll region'
   { name: 'dark code', html: highlighted('#b3204f'), expected: [failed] },
   { name: 'code that is readable only on the shadow', html: highlighted('#f92672'), expected: [failed] },
 ]));
+
+// The heading covers all of the first link. The region was scrolled before the check.
+test('text-contrast measures a link that is fully under a sticky heading', () => auditCases('sticky-heading-covers', 'text-contrast', [
+  { name: 'readable links', html: pages('#222').replace('scrollTop=51', 'scrollTop=31'), expected: [] },
+  { name: 'pale link under the heading', html: pages('#222').replace('scrollTop=51', 'scrollTop=31').replace('</style>', 'a:nth-of-type(1){color:#bbb}</style>'), expected: [failed] },
+]));
+
+// The borders are images of one pixel, as in the tables of the French government design system.
+const ruled = (css: string) => html(`div{position:relative;width:240px}section{overflow-x:auto}div::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#929292,#929292) 0 0/100% 1px no-repeat,linear-gradient(#929292,#929292) 0 0/1px 100% no-repeat}table{border-spacing:0;white-space:nowrap}td{padding:8px 24px;background:#f6f6f6 linear-gradient(#929292,#929292) 0 100%/100% 1px no-repeat;color:#333}${css}`,
+  `<div><section tabindex="0"><table><tr>${['Paris', 'Lyon', 'Lille', 'Nantes', 'Nice', 'Brest'].map(name => `<td>${name}</td>`).join('')}</tr></table></section></div>`);
+test('text-contrast measures scrolled cells with borders that are images', () => auditCases('image-borders', 'text-contrast', [
+  { name: 'readable cells', html: ruled(''), expected: [] },
+  { name: 'pale cells', html: ruled('td{color:#aaa}'), expected: Array.from({ length: 6 }, () => failed) },
+]));
