@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { checkPage } from '../src/index.js';
@@ -227,4 +229,33 @@ test('text-contrast keeps the report when the page has no time left', async () =
     assert.deepEqual(await measureTextContrast(page, pending, performance.now() + 100), pending);
     assert.deepEqual(await measureTextContrast(page, pending), []);
   } finally { await browser.close(); }
+});
+
+// The photo has a light strip behind a small part of the text. White has a contrast of 3.2:1 on the strip, and of 4.2:1 on the strip with the full shadow.
+const caption = (width: number, light: string) => html('p{margin:0;padding:0 12px;width:max-content;font:700 16px/24px Arial,sans-serif;color:#fff;text-shadow:0 0 4px rgba(80,80,80,.31)}', `<p style="background:linear-gradient(90deg,#333 ${50 - width / 2}%,${light} 0 ${50 + width / 2}%,#333 0)">Mountain lake in the morning light</p>`);
+test('text-contrast accepts a small light part behind text with a shadow', () => auditCases('caption-shadow', 'text-contrast', [
+  { name: 'small part with the contrast of large text', html: caption(6, '#909090'), expected: [] },
+  { name: 'large light part', html: caption(40, '#c8c8c8'), expected: ['unresolved'] },
+  { name: 'small white part', html: caption(6, '#fff'), expected: ['unresolved'] },
+]));
+
+test('text-contrast loads a lazy photo behind text below the window', async () => {
+  const photo = (color: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="60"><rect width="300" height="60" fill="${color}"/></svg>`;
+  const block = (name: string) => `<div style="position:relative;width:300px;height:60px"><img src="/${name}.svg" alt="" loading="lazy" width="300" height="60" style="position:absolute;inset:0"><p style="position:relative;margin:0;color:#fff">${name} photo</p></div>`;
+  const server = createServer((request, response) => {
+    const color = { '/dark.svg': '#222', '/pale.svg': '#ddd' }[request.url ?? ''];
+    if (color) response.writeHead(200, { 'content-type': 'image/svg+xml' }).end(photo(color));
+    else if (request.url === '/') response.writeHead(200, { 'content-type': 'text/html' }).end(html('', `<p>Photos</p><div style="height:9000px"></div>${block('dark')}${block('pale')}`));
+    else response.writeHead(404).end();
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(), { port } = server.address() as AddressInfo;
+    await page.goto(`http://127.0.0.1:${port}/`);
+    assert.equal(await page.evaluate(() => [...document.images].some(image => image.complete)), false);
+    const { findings } = await checkPage(page);
+    assert.deepEqual(findings.filter(item => item.rule === 'text-contrast').map(item => [item.status, item.background]), [['failed', '#dddddd']]);
+    assert.deepEqual(await page.evaluate(() => [...document.images].map(image => image.getAttribute('loading'))), ['lazy', 'lazy']);
+  } finally { await browser.close(); server.close(); }
 });
