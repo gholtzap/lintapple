@@ -96,9 +96,10 @@ jobs:
             done
           fi
           # Start the tests only after the last copy. They write to dist/test, and tar fails if a folder changes while it reads it.
-          node dist/scripts/ci-tests.js --concurrency=9 > test-results/ci-tests-all.log 2>&1 &
+          # More processes fill the 3 GB of the Mac mini job. Linux then reads program files again and again, and the tests take longer.
+          node dist/scripts/ci-tests.js --concurrency="$([[ "$OTHER_VERSIONS" == true ]] && echo 6 || echo 7)" > test-results/ci-tests-all.log 2>&1 &
           pids+=("$!")
-          # Run these versions one after another. At the memory limit of the job, Linux also slows down downloads, and three browser downloads then take more than a minute.
+          # Run these versions one after another. Together they fill the memory of the job, and their three browser downloads then take more than a minute.
           (
             result=0
             for index in "${!copies[@]}"; do
