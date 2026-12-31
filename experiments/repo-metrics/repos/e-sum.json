@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/anvaka/e-sum",
+ "commit": "e9fee48d434f88897700d8e17356ef2bb61b8927",
+ "site": "e-sum",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

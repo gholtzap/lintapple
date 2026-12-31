@@ -1,0 +1,5 @@
+// Count each unstable finding in three runs of the old and the new build: node ab.mjs repo...
+import { readFileSync } from 'node:fs';
+const H = new Set(['font-family','font-size','content-inset','control-gap','control-inset','control-content-gap','control-size','copy','icon-button-tooltip','root-background','layout-gap']);
+for (const repo of process.argv.slice(2)) { const m = new Map(); for (const l of ['abold', 'abnew']) for (const i of [1, 2, 3]) for (const v of JSON.parse(readFileSync(`out/${repo}/${l}/run${i}.json`))) { if (v.error) console.log(repo, l, i, v.route, v.error); for (const f of v.findings ?? []) if (!H.has(f.rule)) { const k = [v.route.slice(-34), v.width, v.scheme, f.rule, f.status ?? 'failed', f.selector].join(' '); const c = m.get(k) ?? { abold: 0, abnew: 0, a: f.actual }; c[l]++; m.set(k, c); } }
+  const odd = [...m].filter(([, c]) => c.abold !== 3 || c.abnew !== 3); console.log(`## ${repo}: ${odd.length} vary`); for (const [k, c] of odd.slice(0, 12)) console.log(`  old ${c.abold}/3 new ${c.abnew}/3 ${k.slice(0, 80)} .. ${k.slice(-60)} | ${c.a.slice(0, 90)}`); }

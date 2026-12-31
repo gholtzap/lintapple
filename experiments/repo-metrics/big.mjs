@@ -1,0 +1,3 @@
+import { chromium } from 'playwright'; import { serve, freeze } from './lib.mjs'; import { writeFileSync } from 'node:fs';
+const { checkPage } = await import(process.env.DIST + '/dist/src/index.js'); const s = await serve(), b = await chromium.launch(), c = await b.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC' }); await freeze(c); const p = await c.newPage(); await p.goto(s.origin + '/'); await p.waitForTimeout(800);
+const r = await checkPage(p, {}, { timeout: 90000 }); writeFileSync(process.argv[2], JSON.stringify(r.findings.map(f => [f.rule, f.status, f.selector, f.actual].join('\t')).sort())); await b.close(); s.close(); process.exit(0);

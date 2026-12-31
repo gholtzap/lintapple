@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/w3c/encrypted-media",
+ "commit": "1978b97930939f5bab4ac601418754ae9d9915c8",
+ "site": "encrypted-media",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/format-registry/initdata/webm.html",
+  "/format-registry/stream/",
+  "/format-registry/stream/webm.html",
+  "/format-registry/initdata/",
+  "/format-registry/stream/mp4.html"
+ ]
+}

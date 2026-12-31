@@ -1,0 +1,3 @@
+// Count the unresolved findings of each run: node un.mjs repo...
+import { readFileSync, existsSync } from 'node:fs';
+for (const repo of process.argv.slice(2)) for (const l of ['base', 'abold', 'abnew']) { const o = []; for (const i of [1, 2, 3]) { const p = `out/${repo}/${l}/run${i}.json`; if (existsSync(p)) o.push(JSON.parse(readFileSync(p)).flatMap(v => v.findings ?? []).filter(f => f.status === 'unresolved').length); } console.log(repo, l, 'unresolved per run', o.join(' ')); }

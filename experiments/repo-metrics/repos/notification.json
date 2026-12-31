@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/react-component/notification",
+ "commit": "cbacfefa66de2bd7ba2b4a93ee2e53655dd0bcb2",
+ "site": "notification",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/examples/simple.html"
+ ]
+}

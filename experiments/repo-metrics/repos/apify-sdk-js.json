@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/apify/apify-sdk-js",
+ "commit": "26cec9d3d91327556d0aa57f668b31dd62d3127d",
+ "site": "apify-sdk-js",
+ "base": "/sdk/js",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/sdk/js/",
+  "/sdk/js/docs/2.3/guides/getting-started.html",
+  "/sdk/js/docs/2.3/typedefs/puppeteer-crawler-options.html",
+  "/sdk/js/docs/2.3/api/system-status.html",
+  "/sdk/js/reference/interface/ProxyInfo.html",
+  "/sdk/js/docs/2.3/guides/motivation.html"
+ ]
+}
