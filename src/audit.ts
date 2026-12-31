@@ -103,6 +103,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   };
   const semanticControls: Element[] = [];
   const dropdownControls: Element[] = [];
+  // The engine stops at a table cell that is not in a row. This cell has no table role in a browser. The engine reads a plain group instead.
+  const looseCells = [document.documentElement, ...descendants(document.documentElement)].filter(el => el instanceof HTMLTableCellElement && (el.cellIndex < 0 || !el.closest('table')) && !el.hasAttribute('role'));
+  const readLooseCells = () => { for (const cell of looseCells) cell.getAttribute = name => name === 'role' ? 'group' : Element.prototype.getAttribute.call(cell, name); };
+  const restoreLooseCells = () => { for (const cell of looseCells) delete (cell as Partial<Element>).getAttribute; };
+  readLooseCells();
   contrast.setup(document);
   try {
     for (const el of elements) {
@@ -111,7 +116,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (el.matches('button, input[type="button"], input[type="submit"], input[type="reset"], input[type="image"]') || role === 'button') semanticControls.push(el);
       if (el.matches('select') || role === 'combobox') dropdownControls.push(el);
     }
-  } finally { contrast.teardown(); }
+  } finally { contrast.teardown(); restoreLooseCells(); }
   const controls = semanticControls.filter(el => !visuallyHidden(el));
   const loadedImages = new Set<Element>();
   const pendingImages = new Map<Element, HTMLImageElement>();
@@ -1913,6 +1918,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       } catch (error) { reportContrast(el, 'unresolved', data, `placeholder calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
   } finally { contrast.teardown(); }
-  const accessibilityCoverage = await accessibility({ elements: present, controls: semanticControls, visible, hasVisibleContent, parent, descendants, generatedTextStyles, add, engine: contrast });
+  readLooseCells();
+  const accessibilityCoverage = await accessibility({ elements: present, controls: semanticControls, visible, hasVisibleContent, parent, descendants, generatedTextStyles, add, engine: contrast }).finally(restoreLooseCells);
   return { findings, suppressed, accessibilityCoverage, elements: elements.length, controls: semanticControls.length, insetControls, controlContentCoverage, numericElements, alignmentGroups, radiusContracts: elements.filter(el => el.matches('[data-ui-radius]')).length };
 }
