@@ -59,12 +59,14 @@ export function createTextPainter() {
       const highlight = new Highlight(...ranges);
       highlight.priority = 2147483647;
       CSS.highlights.set(name, highlight);
-      for (const root of new Set([...nodes.map(node => node.getRootNode()), ...fields.length ? [document] : []])) {
+      for (const root of new Set([document, ...nodes.map(node => node.getRootNode())])) {
         // The page can remove text between two captures.
         if (!(root instanceof Document || root instanceof ShadowRoot)) continue;
         const sheet = sheets.get(root) ?? new CSSStyleSheet();
         const paint = `color:${color}!important;-webkit-text-fill-color:${color}!important`;
-        sheet.replaceSync(`::highlight(${name}){${paint}}${root === document ? fields.map(field => `${field}{${paint};transition:none!important}`).join('') : ''}`);
+        // The caret of a field can blink over other text between two captures.
+        const page = root === document ? [':focus,:focus *{caret-color:transparent!important}', ...fields.map(field => `${field}{${paint};transition:none!important}`)].join('') : '';
+        sheet.replaceSync(`::highlight(${name}){${paint}}${page}`);
         // Constructed sheets also work under a strict content security policy.
         if (!sheets.has(root)) { sheets.set(root, sheet); root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]; }
       }
