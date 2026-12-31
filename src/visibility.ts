@@ -112,31 +112,39 @@ export function createVisibility() {
   };
   const textRects = (el: Element) => textNodeRects(el.childNodes);
   // An open modal dialog covers the page until a user closes it. Its backdrop can be the dialog, a parent, or a separate fixed box.
-  // A library can open a dialog without dialog attributes. It puts a layer over the window directly in the body, and hides all other content from screen readers.
-  const openModals = () => {
-    const modals = [...document.querySelectorAll('dialog:modal, [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')].filter(visible);
-    const hidden = (node: Element) => node.getAttribute('aria-hidden') === 'true' || node.hasAttribute('inert');
-    const filled = (node: Element) => !!node.textContent?.trim() || !!node.querySelector('button, a[href], input, img, svg');
-    const layers = [...document.body.children].filter(node => !node.matches('script, style, link, noscript, template') && filled(node) && visible(node));
-    const open = layers.filter(node => !hidden(node));
-    if (open.length === 1 && layers.length > 1 && !modals.some(modal => open[0].contains(modal) || modal.contains(open[0])) && getComputedStyle(open[0]).position === 'fixed') {
-      const box = open[0].getBoundingClientRect();
-      if (box.left <= 0 && box.top <= 0 && box.right >= document.documentElement.clientWidth && box.bottom >= innerHeight) modals.push(open[0]);
+  // A page can open a dialog without dialog attributes. Its layer covers the window, dims the page, and has a control.
+  const dimmedLayer = () => {
+    const width = document.documentElement.clientWidth, height = innerHeight;
+    const corners = [[1, 1], [width - 2, 1], [1, height - 2], [width - 2, height - 2]].map(([x, y]) => document.elementFromPoint(x, y));
+    const still = getComputedStyle(document.documentElement).overflowY === 'hidden' || document.documentElement.scrollHeight <= height;
+    let dims = false;
+    for (let node = corners[0]; node && !node.matches('html, body'); node = node.parentElement) {
+      const box = node.getBoundingClientRect(), style = getComputedStyle(node);
+      if (box.left > 0 || box.top > 0 || box.right < width || box.bottom < height) return null;
+      const alpha = parseFloat(/^rgba\(.*, ([\d.]+)\)$/.exec(style.backgroundColor)?.[1] ?? '1') * parseFloat(style.opacity);
+      dims ||= alpha > 0 && alpha < 1 || style.backdropFilter !== 'none';
+      if (!node.querySelector('button, a[href], [role="button"], input, select')) continue;
+      return dims && (style.position === 'fixed' || style.position === 'absolute' && still) && corners.every(corner => node!.contains(corner)) ? node : null;
     }
-    return modals;
+    return null;
+  };
+  const openModals = () => {
+    const modals = [...document.querySelectorAll('dialog:modal, [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')].filter(visible), layer = dimmedLayer();
+    return layer && !modals.some(modal => layer.contains(modal) || modal.contains(layer)) ? [...modals, layer] : modals;
   };
   // Empty elements at both ends of a dialog return the focus to the dialog. A user cannot reach the page behind it with the Tab key.
   const guardsFocus = (modal: Element) => [modal, modal.parentElement].some(box => {
     const guards = box && box !== document.body ? [...box.children].filter(node => node.getAttribute('tabindex') === '0' && !node.childNodes.length) : [];
     return guards.length > 1 && !!(guards[0].compareDocumentPosition(guards.at(-1)!) & Node.DOCUMENT_POSITION_FOLLOWING) && guards[0].nextElementSibling !== guards.at(-1);
   });
-  const modalLayer = (node: Element, el: Element) => {
-    const modals = openModals();
+  const modalLayer = (node: Element, el: Element, modals = openModals()) => {
     if (!modals.length || modals.some(modal => modal.contains(el)) || node.contains(el)) return false;
     if (modals.some(modal => modal.contains(node))) return true;
     const box = node.getBoundingClientRect();
     return getComputedStyle(node).position === 'fixed' && box.left <= 0 && box.top <= 0 && box.right >= document.documentElement.clientWidth && box.bottom >= innerHeight;
   };
+  const identityFilter = (filter: string) => filter === 'none' || (filter.match(/[a-z-]+\([^()]*\)|\S+/g) ?? []).every(part =>
+    /^(?:blur\(0(?:px)?\)|hue-rotate\(0(?:deg)?\)|(?:grayscale|invert|sepia)\(0%?\)|(?:brightness|contrast|opacity|saturate)\((?:1|100%)\))$/.test(part));
   const renderedTextRects = (el: Element) => textNodeRects(renderedChildNodes(el));
   const generatedTextStyles = (el: Element) => ['::before', '::after'].flatMap(pseudo => {
     const style = getComputedStyle(el, pseudo);
@@ -211,5 +219,5 @@ export function createVisibility() {
       throw new Error(`Page scope must match one visible element: ${value}`);
     return matches[0];
   });
-  return { visuallyHidden, clippedAway, opacityOf, settleOpacity, copies, openModals, guardsFocus, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots, modalLayer };
+  return { visuallyHidden, clippedAway, opacityOf, settleOpacity, copies, openModals, guardsFocus, identityFilter, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots, modalLayer };
 }

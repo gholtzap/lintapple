@@ -14,7 +14,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.before);
     document.querySelector(rule.after);
   }
-  const { visuallyHidden, clippedAway, settleOpacity, openModals, guardsFocus, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, modalLayer } = visibility;
+  const { visuallyHidden, clippedAway, settleOpacity, openModals, guardsFocus, identityFilter, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, modalLayer } = visibility;
   const roots = options?.scope && visibility.scopeRoots(options.scope);
   const inReportScope = (el: Element): boolean => {
     if (!roots) return true;
@@ -1349,7 +1349,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const background = getComputedStyle(root).backgroundColor;
   if (clearColor(background))
     add('root-background', root, background, 'an explicit root background color', 'Set the page background on html. Use the active theme color.');
-  const overflow = Math.max(root.scrollWidth, document.body?.scrollWidth ?? 0) - root.clientWidth;
+  // When html has its own overflow, the body is a separate box. A body that hides its overflow does not make the page wider. It is an error only when it cuts visible text or a control.
+  const cutsOverflow = !!document.body && getComputedStyle(root).overflowX !== 'visible' && /^(?:hidden|clip)$/.test(getComputedStyle(document.body).overflowX) &&
+    !elements.some(el => (textRects(el).length > 0 || el.matches('a[href], button, input, select, textarea, img')) && el.getBoundingClientRect().right > root.clientWidth + 8 && visible(el));
+  const overflow = Math.max(root.scrollWidth, cutsOverflow ? 0 : document.body?.scrollWidth ?? 0) - root.clientWidth;
   // An element finding that explains the full overflow already names the cause.
   if (overflow > reportedOverflow + 1) add('horizontal-overflow', root, `${overflow}px of overflow`, 'no page-level horizontal overflow', 'Fix the element that is wider than the page. Use a local scroll region for wide content.');
   // A family can have a file for each weight and language. Report the family once.
@@ -1437,16 +1440,15 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       null, { status, textColor, ...(pseudo ? { selector: `${selector(el)}${pseudo}` } : {}), ...(Number.isFinite(required) ? { requiredContrastRatio: required } : {}), ...(status === 'failed' ? { contrastRatio: data.contrastRatio, foreground: data.fgColor, background: data.bgColor } : {}) });
   };
   // Filters such as blur(0) only create a containing block and keep every pixel.
-  const identityFilter = (filter: string) => filter === 'none' || (filter.match(/[a-z-]+\([^()]*\)|\S+/g) ?? []).every(part =>
-    /^(?:blur\(0(?:px)?\)|hue-rotate\(0(?:deg)?\)|(?:grayscale|invert|sepia)\(0%?\)|(?:brightness|contrast|opacity|saturate)\((?:1|100%)\))$/.test(part));
   // axe finds the background at the screen position of the text. Text that is scrolled out of a local scroll region has no such position.
   // Its background is the layers of its ancestors, when no other box overlaps the text and no effect changes the paint.
   const meets = (a: Bounds, b: Bounds) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
   const paintsBackground = (style: CSSStyleDeclaration) => style.backgroundImage !== 'none' || !clearColor(style.backgroundColor);
-  const generatedPaints = (node: Element) => ['::before', '::after'].some(pseudo => {
+  const paintedPseudos = (node: Element) => ['::before', '::after'].filter(pseudo => {
     const style = getComputedStyle(node, pseudo);
     return !['none', 'normal'].includes(style.content) && style.display !== 'none' && paintsBackground(style);
   });
+  const generatedPaints = (node: Element) => paintedPseudos(node).length > 0;
   // A small image can sit beside the text, such as the arrow of a select.
   const imageBeside = (node: Element, style: CSSStyleDeclaration, rects: Bounds[]) => {
     // An inline svg without a background size keeps its own width.
@@ -1472,7 +1474,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       // The background of a table does not reach its caption.
       if (nodeStyle.display === 'contents' || node instanceof HTMLTableElement && node.caption?.contains(el)) continue;
       if (parseFloat(nodeStyle.opacity) !== 1 || !identityFilter(nodeStyle.filter) || nodeStyle.mixBlendMode !== 'normal' || nodeStyle.maskImage !== 'none' || nodeStyle.clipPath !== 'none') return null;
-      if (generatedPaints(node)) return null;
+      if (generatedPaints(node) && paintedPseudos(node).some(pseudo => { const place = generatedBox(node!, getComputedStyle(node!, pseudo)); return !place || rects.some(rect => meets(place, rect)); })) return null;
       // After scrolling, the text can be anywhere in the visible part of the scroll region.
       if (scrolls(node, 'X') || scrolls(node, 'Y')) rects = [clientBounds(node)];
       else {
@@ -1514,12 +1516,21 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // The place of a positioned label, such as the language name in the corner of a code block.
   const generatedBox = (el: Element, style: CSSStyleDeclaration): Bounds | null => {
     const { a, b, c, d } = transformFor(el);
-    if (style.position !== 'absolute' || styleOf(el).position === 'static' || parseFloat(style.zIndex) < 0 || a !== 1 || b || c || d !== 1 ||
+    if (style.position !== 'absolute' || styleOf(el).position === 'static' || parseFloat(style.zIndex) < 0 || a <= 0 || b || c || d <= 0 ||
         ![style.transform, style.translate, style.rotate, style.scale].every(value => value === 'none')) return null;
     const box = clientBounds(el), sum = (...names: string[]) => names.reduce((total, name) => total + parseFloat(style.getPropertyValue(name)), 0);
-    const left = box.left + sum('left', 'margin-left', 'border-left-width', 'padding-left'), top = box.top + sum('top', 'margin-top', 'border-top-width', 'padding-top');
-    const place = { left, top, right: left + sum('width'), bottom: top + sum('height') };
+    const left = box.left + a * sum('left', 'margin-left', 'border-left-width', 'padding-left'), top = box.top + d * sum('top', 'margin-top', 'border-top-width', 'padding-top');
+    const place = { left, top, right: left + a * sum('width'), bottom: top + d * sum('height') };
     return Object.values(place).every(Number.isFinite) && place.right > place.left ? place : null;
+  };
+  // The two generated boxes of an element can be a label and the solid bar behind it.
+  const pairBackground = (el: Element, pseudo: string, style: CSSStyleDeclaration, place: Bounds) => {
+    const bar = paintedPseudos(el).find(other => other !== pseudo);
+    if (!bar || someNear(paintedNear([place]), node => meets(boxOf(node), place) && !node.contains(el))) return null;
+    const barStyle = getComputedStyle(el, bar), box = generatedBox(el, barStyle), order = (value: CSSStyleDeclaration) => parseFloat(value.zIndex) || 0;
+    const behind = order(style) > order(barStyle) || order(style) === order(barStyle) && pseudo === '::after';
+    return behind && box && !outside(box, place, true, true).length && /^rgb\(/.test(barStyle.backgroundColor) && barStyle.backgroundImage === 'none' && barStyle.opacity === '1'
+      ? new contrast.commons.color.Color().parseString(barStyle.backgroundColor) : null;
   };
   const paints = (node: Element) => node.matches('img, video, canvas, iframe, object, embed, svg') || paintsBackground(styleOf(node)) || generatedPaints(node);
   let painting: Element[] | undefined;
@@ -1895,9 +1906,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       }
       // The ancestor background is valid only when no other painted box overlaps the text.
       if (someNear(presentNear(rects), node => rects.some(rect => meets(boxOf(node), rect)) && node !== el && !node.contains(el) && draws(node))) unsupported = true;
-      if (!box || unsupported) { reportContrast(el, 'unresolved', data, 'boxless text effects or background layers need review'); continue; }
+      if (unsupported) { reportContrast(el, 'unresolved', data, 'boxless text effects or background layers need review'); continue; }
       try {
-        let background = contrast.commons.color.getBackgroundColor(box);
+        // Text that is wider than each box around it is painted on the page.
+        let background = box ? contrast.commons.color.getBackgroundColor(box) : null;
         if (!background && box === root && styleOf(root).backgroundImage === 'none') {
           background = new contrast.commons.color.Color().parseString(styleOf(root).backgroundColor);
           if (background.alpha !== 1) background = null;
@@ -1959,7 +1971,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
             let box: Element | null = el;
             while (box && styleOf(box).display === 'contents') box = parent(box);
             const positioned = ['absolute', 'fixed'].includes(textStyle.position), place = positioned ? generatedBox(el, textStyle) : null;
-            let base = positioned ? place && boxBackground(el, place, true) : faded ? null : box && color.getBackgroundColor(box);
+            let base = positioned ? place && (pairBackground(el, pseudo, textStyle, place) ?? boxBackground(el, place, true)) : faded ? null : box && color.getBackgroundColor(box);
             if (positioned && !base) { reportContrast(el, 'unresolved', data, 'positioned pseudo-element background needs review', pseudo); continue; }
             // An image beside the text does not change the background.
             const behind = faded ? parent(faded) : box;
