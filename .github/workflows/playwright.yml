@@ -76,6 +76,10 @@ jobs:
           npx playwright install --only-shell chromium
           # The dry run fails if a package is missing. Without it, each run downloads the package lists.
           npx playwright install-deps --dry-run chromium || npx playwright install-deps chromium
+      - name: Font list (temporary)
+        run: |
+          for f in system-ui sans-serif serif monospace Arial cursive emoji; do echo "PROBE $f $(fc-match "$f")"; done
+          fc-list : file | sort | sed 's/^/FILE /'; ls /etc/fonts/conf.d | sed 's/^/CONF /'; du -sm /usr/share/fonts | sed 's/^/SIZE /'
       - name: Check types and build once
         run: bun run --parallel --no-exit-on-error typecheck build
       - name: Run every test, and on main the Node.js tests on the other versions
