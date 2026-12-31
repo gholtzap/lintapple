@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readdirSync as list, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism, setPriority } from 'node:os';
 import { basename } from 'node:path';
 import { run } from 'node:test';
@@ -80,3 +80,27 @@ results.on('end', () => {
   process.exitCode = 1;
 });
 results.compose(new spec()).pipe(process.stdout);
+
+// EXPERIMENT: CPU by test process and process type.
+const seen = new Map<string, { ppid: string; kind: string; label: string; cpu: number }>();
+const look = () => {
+  for (const pid of list('/proc').filter(name => /^\d+$/.test(name))) try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8'), rest = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    const cpu = (Number(rest[11]) + Number(rest[12])) / 100, key = `${pid}:${rest[19]}`, old = seen.get(key);
+    if (old) { old.cpu = Math.max(old.cpu, cpu); if (old.kind !== 'node') continue; }
+    const command = readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ');
+    const label = command.match(/dist\/test\/([\w-]+)/)?.[1] ?? '';
+    const kind = command.match(/--type=([\w-]+)/)?.[1] ?? (command.includes('headless') ? 'browser' : 'node');
+    seen.set(key, { ppid: rest[1], kind, label, cpu });
+  } catch { /* The process ended. */ }
+};
+const timer = setInterval(look, 200);
+results.on('end', () => {
+  clearInterval(timer);
+  const byPid = new Map([...seen].map(([key, value]) => [key.split(':')[0], value]));
+  const owner = (value: { ppid: string; label: string }): string => { let item: { ppid: string; label: string } | undefined = value; for (let i = 0; item && i < 12; i++) { if (item.label) return item.label; item = byPid.get(item.ppid); } return 'other'; };
+  const totals: Record<string, Record<string, number>> = {};
+  for (const value of seen.values()) { const row = totals[owner(value)] ??= {}; row[value.kind] = (row[value.kind] ?? 0) + value.cpu; row.count = (row.count ?? 0) + 1; }
+  for (const [name, row] of Object.entries(totals)) console.log(`CPU ${name} ${JSON.stringify(row)}`);
+  for (const [index, group] of groups.entries()) console.log(`GROUP ci-group-${index + 1} ${group.files.join(' ')}`);
+});
