@@ -66,3 +66,16 @@ test('text-overlap finds each of many collisions on one page', () => auditCases(
   { name: 'three texts in one place', html: rows(1, () => '<p>Total for order</p><p>Paid by card</p><p style="left:100px;top:18px">Sent on Monday</p>'), expected: ['failed', 'failed', 'failed'] },
   { name: 'collisions beside separate texts', html: rows(6, index => index % 2 ? `<p>Total ${index}</p><p style="left:200px;top:10px">Paid ${index}</p>` : `<p>Total for order ${index}</p><p>Paid by card ${index}</p>`), expected: ['failed', 'failed', 'failed'] },
 ]));
+
+// Each card covers the text of the cards before it. The pairs of the stack used all of the time before.
+const stack = '<div style="position:relative;height:60px">' + Array.from({ length: 14 }, (_, index) => `<div style="position:absolute;left:0;top:0;width:340px;height:50px;background:#fff"><p style="margin:12px 0 0;font-size:26px">Summary for week ${index + 10}</p></div>`).join('') + '</div>';
+const labels = '<div class="row"><p>Total for order</p><p>Paid by card</p></div>';
+// The page puts its labels in place while the check looks at them.
+const late = (left: number) => rows(1, () => '<p>Total for order</p><p class="late" style="left:20px;top:10px">Paid by card</p><p class="late" style="left:20px;top:10px">Sent on Monday</p>')
+  + `<script>{const timer=setInterval(()=>{if(!CSS.highlights.size)return;clearInterval(timer);document.querySelectorAll('.late').forEach((label,index)=>{label.style.left=${left}+index*${left / 2}+'px';label.style.top=index?'14px':'10px'})},5)}</script>`;
+test('text-overlap looks past covered text and waits for a late layout', () => auditCases('stacks-and-late-layout', 'text-overlap', [
+  { name: 'collision below a stack of cards', html: rows(1, () => '<p>Total for order</p><p>Paid by card</p>').replace(labels, stack + labels), expected: ['failed'] },
+  { name: 'stack of cards', html: html('', stack), expected: [] },
+  { name: 'labels that collide after the page moves them', html: late(150), expected: ['failed'] },
+  { name: 'labels that are apart after the page moves them', html: late(160).replace('Sent on Monday', '.'), expected: [] },
+]));
