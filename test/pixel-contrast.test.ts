@@ -36,6 +36,11 @@ test('text-contrast measures painted pixels when the background has no computed 
   // Code highlighters often add this shadow to code on a dark background.
   { name: 'readable code with a shadow', html: html('', `<p style="background:linear-gradient(#272822,#2d2e28);color:#a6e22e;text-shadow:0 1px rgba(0,0,0,.3)">Project details</p>`), expected: [] },
   { name: 'dark code with a shadow', html: html('', `<p style="background:linear-gradient(#272822,#2d2e28);color:#b3204f;text-shadow:0 1px rgba(0,0,0,.3)">Project details</p>`), expected: ['failed'] },
+  // Older buttons often have a sharp dark line on one side of the letters.
+  { name: 'pale button text with a sharp shadow on one side', html: html('', '<p style="background:linear-gradient(#599bdc,#4a8fd0);color:#fff;text-shadow:0 -1px 0 rgba(0,0,0,.5)">Project details</p>'), expected: ['failed'] },
+  { name: 'readable button text with a sharp shadow on one side', html: html('', '<p style="background:linear-gradient(#1f5c99,#174a80);color:#fff;text-shadow:0 -1px 0 rgba(0,0,0,.5)">Project details</p>'), expected: [] },
+  { name: 'pale text with a sharp light shadow on one side', html: html('', '<p style="background:linear-gradient(#fff,#ddd);color:#f60;text-shadow:0 1px 0 rgba(255,255,255,.5)">Project details</p>'), expected: ['failed'] },
+  { name: 'text with a sharp shadow on two sides needs review', html: html('', '<p style="background:linear-gradient(#599bdc,#4a8fd0);color:#fff;text-shadow:1px 1px 0 #000">Project details</p>'), expected: ['unresolved'] },
   { name: 'readable text with a faint shadow', html: html('', `<p style="${fade};color:#111;text-shadow:0 1px 2px rgba(0,0,0,.2)">Project details</p>`), expected: [] },
   { name: 'faint text that a gradient hides at one end', html: html('', '<p style="background:linear-gradient(90deg,#ccc,#fff);color:#eef6ff;width:max-content">Project details for this month</p>'), expected: ['failed'] },
   { name: 'text over a copy of itself needs review', html: html('', '<div style="position:relative;background:#111"><p aria-hidden="true" style="position:absolute;inset:0;color:#5fd5b6">Project details</p><p style="position:relative;color:#fff">Project details</p></div>'), expected: ['unresolved'] },

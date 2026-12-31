@@ -220,7 +220,9 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       // An outline in another color is a part of the background. The text passes only when it is readable on the outline and beside it.
       // A faint shadow stays in each capture, so the measured background includes it.
       const shadows = style.textShadow.match(/rgba?\([^)]*\)/g) ?? [];
-      const faint = shadows.length > 0 && shadows.every(shadow => { const alpha = /^rgba\(.*, ([\d.]+)\)$/.exec(shadow); return !!alpha && parseFloat(alpha[1]) <= .3; });
+      // A sharp shadow on one side is not an outline. The other sides of the glyphs touch the background. axe also ignores this shadow.
+      const oneSide = /^rgba?\([^)]*\) (?:0px -?(?:[01](?:\.\d+)?|2)px|-?(?:[01](?:\.\d+)?|2)px 0px) 0px$/.test(style.textShadow);
+      const faint = oneSide || shadows.length > 0 && shadows.every(shadow => { const alpha = /^rgba\(.*, ([\d.]+)\)$/.exec(shadow); return !!alpha && parseFloat(alpha[1]) <= .3; });
       // Each other shadow is also a part of the background.
       // A soft glow in the text color is a decoration. The captures leave it out, and the background beyond the glow gives the contrast.
       const ink = /^rgb\(([^)]*)\)$/.exec(style.webkitTextFillColor)?.[1], soft = !glow && !faint && !input && !pseudo && !!ink && shadows.length > 0 && style.textShadow.split(/, (?=rgb)/).every(shadow => shadow.startsWith(`rgba(${ink}, `) && / 0px 0px \d+(?:\.\d+)?px$/.test(shadow)) &&
