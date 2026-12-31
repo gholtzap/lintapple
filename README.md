@@ -257,7 +257,7 @@ Some text has a painted color that is different from its computed color: gradien
 
 A translucent panel can have a background that moves or is blurred. The check calculates the contrast on this panel over black and over white. The text passes when it is readable for each color between them, and it fails when it is readable for none. When the text fails, the finding gives the better of the two results. Other text on the panel is measured from pixels.
 
-A pale shape can move slowly behind text without a panel. The text gets a result when it is readable, or hard to read, on each shade that the captures show. A background that changes its color stays `unresolved` when the text is readable during the captures.
+A pale shape can move slowly behind text without a panel. The text gets a result when it is readable, or hard to read, on each shade that the captures show. A background that visibly changes its color during the captures stays `unresolved` when the text is readable at that time. The check cannot see a slower change.
 
 A pattern can put small spots behind text. The text passes when less than 10% of it is on spots with low contrast, at least two thirds of the letters do not touch them, and no two letters side by side are mostly on them.
 

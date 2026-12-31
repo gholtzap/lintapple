@@ -23,7 +23,7 @@ const wave = (color: string, shades: [string, string]) => html(`main{position:re
   `<main><i></i><p>Remember my password</p></main><script>let turn=0;setInterval(()=>document.querySelector('i').style.backgroundPosition=(turn+=7)+'px 0',90)</script>`);
 test('text-contrast measures text on a background that moves between two pale shades', () => auditCases('pale-wave', 'text-contrast', [
   { name: 'readable on each shade', html: wave('#333', ['#fff', '#f1f3f5']), expected: [] },
-  { name: 'color that becomes darker slowly', html: html('p{padding:8px;width:max-content;color:#333}', `<p>Remember my password</p><script>setInterval(()=>{const shade=255-performance.now()/40%200;document.querySelector('p').style.background='linear-gradient(rgb('+shade+','+shade+','+shade+'),rgb('+(shade-4)+','+shade+','+shade+'))'},20)</script>`), expected: ['unresolved'] },
+  { name: 'color that becomes darker with each capture', html: html('p{padding:8px;width:max-content;color:#333}', `<p>Remember my password</p><script>let shade=255;const set=CSS.highlights.set.bind(CSS.highlights),draw=()=>document.querySelector('p').style.background='linear-gradient(rgb('+shade+','+shade+','+shade+'),rgb('+(shade-4)+','+shade+','+shade+'))';draw();CSS.highlights.set=(name,highlight)=>{shade=Math.max(155,shade-5);draw();return set(name,highlight)}</script>`), expected: ['unresolved'] },
   { name: 'pale on each shade', html: wave('#999', ['#fff', '#f1f3f5']), expected: failed },
 ]));
 
