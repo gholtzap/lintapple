@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/webrtcHacks/adapter",
+ "commit": "3baab37e9bd34092d7f539e01abbafbe5934b7f9",
+ "site": "adapter",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

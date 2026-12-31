@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/vitejs/docs-cn",
+ "commit": "d5e5932091fd1700a073077f83915f1678af0c25",
+ "site": "docs-cn",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/guide/migration.html",
+  "/config/preview-options.html",
+  "/guide/dep-pre-bundling.html",
+  "/guide/using-plugins.html",
+  "/guide/comparisons.html"
+ ]
+}

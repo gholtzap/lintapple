@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/UI5/sample-webcomponents-vue",
+ "commit": "dad85c3741d0f3da3a6d5ee140914331c88997ae",
+ "site": "sample-webcomponents-vue",
+ "base": "/sample-webcomponents-vue",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/sample-webcomponents-vue/"
+ ]
+}

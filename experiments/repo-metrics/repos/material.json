@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/Daemonite/material",
+ "commit": "01811348970d49d67247af877de5f941128fdbcc",
+ "site": "material",
+ "base": "/material",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/material/",
+  "/material/docs/4.0/material/menu/",
+  "/material/docs/4.6/utilities/embed/",
+  "/material/docs/4.6/utilities/colors/",
+  "/material/docs/4.0/utilities/colors/",
+  "/material/docs/4.0/material/buttons/"
+ ]
+}

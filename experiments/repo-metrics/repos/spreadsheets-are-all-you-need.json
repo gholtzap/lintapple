@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/ianand/spreadsheets-are-all-you-need",
+ "commit": "c34d07225d6c63f6fda34be1a31b38a6402571ce",
+ "site": "spreadsheets-are-all-you-need",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/xmlrpc.php.html",
+  "/feed/",
+  "/talk/",
+  "/software-is-content-now/",
+  "/wp-content/uploads/2025/06/AI-Engineer-Worlds-Fa3074ir-2025.jpg.html"
+ ],
+ "home": "https://spreadsheets-are-all-you-need.ai"
+}

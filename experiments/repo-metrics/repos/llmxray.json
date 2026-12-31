@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/LogneBudo/llmxray",
+ "commit": "bd88551a49c3c122dd9318fb2de347794e1667e8",
+ "site": "llmxray",
+ "base": "/llmxray",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/llmxray/",
+  "/llmxray/docs/en/",
+  "/llmxray/docs/fr/community/educators/module-2.html",
+  "/llmxray/docs/en/guide/runs.html",
+  "/llmxray/docs/zh/guide/chat-diagnostics.html",
+  "/llmxray/tool-workshop.html"
+ ]
+}

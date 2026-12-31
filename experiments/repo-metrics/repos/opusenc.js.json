@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/Rillke/opusenc.js",
+ "commit": "ec00640431eccef7b0eb8e205485d5ca957b9401",
+ "site": "opusenc.js",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

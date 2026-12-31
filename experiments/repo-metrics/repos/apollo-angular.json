@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/the-guild-org/apollo-angular",
+ "commit": "6719ebe411e8f9ab576838ab9937b062c6e3c1a6",
+ "site": "apollo-angular",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/docs/migration/",
+  "/docs/1.0/guides/testing/",
+  "/docs/caching/configuration/",
+  "/docs/caching/advanced-topics/",
+  "/docs/get-started/"
+ ]
+}

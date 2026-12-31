@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/mCodex/react-native-rooster",
+ "commit": "8e2fb3979878c89337cb8e868b2607516e4d22e3",
+ "site": "react-native-rooster",
+ "base": "/react-native-rooster",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/react-native-rooster/",
+  "/react-native-rooster/docs/setToastConfig.html",
+  "/react-native-rooster/docs/contributing.html",
+  "/react-native-rooster/docs/removeToast.html",
+  "/react-native-rooster/docs/installation.html",
+  "/react-native-rooster/docs/addToast.html"
+ ]
+}

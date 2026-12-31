@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/BYJRK/CommunityToolkit.Mvvm_ZeroToHero",
+ "commit": "9771868db215e9166de1355cd323f31e47240417",
+ "site": "CommunityToolkit.Mvvm_ZeroToHero",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/Source Generator/FieldAttributes/",
+  "/DependencyInjection/IHost/",
+  "/Quick Start/",
+  "/history/",
+  "/Messengers/"
+ ]
+}

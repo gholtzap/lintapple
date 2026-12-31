@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/leezng/vue-json-pretty",
+ "commit": "e6916da3d2b6f52d17f8af60b7a8d23f8523d657",
+ "site": "vue-json-pretty",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}
