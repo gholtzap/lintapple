@@ -10,6 +10,7 @@ const { checkPage, checkInteractions, validatePolicy } = await import(process.en
 import { validateInteractions } from '../src/interactions.js';
 import { createDemoServer } from '../demo/server.js';
 import { lintapple } from './cli.js';
+import { auditCases, html } from './audit-cases.js';
 
 const shell = (content: string) => `<html lang="en"><style>
 html { background: white; color: black; font: 16px system-ui; }
@@ -93,6 +94,19 @@ test('target-size uses the spacing exception instead of a blanket 24px minimum',
   assert.ok(failures.length > 0, JSON.stringify(report.findings));
   assert.ok(failures.every(f => f.selector.includes('div:nth-of-type(1)')), JSON.stringify(failures));
 }));
+
+// The panel is scrolled, so its sticky heading covers one link in part and the link above it does not show.
+const menu = (height: number) => html(`.menu{position:relative;height:120px;width:240px;overflow-y:auto}.menu a{display:block;height:18px;margin-bottom:${height - 18}px;font:14px/18px Arial,sans-serif;overflow:hidden}.menu b{position:sticky;top:0;z-index:1;display:block;height:20px;font:14px/20px Arial,sans-serif;background:#fff}`,
+  `<nav class="menu"><b>Sections</b>${Array.from({ length: 12 }, (_, index) => `<a href="#${index}">Section ${index}</a>`).join('')}</nav><script>document.querySelector('.menu').scrollTop=${height * 2 + 3}</script>`);
+const amount = (field: string, size = 18) => html(`.amount{display:flex;align-items:center;width:160px;height:32px}.amount input{width:90px;height:32px;font:16px Arial}.amount button{width:${size}px;height:${size}px;padding:0;border:0;background:#fff;flex:none}`,
+  `<div class="amount">${field}<button type="button" tabindex="-1" aria-label="Less">−</button><button type="button" tabindex="-1" aria-label="More">+</button></div>`);
+test('target-size measures links at the edge of a scrolled panel and allows the step buttons of a number field', () => auditCases('scrolled-and-step-targets', 'target-size', [
+  { name: 'links with sufficient space', html: menu(27), expected: [] },
+  { name: 'links without sufficient space', html: menu(20), expected: Array(12).fill('failed') },
+  { name: 'step buttons of a number that a user can type', html: amount('<input type="text" aria-label="Quality" value="90">'), expected: [] },
+  { name: 'small buttons beside a text field', html: amount('<input type="text" aria-label="Name" value="Ada">'), expected: ['unresolved', 'unresolved'] },
+  { name: 'step buttons of a number that a user cannot type', html: amount('<input type="text" aria-label="Quality" value="90" readonly>'), expected: ['unresolved', 'unresolved'] },
+]));
 
 test('open modal page check detects focus outside the modal', async () => withPage(async page => {
   await page.setContent(shell('<button>Outside</button><div role="dialog" aria-modal="true" aria-label="Edit food"><button>Cancel</button></div>'));

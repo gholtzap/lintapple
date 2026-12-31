@@ -77,7 +77,17 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
   const spaced = (el: Element, neighbors: Element[]) => {
     const size = 24, { left, right, top, bottom } = el.getBoundingClientRect(), x = (left + right) / 2, y = (top + bottom) / 2;
     // The browser finds no element at a point outside the window. The boxes of the link give the answer there.
-    const seen = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight, hit = seen ? (el.getRootNode() as Document | ShadowRoot).elementFromPoint(x, y) : null;
+    const inWindow = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight, hit = inWindow ? (el.getRootNode() as Document | ShadowRoot).elementFromPoint(x, y) : null;
+    // A panel can scroll the center of the target out of its box, or below a sticky heading. The same applies there.
+    const scrolledAway = (() => {
+      for (let node = hit; node && !node.contains(el); node = parent(node)) if (/sticky|fixed/.test(getComputedStyle(node).position)) return true;
+      for (let node = parent(el); node && node !== document.body && node !== document.documentElement; node = parent(node)) {
+        const { overflowX, overflowY } = getComputedStyle(node), box = node.getBoundingClientRect();
+        if (/auto|scroll/.test(overflowY) && node.scrollHeight > node.clientHeight && (y < box.top || y > box.bottom) || /auto|scroll/.test(overflowX) && node.scrollWidth > node.clientWidth && (x < box.left || x > box.right)) return true;
+      }
+      return false;
+    })();
+    const seen = inWindow && !scrolledAway;
     const onTarget = seen ? !!hit && el.contains(hit) : [el, ...el.querySelectorAll('*')].some(node => [...node.getClientRects()].some(box => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom));
     return onTarget && neighbors.length > 0 && neighbors.every(other => {
       const box = other.getBoundingClientRect();
@@ -104,6 +114,17 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
     return { crowded, width: own.right - own.left, height: own.bottom - own.top };
   };
   const listItem = (el: Element) => el.matches('button[tabindex="-1"], a[href][tabindex="-1"]') && /\p{L}{3}/u.test(el.textContent ?? '');
+  // The plus and minus buttons of a number field are small. A user can also type the number, so WCAG 2.5.8 makes an exception for them.
+  const stepButton = (el: Element) => {
+    if (!el.matches('button[tabindex="-1"]') || /\p{L}/u.test(el.textContent ?? '')) return false;
+    for (let node = parent(el), level = 0; node && level < 5; node = parent(node), level++) {
+      const fields = [...node.querySelectorAll('input')].filter(visible);
+      if (!fields.length) continue;
+      const [field] = fields, box = field.getBoundingClientRect();
+      return fields.length === 1 && node.querySelectorAll('button').length <= 3 && !field.disabled && !field.readOnly && (field.type === 'number' || field.type === 'text' && /^[-+]?\d+(?:[.,]\d+)?$/.test(field.value.trim())) && box.width >= 24 && box.height >= 24;
+    }
+    return false;
+  };
   // CSS can add the visible words or symbols of a link or a button. A screen reader also reads them. An icon font uses private characters without a meaning.
   const plainContent = (words: string) => words.slice(1, -1).replace(/\\([\da-f]{1,6})\s?/gi, (_, hex: string) => String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)));
   const generatedWords = (el: Element) => [el, ...descendants(el)].some(node => visible(node) && !ariaHidden(node) && ['::before', '::after'].some(pseudo => {
@@ -153,6 +174,7 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
         // The content of a target is not a neighbor.
         const content = close.length > 0 && close.every(other => el.contains(other));
         if (rule.id === 'target-size' && !content && spaced(el, close)) continue;
+        if (rule.id === 'target-size' && status === 'unresolved' && stepButton(el)) continue;
         const wrapped = rule.id === 'target-size' && status === 'unresolved' ? wrappedTarget(el, content) : null;
         if (wrapped && !wrapped.crowded) continue;
         // A child with a wrong role is an error for each parent role around it. Report it once, on the outer parent.
