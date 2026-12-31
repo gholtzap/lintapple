@@ -144,10 +144,11 @@ test('text-contrast measures generated text on a gradient', () => auditCases('ge
   { name: 'pale text at a fixed place', html: generated('#bbb', 'position:absolute;left:200px;top:0').replace('p{', 'p{position:relative;'), expected: ['failed'] },
 ]));
 
-const edged = (light: string) => html('p{width:max-content;padding:4px;color:#fff}', `<p style="background:linear-gradient(90deg,#426 95%,${light} 95%)">Menus display a list of choices for you</p>`);
-test('text-contrast accepts text with one letter on a slightly lighter part', () => auditCases('light-edge', 'text-contrast', [
-  { name: 'part with enough contrast for large text', html: edged('#7b7b7b'), expected: [] },
-  { name: 'part that hides a letter', html: edged('#eee'), expected: ['unresolved'] },
+// A line of one pixel crosses each letter. It is behind about 5% of the text in each font.
+const crossed = (line: string) => html('p{width:max-content;margin:0;font-size:22px;line-height:40px;color:#fff}', `<p style="background:linear-gradient(#426 17px,${line} 17px 18px,#426 18px)">HHHHHHHHHHHH</p>`);
+test('text-contrast accepts text that crosses a slightly lighter part', () => auditCases('light-line', 'text-contrast', [
+  { name: 'part with enough contrast for large text', html: crossed('#7b7b7b'), expected: [] },
+  { name: 'part that hides a piece of each letter', html: crossed('#eee'), expected: ['unresolved'] },
 ]));
 
 const gray = (css: string, filter = 'grayscale(1)') => html(`a{display:block;padding:8px;filter:${filter};${css}}p{color:inherit}`, '<a href="/sponsors"><p>Project details</p></a>');
