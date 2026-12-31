@@ -58,3 +58,19 @@ test('horizontal-overflow reports overflow that the body cuts only when content 
   { name: 'decoration that shifts a window with hidden overflow', html: html('body{overflow-x:hidden}main{position:relative;height:200px}main::before{content:"";position:absolute;inset:0 -60px 0 0;background:#eef}p{position:relative}', '<main><p>Orders</p></main>'), expected: failed },
   { name: 'decoration that makes the page scroll', html: html('i{position:absolute;inset:0 -40px 0 0;background:#eef}', '<i></i><p style="position:relative">Orders</p>'), policy: { exceptions: [{ selector: 'i', rules: ['viewport-bounds'], reason: 'This is a decoration.' }] }, expected: failed },
 ]));
+
+const marker = (color: string, stroke: string, css = '') => html(`body{background:#0a0a0f}h2{position:relative;z-index:0;width:max-content;margin:0 0 900px;font-size:20px;color:${color}}h2::before{content:"";position:absolute;z-index:-1;left:-2px;right:-2px;bottom:2px;height:9px;background:${stroke};transform:rotate(-3deg)}${css}`,
+  Array.from({ length: 12 }, (_, i) => `<h2>Release step ${i + 1}</h2>`).join(''));
+test('text-contrast measures headings on a highlighter stroke in a long page', () => auditCases('highlighter-stroke', 'text-contrast', [
+  { name: 'readable on the page and on the stroke', html: marker('#fafafa', 'rgba(139,92,246,.5)'), expected: [] },
+  { name: 'pale on the page and on the stroke', html: marker('#444', 'rgba(60,60,70,.5)'), expected: Array.from({ length: 12 }, () => 'failed' as const) },
+]));
+
+const chart = (mark: string, fill = '#3f3f46') => html('svg{display:block}', `<svg width="340" height="80" role="img" aria-label="Order steps">${mark}<text x="20" y="45" font-size="16" fill="${fill}">Hello Bob, how are you today?</text></svg>`);
+test('text-contrast accepts a thin chart line behind one letter', () => auditCases('chart-line', 'text-contrast', [
+  { name: 'thin line across the text', html: chart('<line x1="103" x2="103" y1="0" y2="80" stroke="#a78bfa" stroke-width="2"/>'), expected: [] },
+  { name: 'bar behind some letters', html: chart('<rect x="60" y="0" width="60" height="80" fill="#a78bfa"/>'), expected: ['failed'] },
+  { name: 'line along the text', html: chart('<line x1="0" x2="340" y1="40" y2="40" stroke="#a78bfa" stroke-width="2"/>'), expected: ['failed'] },
+  { name: 'many thin lines', html: chart(Array.from({ length: 24 }, (_, i) => `<line x1="${22 + i * 9}" x2="${22 + i * 9}" y1="0" y2="80" stroke="#a78bfa" stroke-width="4"/>`).join('')), expected: ['failed'] },
+  { name: 'pale text with a thin line', html: chart('<line x1="103" x2="103" y1="0" y2="80" stroke="#a78bfa" stroke-width="2"/>', '#bbb'), expected: ['failed'] },
+]));

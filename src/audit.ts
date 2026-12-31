@@ -1212,8 +1212,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const emptyEdge = (el: Element, edge: string) => {
     const box = el.getBoundingClientRect();
     const vertical = edge === 'top' || edge === 'bottom';
-    // The page cannot scroll toward its start. A grid can move its empty edge there.
-    if (edge === scrollEdge || box.bottom <= viewport.top || box.top >= viewport.bottom || !vertical && (box.right <= viewport.left || box.left >= viewport.right) || !paintsNothing(el)) return false;
+    // The page cannot scroll toward its start, and it cannot scroll a fixed box. A grid can move its empty edge there.
+    if (edge === scrollEdge && styleOf(el).position !== 'fixed' || box.bottom <= viewport.top || box.top >= viewport.bottom || !vertical && (box.right <= viewport.left || box.left >= viewport.right) || !paintsNothing(el)) return false;
     const crosses = (rect: Bounds) => edge === 'top' ? rect.top < viewport.top - 1 : edge === 'bottom' ? rect.bottom > viewport.bottom + 1 : edge === 'left' ? rect.left < viewport.left - 1 : rect.right > viewport.right + 1;
     return (vertical || !!el.textContent?.trim()) && !descendants(el).some(node => visible(node) && (!paintsNothing(node) && crosses(node.getBoundingClientRect()) || textRects(node).some(crosses)));
   };
@@ -1468,6 +1468,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     return rects.every(rect => rect.right <= left || rect.left >= left + width);
   };
   const layeredBackground = (el: Element, rects: Bounds[]) => { const colors = layeredBackgrounds(el, rects); return colors?.length === 1 ? colors[0] : null; };
+  // A generated box with one color can be behind the text of its element, such as the stroke of a highlighter.
+  const strokeBehind = (el: Element, style: CSSStyleDeclaration) => {
+    const own = styleOf(el);
+    return /^["']{2}$/.test(style.content) && parseFloat(style.zIndex) < 0 && style.position !== 'static' && own.position !== 'static' && own.zIndex !== 'auto' &&
+      style.backgroundImage === 'none' && style.mixBlendMode === 'normal' && style.filter === 'none' && style.backdropFilter === 'none';
+  };
   // Text that leaves a box can have the color of the box and the color behind it.
   const layeredBackgrounds = (el: Element, rects: Bounds[]) => {
     const color = contrast.commons.color;
@@ -1477,7 +1483,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       // The background of a table does not reach its caption.
       if (nodeStyle.display === 'contents' || node instanceof HTMLTableElement && node.caption?.contains(el)) continue;
       if (parseFloat(nodeStyle.opacity) !== 1 || !identityFilter(nodeStyle.filter) || nodeStyle.mixBlendMode !== 'normal' || nodeStyle.maskImage !== 'none' || nodeStyle.clipPath !== 'none') return null;
-      if (generatedPaints(node) && paintedPseudos(node).some(pseudo => { const place = generatedBox(node!, getComputedStyle(node!, pseudo)); return !place || rects.some(rect => meets(place, rect)); })) return null;
+      const generated = paintedPseudos(node).map(pseudo => getComputedStyle(node!, pseudo)).filter(style => { const place = generatedBox(node!, style); return !place || rects.some(rect => meets(place, rect)); });
+      if (!generated.every(style => strokeBehind(node!, style))) return null;
+      // A part of the text, or all of it, can be on the stroke.
+      for (const style of generated) { const stroke = new color.Color().parseString(style.backgroundColor); stroke.alpha *= parseFloat(style.opacity); layers.push({ color: stroke, partial: true }); }
       // After scrolling, the text can be anywhere in the visible part of the scroll region.
       if (scrolls(node, 'X') || scrolls(node, 'Y')) rects = [clientBounds(node)];
       else {
