@@ -133,6 +133,7 @@
     "regression-screen-reader-text.test.js": 5160,
     "regression-scroll-insets.test.js": 1331,
     "regression-scrollable-control-size.test.js": 5984,
+    "regression-scrolled-card-contrast.test.js": 5000,
     "regression-select-and-invisible-copy.test.js": 1531,
     "regression-shadow-dom.test.js": 851,
     "regression-shadow-geometry.test.js": 2342,

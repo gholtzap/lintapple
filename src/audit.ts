@@ -1521,16 +1521,22 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // The browser applies the overflow of the root, or of the body, to the window. The box itself can have no height, such as with a fixed body.
   // axe then takes all text for clipped text and skips it. Give axe the area of the page as the place of this box.
   const clipping = styleOf(root).overflowX !== 'visible' || styleOf(root).overflowY !== 'visible' ? root : document.body;
-  const measure = async (context: Parameters<typeof contrast.run>[0]) => {
-    const { left, top, right, bottom } = clipping.getBoundingClientRect(), x = Math.min(left, -scrollX), y = Math.min(top, -scrollY);
-    const area = new DOMRect(x, y, Math.max(right, root.scrollWidth - scrollX, innerWidth) - x, Math.max(bottom, root.scrollHeight - scrollY, innerHeight) - y);
-    if (styleOf(clipping).overflowX !== 'visible' || styleOf(clipping).overflowY !== 'visible') Object.defineProperties(clipping, { getBoundingClientRect: { configurable: true, value: () => area }, getClientRects: { configurable: true, value: () => [area] } });
+  // One box around all boxes.
+  const union = (boxes: DOMRect[]) => {
+    const left = Math.min(...boxes.map(box => box.left)), top = Math.min(...boxes.map(box => box.top));
+    return new DOMRect(left, top, Math.max(...boxes.map(box => box.right)) - left, Math.max(...boxes.map(box => box.bottom)) - top);
+  };
+  const measure = async (context: Parameters<typeof contrast.run>[0], extended = new Map<Element, DOMRect>()) => {
+    const places = new Map(extended);
+    if (styleOf(clipping).overflowX !== 'visible' || styleOf(clipping).overflowY !== 'visible')
+      places.set(clipping, union([extended.get(clipping) ?? clipping.getBoundingClientRect(), new DOMRect(-scrollX, -scrollY, Math.max(root.scrollWidth, innerWidth + scrollX), Math.max(root.scrollHeight, innerHeight + scrollY))]));
+    for (const [box, place] of places) Object.defineProperties(box, { getBoundingClientRect: { configurable: true, value: () => place }, getClientRects: { configurable: true, value: () => [place] } });
     try {
       return await contrast.run(context, {
         runOnly: ['color-contrast'], iframes: false, elementRef: true,
         resultTypes: ['violations', 'incomplete'],
       });
-    } finally { for (const name of ['getBoundingClientRect', 'getClientRects']) Reflect.deleteProperty(clipping, name); }
+    } finally { for (const box of places.keys()) for (const name of ['getBoundingClientRect', 'getClientRects']) Reflect.deleteProperty(box, name); }
   };
   // Text that never stops fading has a different color at each moment. Hold it at its faintest visible moment, so each check gives the same result.
   const held: { animation: Animation; target: Element; time: CSSNumberish; rate: number }[] = [], faintest = new Map<string, number | null>();
@@ -1554,6 +1560,40 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   let contrastResult: Awaited<ReturnType<typeof measure>>;
   try { contrastResult = await measure(document); }
   finally { for (const { animation, time, rate } of held) { animation.playbackRate = rate; animation.currentTime = time; } }
+  // A card with hidden overflow can contain a panel that scrolls. axe skips the text that is outside the card, but a user can scroll this text into the card.
+  // Measure this text with the card as large as the content of the panel.
+  const cards = new Map<Element, DOMRect>(), beyond = new Set<Element>(), words = document.createRange();
+  for (const el of elements) {
+    if (!(el instanceof HTMLElement)) continue;
+    // The box of a table cell can start in the card when its text does not.
+    const lines = [...el.childNodes].filter(node => node instanceof Text && node.data.trim()).flatMap(node => { words.selectNodeContents(node); return [...words.getClientRects()]; }).filter(line => line.width >= 1 && line.height >= 1);
+    if (!lines.length) continue;
+    const box = union(lines), outer: { card: Element; panels: Element[] }[] = [];
+    let across: Element | null = null, down: Element | null = null;
+    for (const node of contextFor(el).ancestors) {
+      const { overflowX, overflowY } = styleOf(node), place = node.getBoundingClientRect();
+      if (scrolls(node, 'X') && node.scrollWidth > node.clientWidth + 1) across = node;
+      if (scrolls(node, 'Y') && node.scrollHeight > node.clientHeight + 1) down = node;
+      const besides = overflowX !== 'visible' && (box.left >= place.right || box.right <= place.left), below = overflowY !== 'visible' && (box.top >= place.bottom || box.bottom <= place.top);
+      // No panel can scroll this text into view.
+      if (besides && !across || below && !down) { outer.length = 0; break; }
+      if ((besides || below) && node !== across && node !== down) outer.push({ card: node, panels: [across, down].filter(panel => panel !== null) });
+    }
+    for (const { card, panels } of outer) {
+      const place = cards.get(card) ?? card.getBoundingClientRect(), areas = panels.map(panel => {
+        const view = panel.getBoundingClientRect();
+        return new DOMRect(view.left - panel.scrollLeft, view.top - panel.scrollTop, panel.scrollWidth, panel.scrollHeight);
+      });
+      cards.set(card, union([place, ...areas]));
+      beyond.add(el);
+    }
+  }
+  if (beyond.size) {
+    const reported = new Set([...contrastResult.violations, ...contrastResult.incomplete].flatMap(result => result.nodes.map(node => node.element)));
+    const more = await measure({ include: [...beyond] }, cards);
+    for (const result of [...more.violations, ...more.incomplete]) result.nodes = result.nodes.filter(node => beyond.has(node.element) && !reported.has(node.element));
+    contrastResult.violations.push(...more.violations); contrastResult.incomplete.push(...more.incomplete);
+  }
   // Text that is not readable at its faintest moment has no fixed color.
   const unsteady = new Set(contrastResult.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => held.some(({ target }) => composedContains(target, el))));
   // The page can replace elements while the engine runs. Measure the new elements, because their colors can be different.
