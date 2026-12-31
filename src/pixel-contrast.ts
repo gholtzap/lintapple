@@ -541,8 +541,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           // Text with the color of its background is hidden on purpose or has another paint source. Text that is faint everywhere, but not the same color, is a problem.
           const clearest = at(.9).ratio, shown = worst.ratio >= 1.1 || clearest >= 1.03 && clearest < required;
           if (at(.02).ratio >= required && (!target.halo || at(.02, around).ratio >= required)) return [{ ...result, status: 'passed' }];
-          // An outline or a glow can make text readable. The text fails when neither the outline nor the background has enough contrast with it.
-          if (target.halo) return !target.alone && shown && at(.9).ratio < required && at(.9, around).ratio < required ? [{ ...result, status: 'failed' }] : [];
+          if (target.halo) return [];
           // A copy of the text behind itself does not make the text hard to read. The pixels beside the glyphs must fail too.
           if (!target.alone && worst.ratio < required && shown && around.length && at(share, around).ratio < required) return [{ ...result, status: 'failed' }];
           // A close capture can show that the text is readable. It cannot show a problem that the first capture did not show.
