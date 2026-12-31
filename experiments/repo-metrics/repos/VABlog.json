@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/xhunmon/VABlog",
+ "commit": "6526bc6577a1dbb58a5959f8d2421c003c19a1c5",
+ "site": "VABlog",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/RTMP/6-optimize.html",
+  "/FFmpeg/09_muxing.html",
+  "/Other/01_c_compile.html",
+  "/OpenGL/",
+  "/RTMP/4-aac.html"
+ ]
+}

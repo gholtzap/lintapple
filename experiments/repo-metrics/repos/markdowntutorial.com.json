@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/gjtorikian/markdowntutorial.com",
+ "commit": "aa4ee0151083ac5d34b62e944aa93b11c3502134",
+ "site": "markdowntutorial.com",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/zh-cn/lesson/2/",
+  "/fr/lesson/3/",
+  "/pt-br/conclusion/",
+  "/pl/lesson/7/",
+  "/zh-tw/lesson/7/"
+ ]
+}

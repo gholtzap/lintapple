@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/easysoft/zui",
+ "commit": "d2df77b40dc219ea211d0c51c6f5f8e99642b423",
+ "site": "zui",
+ "base": "/zui",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/zui/",
+  "/zui/3/utilities/flex/utilities/order.html",
+  "/zui/docs/examples/datagrid.html",
+  "/zui/dev/utilities/typography/utilities/vertical-align.html",
+  "/zui/3/utilities/spacing/utilities/padding.html",
+  "/zui/3/utilities/effects/utilities/filter.html"
+ ]
+}

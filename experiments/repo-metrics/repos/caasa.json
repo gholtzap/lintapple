@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/knrdl/caasa",
+ "commit": "ff8848c19ba04ba80db0184da442d8914fed0d11",
+ "site": "caasa",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

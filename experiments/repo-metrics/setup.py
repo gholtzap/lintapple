@@ -18,7 +18,9 @@ for full in sys.argv[1:]:
     first=[p for p in html if p=='index.html']; rest=[p for p in html if p!='index.html']
     pages=first+R.sample(rest,min(5,len(rest)))
     # A site that is published under its repository name uses that prefix in its links.
-    t=open(f'{d}/{pages[0]}',errors='replace').read()
+    # GitHub builds these templates into the real site, so the branch does not contain the pages that people see.
+    if not os.path.exists(f'{d}/.nojekyll') and (os.path.isdir(f'{d}/_layouts') or os.path.isdir(f'{d}/_includes')): print(name,'SKIP: template source'); continue
+    t='\n'.join(open(f'{d}/{p}',errors='replace').read() for p in pages)
     base=f'/{repo}' if re.search(rf'(?:src|href)=["\']?/{re.escape(repo)}/',t) else ''
     if not base:
         m=re.search(r'(?:src|href)=["\']?/([\w.-]+)/(?:_?assets|js|css|_next|static)/',t); 
