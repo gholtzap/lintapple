@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { chromium, type Route } from 'playwright';
 import { checkInteractions, checkPage, checkUrl } from '../src/index.js';
+import { openPage } from '../src/browser.js';
 import { expectUI } from '../src/playwright.js';
 import { digitFonts, html } from './audit-cases.js';
 
@@ -54,6 +55,16 @@ test('frame audits validate the readiness timeout and keep failed font findings'
   const report = await checkPage(frame, {}, { readyTimeout: 5000 });
   assert.equal(report.frameCoverage.checked.path, 'main/0');
   assert.ok(report.findings.some(item => item.rule === 'font-loading' && item.actual.includes('Revision')));
+});
+
+test('opening a page without scripts does not ask the browser again and again', async t => {
+  const server = createServer((_, response) => { response.setHeader('Content-Type', 'text/html'); response.end(html('', '<p>Project details</p>')); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const browser = await chromium.launch();
+  t.after(async () => { await browser.close(); server.close(); });
+  const page = await browser.newPage(), evaluate = t.mock.method(page, 'evaluate');
+  await openPage(page, `http://127.0.0.1:${(server.address() as AddressInfo).port}`, 15000);
+  assert.ok(evaluate.mock.callCount() < 10, `${evaluate.mock.callCount()} calls`);
 });
 
 test('URL checks measure content that the page draws after it loads', async t => {

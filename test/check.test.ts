@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 import { checkPage } from '../src/index.js';
 import { digitFonts } from './audit-cases.js';
+import { lintapple } from './cli.js';
 
 const good = `<!doctype html><html lang="en"><style>
 html { background: #fafafa; font-family: system-ui; font-size: 16px; }
@@ -71,7 +72,7 @@ test('CLI supplies a scheme and preserves explicit schemes and URL parts', async
   ];
   const results: {input: string; expected: string; exitCode: number | null; stderr: string}[] = [];
   for (const [input, expected] of cases) {
-    const result = await cli([input]);
+    const result = await lintapple(input);
     assert.equal(result.code, 2);
     assert.ok(result.stderr.includes(`ERR_UNSAFE_PORT at ${expected}`), result.stderr);
     results.push({ input, expected, exitCode: result.code, stderr: result.stderr });
@@ -98,7 +99,7 @@ test('CLI checks real pages, reports stable failures, and rejects invalid input'
     assert.equal(passed.runs.length, 2);
     assert.ok(passed.runs.every(run => run.elements > 0));
     for (const host of ['127.0.0.1', 'localhost', 'localhost.']) {
-      const implicit = await cli([`${host}:${(server.address() as AddressInfo).port}`, '--json']);
+      const implicit = await lintapple(`${host}:${(server.address() as AddressInfo).port}`, '--json');
       assert.equal(implicit.code, 0, implicit.stderr);
       assert.equal(JSON.parse(implicit.stdout).url, `http://${host}:${(server.address() as AddressInfo).port}/`);
     }
@@ -117,15 +118,15 @@ test('CLI checks real pages, reports stable failures, and rejects invalid input'
     assert.match(text.stdout, /Frame coverage:/);
     assert.equal(text.stdout.match(/Fix:/g)?.length, report.summary.problems);
     assert.match(text.stderr, /Policy:.*Approved fonts:/);
-    const repeated: UrlReport = JSON.parse((await cli([`${url}/bad`, '--json'])).stdout);
+    const repeated: UrlReport = JSON.parse((await lintapple(`${url}/bad`, '--json')).stdout);
     assert.deepEqual(repeated, report);
-    const edgeReport: UrlReport = JSON.parse((await cli([`${url}/edge`, '--json'])).stdout);
+    const edgeReport: UrlReport = JSON.parse((await lintapple(`${url}/edge`, '--json')).stdout);
     for (const rule of ['font-size', 'control-gap', 'copy', 'numeric-alignment', 'tabular-numbers'])
       assert.ok(edgeReport.findings.some(f => f.rule === rule), `Missing edge check: ${rule}`);
     assert.equal(edgeReport.findings.filter(f => f.rule === 'copy').length, 2, 'One copy finding per viewport');
-    const fontReport: UrlReport = JSON.parse((await cli([`${url}/font`, '--json'])).stdout);
+    const fontReport: UrlReport = JSON.parse((await lintapple(`${url}/font`, '--json')).stdout);
     assert.ok(fontReport.findings.some(f => f.rule === 'font-loading'));
-    const readyReport: UrlReport = JSON.parse((await cli([`${url}/ready`, '--ready', '[data-app-ready]', '--json'])).stdout);
+    const readyReport: UrlReport = JSON.parse((await lintapple(`${url}/ready`, '--ready', '[data-app-ready]', '--json')).stdout);
     assert.ok(readyReport.findings.some(f => f.rule === 'font-size'));
     const missing = await cli([`${url}/missing`, '--json']);
     assert.equal(missing.code, 2);
