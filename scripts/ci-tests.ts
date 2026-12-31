@@ -5,19 +5,25 @@ import { run } from 'node:test';
 import { spec } from 'node:test/reporters';
 
 let nodeOnly = false;
+// Several computers can divide the tests. Each one runs its own part.
+let part = 1, parts = 1;
 let concurrency = Math.max(2, Math.floor(availableParallelism() / 2));
 for (const argument of process.argv.slice(2)) {
   const match = argument.match(/^--concurrency=([1-9]\d*)$/);
+  const shard = argument.match(/^--shard=([1-9]\d*)\/([1-9]\d*)$/);
   if (argument === '--node-version') nodeOnly = true;
   else if (match) concurrency = Number(match[1]);
-  else throw new Error('Use --concurrency=count or --node-version.');
+  else if (shard) [part, parts] = [Number(shard[1]), Number(shard[2])];
+  else throw new Error('Use --concurrency=count, --shard=part/parts, or --node-version.');
 }
+
+if (part > parts || (nodeOnly && parts > 1)) throw new Error('Use a shard from 1 to the number of shards, and no shard with --node-version.');
 
 // These tests start Node.js, npm, or the installed package. The other tests check pages in Chromium, which does not change with Node.js.
 const nodeTests = ['browser-setup', 'build-assets', 'cli-errors', 'playwright-integration', 'project-setup', 'source-cli'].map(name => `${name}.test.js`);
 // A previous build can leave tests that have no source on the current branch.
 const all = readdirSync('test').filter(name => name.endsWith('.test.ts')).map(name => name.replace(/\.ts$/, '.js'));
-const files = nodeOnly ? nodeTests : all;
+let files = nodeOnly ? nodeTests : all;
 if (!files.length) throw new Error('No test files were selected.');
 const missing = files.filter(file => !all.includes(file) || !existsSync(`dist/test/${file}`));
 if (missing.length) throw new Error(`Missing compiled tests. Run npm run build. Missing files are ${missing.join(', ')}.`);
@@ -39,15 +45,25 @@ for (const file of small) {
   group.files.push(file);
   group.duration += duration(file);
 }
-const entries = files.filter(file => nodeTests.includes(file)).map(file => ({ path: `dist/test/${file}`, duration: duration(file) }));
+let entries = files.filter(file => nodeTests.includes(file)).map(file => ({ path: `dist/test/${file}`, files: [file], duration: duration(file) }));
 for (const file of files) if (!small.includes(file) && !nodeTests.includes(file)) groups.push({ files: [file], duration: duration(file) });
 for (const [index, group] of groups.entries()) {
   const path = `dist/test/ci-group-${index + 1}.js`;
   // The page tests in a process share one Chromium. The Node.js tests check how Chromium starts, so they do not.
   writeFileSync(path, ['shared-browser.js', ...group.files].map(file => `await import('./${file}');\n`).join(''));
-  entries.push({ path, duration: group.duration });
+  entries.push({ path, ...group });
 }
-entries.sort((a, b) => b.duration - a.duration);
+entries.sort((a, b) => b.duration - a.duration || a.path.localeCompare(b.path));
+// Every computer makes the same division, and the slowest processes come first, so the parts take about the same time.
+const shards = Array.from({ length: parts }, () => ({ entries: [] as typeof entries, duration: 0 }));
+for (const entry of entries) {
+  const shard = shards.reduce((shortest, candidate) => candidate.duration < shortest.duration ? candidate : shortest);
+  shard.entries.push(entry);
+  shard.duration += entry.duration;
+}
+entries = shards[part - 1].entries;
+if (!entries.length) throw new Error('This shard has no tests. Use fewer shards.');
+files = entries.flatMap(entry => entry.files);
 mkdirSync('test-results', { recursive: true });
 writeFileSync('test-results/ci-tests.json', JSON.stringify({ node: process.version, concurrency, files }, null, 2) + '\n');
 
