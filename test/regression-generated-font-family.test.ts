@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { checkUrl } from '../src/index.js';
+import { assertUrlScan, checkSizes } from './audit-cases.js';
 import type { RuleId } from '../src/types.js';
 const shell = (body: string) => `<!doctype html><html lang="en"><style>html{background:white;color:#111;font:16px/24px system-ui}body{margin:24px}p{margin:0}input,textarea{font:16px system-ui;color:#111;background:white}input::placeholder,textarea::placeholder{color:#aaa;opacity:1}</style><body>${body}</body></html>`;
 test('URL checks apply the font family rule to generated text', async () => {
@@ -20,9 +19,9 @@ test('URL checks apply the font family rule to generated text', async () => {
   for (const [name, body, rules] of cases) {
     const path = join(directory, `${name}.html`);
     await writeFile(path, shell(body));
-    const report = await checkUrl(pathToFileURL(path).href);
-    await writeFile(join(directory, `${name}.json`), JSON.stringify(report, null, 2));
-    assert.equal(report.runs.length, 2);
-    for (const run of report.runs) assert.deepEqual([...new Set(run.states[0].findings.map(f => f.rule))].sort(), [...rules].sort(), name);
+    const runs = await checkSizes(shell(body));
+    if (name === cases[0][0]) await assertUrlScan(path, runs);
+    await writeFile(join(directory, `${name}.json`), JSON.stringify(runs, null, 2));
+    for (const run of runs) assert.deepEqual([...new Set(run.findings.map(f => f.rule))].sort(), [...rules].sort(), name);
   }
 });

@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import { auditCases, html } from './audit-cases.js';
 
 // Draw a real 200x100 picture in the browser, then show it with the given CSS.
-const photo = (css: string, attributes = 'alt="Team at work"', type = 'image/png') => html(`img{${css}}`, `<img ${attributes}><script>
+const photo = (css: string, attributes = 'alt="Team at work"', type = 'image/png') => html(`img{${css}}`, `<img ${attributes}><script data-static>{
 const canvas = Object.assign(document.createElement('canvas'), { width: 200, height: 100 });
 canvas.getContext('2d').fillRect(20, 20, 50, 50);
 document.querySelector('img').src = canvas.toDataURL('${type}');
-</script>`);
+}</script>`);
 const svg = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100"/></svg>')}`;
 test('image-distortion reports photos with changed proportions', () => auditCases('image-distortion', 'image-distortion', [
   { name: 'squashed photo', html: photo('width:200px;height:40px'), expected: ['failed'] },

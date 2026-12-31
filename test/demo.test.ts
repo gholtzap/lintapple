@@ -33,9 +33,23 @@ test('demo examples report expected errors, fixes pass, and all routes and contr
   try {
     const checkSpecimens = async (viewport: { width: number; height: number }) => {
       const { page } = await openPage(viewport);
-      for (const theme of ['light', 'dark'] as const) for (const rule of rules) for (const state of ['before', 'after']) {
-        await page.goto(`${origin}/demo/specimen.html?rule=${rule.id}&state=${state}&theme=${theme}`);
-        await page.locator('body[data-ready="true"]').waitFor();
+      const { page: loaded } = await openPage(viewport);
+      const load = async (target: typeof page, url: string) => {
+        await target.goto(url);
+        await target.locator('body[data-ready="true"]').waitFor();
+      };
+      // These examples react to input or to their own size, so each one starts from a new document.
+      const interactive = ['viewport-bounds', 'control-size', 'content-overflow'];
+      for (const rule of rules) for (const theme of ['light', 'dark'] as const) for (const state of ['before', 'after'] as const) {
+        const url = `${origin}/demo/specimen.html?rule=${rule.id}&state=${state}&theme=${theme}`;
+        if (interactive.includes(rule.id) || (theme === 'light' && state === 'before')) await load(page, url);
+        else {
+          // The first check of a document costs much more than a later check. Change the state in the same document, and show that its URL gives the same document.
+          await page.evaluate(([theme, state]) => { document.documentElement.dataset.theme = theme; window.setExampleState!(state); }, [theme, state] as const);
+          await load(loaded, url);
+          assert.equal(await page.content(), await loaded.content(), `${rule.id}, ${state}, ${theme} must match its URL.`);
+          assert.equal(page.url(), url.replace(`theme=${theme}`, 'theme=light'));
+        }
         assert.equal((await page.locator('.specimen').boundingBox())!.width, Math.min(224, viewport.width - 32), `${rule.id} must use the shared example width.`);
         if (rule.id === 'viewport-bounds') await page.getByRole('link', { name: 'Download', exact: true }).hover();
         const report = await checkPage(page);
@@ -83,6 +97,7 @@ test('demo examples report expected errors, fixes pass, and all routes and contr
           }
         }
       }
+      await loaded.close();
       await page.close();
     };
     const checkGallery = async (viewport: { width: number; height: number }) => {

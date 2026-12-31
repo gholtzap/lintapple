@@ -4,7 +4,7 @@ import { auditCases, html } from './audit-cases.js';
 // Insets in a scroll container use the full scrollable area, so the scroll position does not change the result.
 const panelCss = '.panel{width:200px;height:120px;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:8px}.panel button{height:32px;flex:none;padding:0 8px;border:0}';
 const buttons = ['One', 'Two', 'Three', 'Four', 'Five', 'Six'].map(label => `<button>${label}</button>`).join('');
-const panel = (css: string, script = '') => html(panelCss + css, `<div class="panel" data-ui-container>${buttons}</div><script>${script}</script>`);
+const panel = (css: string, script = '') => html(panelCss + css, `<div class="panel" data-ui-container>${buttons}</div><script data-static>{${script}}</script>`);
 const end = "document.querySelector('.panel').scrollTop = 1e5; document.querySelector('.panel').scrollLeft = 1e5";
 const policy = { minControlSize: 1 };
 test('Control insets in a scroll container do not depend on the scroll position', () => auditCases('scroll-insets-controls', 'control-inset', [
@@ -23,7 +23,7 @@ test('Control insets in a scroll container do not depend on the scroll position'
 
 const listCss = '.list{width:200px;height:100px;overflow-y:auto;padding:8px}.item{display:block;height:30px;line-height:30px}';
 const items = ['One', 'Two', 'Three', 'Four', 'Five', 'Six'].map(label => `<span class="item">${label}</span>`).join('');
-const list = (css: string, script = '') => html(listCss + css, `<div class="list">${items}</div><script>${script}</script>`);
+const list = (css: string, script = '') => html(listCss + css, `<div class="list">${items}</div><script data-static>{${script}}</script>`);
 const rule = { contentInsetRules: [{ selector: '.list', contentSelector: '.item', insets: { top: 8, bottom: 8 } }] };
 const listEnd = "document.querySelector('.list').scrollTop = 1e5";
 test('Content insets in a scroll container do not depend on the scroll position', () => auditCases('scroll-insets-content', 'content-inset', [
