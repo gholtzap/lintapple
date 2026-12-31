@@ -83,6 +83,23 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
       return box.width >= size && box.height >= size || Math.hypot(x - (box.left + box.right) / 2, y - (box.top + box.bottom) / 2) >= size;
     });
   };
+  // An image can be taller than the line of its link. The engine does not measure this target. A click on the image also uses the link.
+  const imageTarget = (el: Element) => {
+    if (!el.matches('a[href]') || el.textContent?.trim() || el.children.length !== 1 || !(el.firstElementChild instanceof HTMLImageElement)) return null;
+    const area = (target: Element) => {
+      const boxes = [target, ...target.querySelectorAll(':scope > img')].map(node => node.getBoundingClientRect());
+      return { left: Math.min(...boxes.map(box => box.left)), right: Math.max(...boxes.map(box => box.right)), top: Math.min(...boxes.map(box => box.top)), bottom: Math.max(...boxes.map(box => box.bottom)) };
+    };
+    const size = 24, own = area(el), x = (own.left + own.right) / 2, y = (own.top + own.bottom) / 2;
+    const small = (box: ReturnType<typeof area>) => box.right - box.left < size || box.bottom - box.top < size;
+    const crowded = small(own) && elements.some(other => {
+      if (other === el || !other.matches('a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="link"]') || other.contains(el) || !visible(other)) return false;
+      const box = area(other);
+      return Math.hypot(x - Math.min(Math.max(x, box.left), box.right), y - Math.min(Math.max(y, box.top), box.bottom)) < size / 2 ||
+        small(box) && Math.hypot(x - (box.left + box.right) / 2, y - (box.top + box.bottom) / 2) < size;
+    });
+    return { crowded, width: own.right - own.left, height: own.bottom - own.top };
+  };
   const listItem = (el: Element) => el.matches('button[tabindex="-1"], a[href][tabindex="-1"]') && /\p{L}{3}/u.test(el.textContent ?? '');
   const scope = new Set(elements);
   const reported = new Set<string>();
@@ -120,6 +137,8 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
         }
         // The engine cuts a target into pieces when an icon covers a part of it. It then measures from the center of a thin piece.
         if (rule.id === 'target-size' && spaced(el, close)) continue;
+        const image = rule.id === 'target-size' && status === 'unresolved' ? imageTarget(el) : null;
+        if (image && !image.crowded) continue;
         // A child with a wrong role is an error for each parent role around it. Report it once, on the outer parent.
         if (rule.id === 'aria-required-children' && status === 'failed') {
           const children = new Set([...node.any, ...node.all, ...node.none].flatMap(check => check.relatedNodes ?? []).flatMap(related => related.element ?? []));
@@ -132,12 +151,13 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
         const messages = [...new Set([...node.none, ...node.all, ...node.any].map(check => check.message?.trim().replace(/\.$/, '')).filter(Boolean))].join('; ');
         const [expected, fix, failure] = guidance[rule.id] ?? (id === 'accessible-name' ? nameGuide : id === 'form-label' ? labelGuide : [rule.help, 'Fix the reported control.']);
         let actual = status === 'failed' && failure || messages || rule.description;
+        if (image) actual = `Target has insufficient size (${Number(image.width.toFixed(1))}px by ${Number(image.height.toFixed(1))}px, should be at least 24px by 24px) and is too close to another target`;
         if (status === 'failed' && rule.id === 'label-content-name-mismatch') {
           const quote = (text: string) => `"${text.trim().length > 80 ? `${text.trim().slice(0, 79)}…` : text.trim()}"`;
           actual = `${quote(visibleLabel)} with the name ${quote(engine.commons.text.accessibleText(el))}`;
         }
         add(id, el, actual, expected, `${fix} See ${rule.helpUrl}`, null,
-          { status: listed && close.length ? 'failed' : status, category: 'accessibility', sourceRule: rule.id, helpUrl: rule.helpUrl });
+          { status: image || listed && close.length ? 'failed' : status, category: 'accessibility', sourceRule: rule.id, helpUrl: rule.helpUrl });
       }
     }
     const refs = (el: Element) => (el as Element & { ariaLabelledByElements?: readonly Element[] | null }).ariaLabelledByElements ?? (el.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean).map(id => byId(el, id));

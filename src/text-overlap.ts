@@ -15,7 +15,7 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
   const pairs = await tools.evaluateHandle(({ visibility, painter }, maximumPairs) => {
     const { descendants, visible, visuallyHidden, parent, closest } = visibility;
     type Box = { left: number; top: number; right: number; bottom: number };
-    type Run = { node: Text; el: HTMLElement; block: Element; line: Box; clip: Box };
+    type Run = { node: Text; el: HTMLElement; block: Element; modal: Element | null; line: Box; clip: Box };
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     const pairs: { a: Run; b: Run; clip: { x: number; y: number; width: number; height: number } }[] = [];
     if (!painter.supported || !context || !document.body) return pairs;
@@ -52,14 +52,14 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
       if (!nodes.length || !visible(el) || visuallyHidden(el)) continue;
       const clip = paintArea(el);
       if (!clip) continue;
-      const container = block(el);
+      const container = block(el), modal = closest(el, 'dialog:modal, [aria-modal="true"]');
       // A block without width waits for its layout. A carousel can stack all its slides before its script runs.
       if (container.getBoundingClientRect().width < 1) continue;
       for (const node of nodes) {
         const range = document.createRange(); range.selectNodeContents(node);
         for (const { left, top, right, bottom } of range.getClientRects()) {
           const line = { left, top, right, bottom };
-          if (area(intersect(intersect(line, clip), page))) runs.push({ node, el, block: container, line, clip });
+          if (area(intersect(intersect(line, clip), page))) runs.push({ node, el, block: container, modal, line, clip });
         }
       }
     }
@@ -78,6 +78,8 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
     for (let i = 0; i < runs.length; i++) for (let j = i + 1; j < runs.length && runs[j].line.left < runs[i].line.right; j++) {
       const a = runs[i], b = runs[j];
       if (a.node === b.node || !area(intersect(a.line, b.line)) || a.block === b.block) continue;
+      // An open dialog covers the text of the page. These pairs would use the limit before a real collision in the dialog.
+      if (a.modal !== b.modal) continue;
       // An exact copy in the same place reads as one text.
       if (a.node.data.trim() === b.node.data.trim() && Math.abs(a.line.left - b.line.left) < 1 && Math.abs(a.line.top - b.line.top) < 1) continue;
       const inkA = glyphs(a), inkB = glyphs(b), shared = intersect(intersect(inkA, inkB), page);
@@ -86,14 +88,16 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
       if (!area(shared) || height(shared) < Math.min(height(inkA), height(inkB)) / 2) continue;
       const first = a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_PRECEDING ? b : a;
       const second = first === a ? b : a, size = (shared.right - shared.left) * (shared.bottom - shared.top), known = seen.get(first.node)?.get(second.node);
-      if (known ? known.size >= size : pairs.length >= maximumPairs) continue;
+      if (known && known.size >= size) continue;
       const x = Math.max(0, Math.floor(shared.left + scrollX) - 2), y = Math.max(0, Math.floor(shared.top + scrollY) - 2);
       const pair = { a: first, b: second, clip: { x, y, width: Math.ceil(shared.right + scrollX) + 2 - x, height: Math.ceil(shared.bottom + scrollY) + 2 - y } };
       if (known) { Object.assign(known.pair, pair); known.size = size; continue; }
       pairs.push(pair);
       seen.set(first.node, (seen.get(first.node) ?? new Map()).set(second.node, { pair, size }));
     }
-    return pairs;
+    // A page can have many labels that touch by a pixel. Start with the pairs that share the largest area, because the time is limited.
+    const size = (pair: typeof pairs[number]) => seen.get(pair.a.node)!.get(pair.b.node)!.size;
+    return pairs.sort((a, b) => size(b) - size(a)).slice(0, maximumPairs);
   }, maximumPairs);
   const overlaps: TextOverlap[] = [], found: number[] = [];
   try {

@@ -10,18 +10,31 @@ const timeLimit = 4000;
 // A layer or a faded group changes the painted text color. A capture at the larger scale shows the solid part of small glyphs.
 const closeScale = 3, solidScale = 8, solidPixels = 2_160_000;
 
-interface Result { index: number; status: 'passed' | 'failed' | 'thin' | 'moving'; ratio: number; foreground: string; background: string }
+interface Result { index: number; status: 'passed' | 'failed' | 'thin' | 'moving' | 'behind'; ratio: number; foreground: string; background: string }
 
 // Measure text whose background has no computed color, such as gradients, images, and overlapping layers.
 export async function measureTextContrast(page: Page | Frame, findings: Finding[]): Promise<Finding[]> {
   const pending = findings.filter(item => item.rule === 'text-contrast' && item.status === 'unresolved' && item.requiredContrastRatio && !item.selector.includes('::'));
   // Frames have no screenshot API.
   if (!pending.length || !('screenshot' in page)) return findings;
-  const results = await withTextCapture(page, (tools, take) => measureTargets(tools, take, pending, findings.filter(item => item.rule === 'text-contrast').map(item => item.selector)));
+  const results = await withTextCapture(page, async (tools, take) => {
+    const reported = findings.filter(item => item.rule === 'text-contrast').map(item => item.selector);
+    const first = await measureTargets(tools, take, pending, reported), behind = first.filter(result => result.status === 'behind').map(result => result.index);
+    if (!behind.length) return first;
+    // The text behind an open dialog is measured as it looks after the dialog closes.
+    await tools.evaluate(({ visibility, painter }, selectors) => {
+      const { resolveSelector, textRects, modalLayer, selector } = visibility, layers = new Set<Element>(document.querySelectorAll('dialog:modal, [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]'));
+      for (const el of selectors.map(resolveSelector)) if (el) for (const line of textRects(el))
+        for (const node of document.elementsFromPoint((line.left + line.right) / 2, (line.top + line.bottom) / 2)) if (modalLayer(node, el)) layers.add(node);
+      painter.hide([...layers].map(selector));
+    }, behind.map(index => pending[index].selector));
+    const second = await measureTargets(tools, take, behind.map(index => pending[index]), reported);
+    return [...first.filter(result => result.status !== 'behind'), ...second.map(result => ({ ...result, index: behind[result.index] }))];
+  });
   const measured = new Map(results.map(result => [pending[result.index], result]));
   return findings.flatMap(item => {
     const result = measured.get(item);
-    if (!result) return [item];
+    if (!result || result.status === 'behind') return [item];
     if (result.status === 'passed') return [];
     const { rule, selector, actual: _actual, expected, fix: _fix, message: _message, ...details } = item;
     return [finding(rule, selector, `${result.ratio}:1 text contrast (foreground ${result.foreground}, background ${result.background})`, expected,
@@ -35,7 +48,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     const { resolveSelector, textRects, parent } = visibility;
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     type Target = { panel: Element | null; away: boolean; buried: boolean; index: number; nodes: Node[]; field: string; color: number[]; alpha: number; opacity: number; glow: boolean; halo: boolean; exact: boolean; gradient: boolean; tucked: boolean; alone: boolean; renewed: boolean; unclear: boolean; covers: { left: number; top: number; right: number; bottom: number }[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
-    const targets: Target[] = [];
+    const targets: Target[] = [], behind: number[] = [];
     const bandHeight = bandPixels / document.documentElement.clientWidth / devicePixelRatio ** 2;
     const images = [...document.images].filter(image => !image.complete).map(image => image.getBoundingClientRect());
     const supported = painter.supported && !!context;
@@ -44,6 +57,11 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     for (const [index, selector] of selectors.entries()) {
       const el = supported ? resolveSelector(selector) : null;
       if (!(el instanceof HTMLElement)) continue;
+      // The backdrop of an open modal dialog changes the pixels of the page behind it. Measure this text again without the dialog.
+      if (textRects(el).some(line => {
+        const stack = document.elementsFromPoint((line.left + line.right) / 2, (line.top + line.bottom) / 2), own = stack.indexOf(el);
+        return own > 0 && stack.slice(0, own).some(node => visibility.modalLayer(node, el));
+      })) { behind.push(index); continue; }
       // The text of a field has no text node. Its placeholder has a style of its own.
       const input = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
       if (input && (input.getRootNode() !== document || Math.abs(input.offsetWidth - input.getBoundingClientRect().width) > 1)) continue;
@@ -184,7 +202,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         return box.left >= view.left && box.right <= view.right && box.top >= view.top && box.bottom <= view.bottom;
       });
     };
-    const state = { agrees, targets, crowded: targets.filter(target => !separate.includes(target)).map(target => target.index), required, painter, refresh, near, bands: bands.slice(0, maximumBands) };
+    const state = { agrees, behind, targets, crowded: targets.filter(target => !separate.includes(target)).map(target => target.index), required, painter, refresh, near, bands: bands.slice(0, maximumBands) };
     return state;
   }, { selectors: pending.map(item => item.selector), required: pending.map(item => item.requiredContrastRatio!), reported, bandPixels, maximumBands });
   const results: Result[] = [];
@@ -306,6 +324,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         });
       }, { band, images, scale });
     };
+    results.push(...(await state.evaluate(value => value.behind)).map((index): Result => ({ index, status: 'behind', ratio: 0, foreground: '', background: '' })));
     const clips = await state.evaluate(value => value.bands.map(band => band.clip));
     for (const [band, clip] of clips.entries()) {
       if (performance.now() - start > timeLimit) break;
@@ -342,5 +361,5 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
   } finally {
     await state.dispose();
   }
-  return results.filter(result => result.status === 'passed' || result.status === 'failed');
+  return results.filter(result => result.status === 'passed' || result.status === 'failed' || result.status === 'behind');
 }
