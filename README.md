@@ -261,7 +261,7 @@ A background can change color in an endless animation. The check measures the te
 
 The backdrop of an open modal dialog changes the colors of the page behind it. The check measures this text as it looks after the dialog closes. It recognizes a modal `<dialog>` and an element with `role="dialog"` or `role="alertdialog"` and `aria-modal="true"`.
 
-Text that is scrolled out of a panel has no pixels. The same is true for text under a box that stays at the end of a scrolling row, such as an arrow. This text passes when all visible text of the same color in this panel passes. A mask that fades the end of a row does not change the result. Text that another fixed bar hides fully is not measured.
+Text that is scrolled out of a panel has no pixels. The same is true for text under a box that stays at the end of a scrolling row, such as an arrow. This text passes when all visible text of the same color in this panel passes. It fails when at least three visible texts of the same color are in this panel and all of them fail. A mask that fades the end of a row does not change the result. Text that another fixed bar hides fully is not measured.
 
 Placeholders and field values are measured in the same way as other text. When an opaque box covers a part of the text, the check measures the other part.
 
@@ -275,9 +275,9 @@ The result stays `unresolved` when the pixels cannot give a clear answer: text b
 
 ## Text painted on other text
 
-`text-overlap` reports two texts that paint in the same place, such as a label that runs into the value beside it. The check compares page captures with each text hidden, so it reports only text that is visible at the point where the two meet. It gives one finding for each pair of text blocks. One text must reach at least halfway into the other. Descenders that only touch the next line are not reported. Text in an open modal dialog is not compared with the text behind it.
+`text-overlap` reports two texts that paint in the same place, such as a label that runs into the value beside it. The check compares page captures with each text hidden, so it reports only text that is visible at the point where the two meet. It gives one finding for each pair of text blocks. At least a quarter of the letter height of one text must be on the other text. Descenders that only touch the next line are not reported. Text in an open modal dialog is not compared with the text behind it.
 
-The check does not report tight lines within one text block, text behind an opaque background, or an exact copy of the text in the same place. It does not measure rotated text, SVG text, text below 20% opacity, text that moves, or text in child frames. On slow pages, it stops after about three seconds.
+The check does not report tight lines within one text block, text behind an opaque background, or an exact copy of the text in the same place. A copy can have several colors, such as a heading with one word in a gradient. It does not measure rotated text, SVG text, text below 20% opacity, text that moves, or text in child frames. On slow pages, it stops after about three seconds.
 
 ## Focus indicator checks
 

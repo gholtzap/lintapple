@@ -13,7 +13,7 @@ export async function findTextOverlaps(page: Page | Frame): Promise<TextOverlap[
 
 async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip: Clip) => Promise<string>): Promise<TextOverlap[]> {
   const pairs = await tools.evaluateHandle(({ visibility, painter }, maximumPairs) => {
-    const { descendants, visible, visuallyHidden, parent, closest } = visibility;
+    const { descendants, visible, visuallyHidden, copies, parent, closest } = visibility;
     type Box = { left: number; top: number; right: number; bottom: number };
     type Run = { node: Text; el: HTMLElement; block: Element; modal: Element | null; line: Box; clip: Box };
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
@@ -82,10 +82,11 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
       if (a.modal !== b.modal) continue;
       // An exact copy in the same place reads as one text.
       if (a.node.data.trim() === b.node.data.trim() && Math.abs(a.line.left - b.line.left) < 1 && Math.abs(a.line.top - b.line.top) < 1) continue;
+      if (copies(a.block, b.block)) continue;
       const inkA = glyphs(a), inkB = glyphs(b), shared = intersect(intersect(inkA, inkB), page);
-      // Descenders can reach the accents of the next line. A collision puts one text at least half into the other. Each box has a 1px margin.
+      // Descenders can reach the accents of the next line. A collision puts at least a quarter of one text into the other. Each box has a 1px margin.
       const height = (box: Box) => box.bottom - box.top - 2;
-      if (!area(shared) || height(shared) < Math.min(height(inkA), height(inkB)) / 2) continue;
+      if (!area(shared) || height(shared) < Math.min(height(inkA), height(inkB)) / 4) continue;
       const first = a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_PRECEDING ? b : a;
       const second = first === a ? b : a, size = (shared.right - shared.left) * (shared.bottom - shared.top), known = seen.get(first.node)?.get(second.node);
       if (known && known.size >= size) continue;
