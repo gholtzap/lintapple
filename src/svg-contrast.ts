@@ -59,11 +59,12 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
           if (!/^(rgb|hsl|color\(|#[\da-f]|[a-z]+$)/i.test(style.fill) || style.fill.startsWith('url(') || style.fill === 'none' || style.stroke !== 'none') reason = 'SVG text needs a solid fill without a stroke';
           for (let node: Element | null = el; node; node = parent(node)) {
             const effect = getComputedStyle(node);
-            if (parseFloat(effect.opacity) !== 1 || effect.filter !== 'none' || effect.backdropFilter !== 'none' || effect.mixBlendMode !== 'normal' || effect.textShadow !== 'none' || effect.maskImage !== 'none' || node.getAnimations().some(animation => animation.playState === 'running')) reason = 'SVG text effects need review';
+            // The opacity of the text itself only changes its color.
+            if (node !== el && parseFloat(effect.opacity) !== 1 || effect.filter !== 'none' || effect.backdropFilter !== 'none' || effect.mixBlendMode !== 'normal' || effect.textShadow !== 'none' || effect.maskImage !== 'none' || node.getAnimations().some(animation => animation.playState === 'running')) reason = 'SVG text effects need review';
           }
           context.clearRect(0, 0, 1, 1); context.fillStyle = style.fill; context.fillRect(0, 0, 1, 1);
           const rgba = [...context.getImageData(0, 0, 1, 1).data];
-          const alpha = rgba[3] / 255 * parseFloat(style.fillOpacity);
+          const alpha = rgba[3] / 255 * parseFloat(style.fillOpacity) * parseFloat(style.opacity);
           const declarations = Array.from(el.style, property => ({ property, value: el.style.getPropertyValue(property), priority: el.style.getPropertyPriority(property) }));
           return { el, selector: selector(el), originalStyle: el.getAttribute('style'), declarations, painted: false, // Pixels cannot show the color of text this small. The font-size rule reports its size.
             shared: size < 5 || sharesPaint(el), reason,
@@ -124,9 +125,8 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
               const startX = Math.max(0, Math.floor((text.rect.x - value.clip.x) * scaleX)), endX = Math.min(width, Math.ceil((text.rect.x + text.rect.width - value.clip.x) * scaleX));
               const startY = Math.max(0, Math.floor((text.rect.y - value.clip.y) * scaleY)), endY = Math.min(height, Math.ceil((text.rect.y + text.rect.height - value.clip.y) * scaleY));
               // The place along the line of the text, for each pixel with low contrast.
-              const wide = endX - startX >= endY - startY, low = new Set<number>();
-              let lowPixels = 0, clear = Infinity;
-              let ratio = Infinity, pixels = 0, changed = 0, fgColor: string | undefined, bgColor: string | undefined;
+              const wide = endX - startX >= endY - startY, low = new Set<number>(), poor: { ratio: number; foreground: number[]; background: number[] }[] = [];
+              let clear = Infinity, pixels = 0, changed = 0;
               for (let y = startY; y < endY; y++) for (let x = startX; x < endX; x++) {
                 const i = (y * width + x) * 4;
                 if (Math.max(...[0, 1, 2].map(channel => Math.abs(rasters[1][i + channel] - rasters[2][i + channel]))) <= noise) continue;
@@ -135,21 +135,23 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
                 const foreground = background.map((channel, index) => text.rgba[index] * text.rgba[3] + channel * (1 - text.rgba[3]));
                 const a = luminance(background), b = luminance(foreground);
                 const sample = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
-                if (sample < ratio) { ratio = sample; fgColor = `rgb(${foreground.map(Math.round).join(', ')})`; bgColor = `rgb(${background.join(', ')})`; }
-                if (sample < text.required) { low.add(wide ? x : y); lowPixels++; } else clear = Math.min(clear, sample);
+                if (sample < text.required) { low.add(wide ? x : y); poor.push({ ratio: sample, foreground, background }); } else clear = Math.min(clear, sample);
                 pixels++;
               }
               // A rotated edge beside the text can change in a few pixels. A background that moves changes more.
               if (changed > pixels / 50) return { ...base, status: 'unresolved', reason: changedReason };
               // The page cannot scroll to the part of the text before its left or top edge.
               if (!pixels && !value.inChildFrame && (text.rect.x < 0 || text.rect.y < 0)) return { ...base, status: 'passed' };
-              if (!pixels || !Number.isFinite(ratio)) return { ...base, status: 'unresolved', reason: 'SVG glyph pixels could not be measured' };
+              if (!pixels) return { ...base, status: 'unresolved', reason: 'SVG glyph pixels could not be measured' };
               // A thin line of a chart can go behind the text. The text is readable when less than 10% of it is on the line, and the line is behind less than one letter at a time.
               const letter = Math.min(endX - startX, endY - startY) / 2, places = [...low].sort((a, b) => a - b);
               let run = 0, start = places[0];
               places.forEach((place, index) => { if (index && place - places[index - 1] > 2) start = place; run = Math.max(run, place - start + 1); });
-              if (lowPixels && lowPixels * 10 < pixels && run < letter && places.length * 3 <= Math.max(endX - startX, endY - startY)) return { ...base, status: 'passed', contrastRatio: Math.floor(clear * 100) / 100, pixels };
-              return { ...base, status: ratio < text.required ? 'failed' : 'passed', contrastRatio: Math.floor(ratio * 100) / 100, fgColor, bgColor, pixels };
+              if (poor.length && poor.length * 10 < pixels && run < letter && places.length * 3 <= Math.max(endX - startX, endY - startY)) return { ...base, status: 'passed', contrastRatio: Math.floor(clear * 100) / 100, pixels };
+              if (!poor.length) return { ...base, status: 'passed', contrastRatio: Math.floor(clear * 100) / 100, pixels };
+              // Small spots can be behind text that is pale on its main background too. Report the background of most of the text that is hard to read.
+              const { ratio, foreground, background } = poor.sort((a, b) => a.ratio - b.ratio)[poor.length >> 1];
+              return { ...base, status: 'failed', contrastRatio: Math.floor(ratio * 100) / 100, fgColor: `rgb(${foreground.map(Math.round).join(', ')})`, bgColor: `rgb(${background.join(', ')})`, pixels };
             });
           }, { images, changedReason });
         };

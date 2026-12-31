@@ -16,7 +16,7 @@ test('text-contrast measures generated text with opacity', () => auditCases('fad
   { name: 'readable', html: link('a{opacity:.95}'), expected: [] },
   { name: 'pale', html: link('a{opacity:.5}'), expected: ['failed'] },
   { name: 'pale parent', html: link('p{opacity:.5}'), expected: ['failed'] },
-  { name: 'background inside the faded group', html: link('a{opacity:.5;background:#fff}'), expected: ['unresolved'] },
+  { name: 'background inside the faded group', html: link('a{opacity:.5;background:#fff}'), expected: ['failed'] },
 ]));
 
 const logo = `url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="25" height="200"><rect width="25" height="200" fill="red"/></svg>')`;

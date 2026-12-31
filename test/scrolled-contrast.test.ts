@@ -103,7 +103,7 @@ const label = (css: string, inside = '') => html(`.code{position:relative;width:
 test('text-contrast measures a positioned label', () => auditCases('label-contrast', 'text-contrast', [
   { name: 'readable label', html: label('color:#fff'), expected: [] },
   { name: 'faded label', html: label('color:rgba(255,255,255,.2)'), expected: [failed] },
-  { name: 'label over another box', html: label('color:#fff', '<div style="height:80px;background:#eee"></div>'), expected: [unresolved] },
+  { name: 'label over another box', html: label('color:#fff', '<div style="height:80px;background:#eee"></div>'), expected: [failed] },
 ]));
 
 const editor = (shown: string) => html('.editor{position:relative;width:300px;height:48px}pre,textarea{position:absolute;inset:0;margin:0;padding:0;border:0;font:14px/24px monospace;resize:none;background:none}textarea{-webkit-text-fill-color:transparent;color:#111}', `<div class="editor"><textarea aria-label="Code">const total = 1</textarea><pre aria-hidden="true" style="color:#111">${shown}</pre></div>`);
@@ -191,7 +191,7 @@ test('text-contrast uses the visible text of a panel for text that is scrolled a
 const stacked = (cover: string) => html(`header{position:fixed;top:0;left:0;width:300px;height:50px;background:linear-gradient(#fff,#eee)}header p{margin:0;line-height:50px;color:#aaa}.cover{${cover}}`, '<header><p>Orders</p></header><header class="cover"></header>');
 test('text-contrast ignores text that another fixed bar hides', () => auditCases('hidden-bar-contrast', 'text-contrast', [
   { name: 'opaque bar', html: stacked('background:#fff'), expected: [] },
-  { name: 'translucent bar', html: stacked('background:rgba(255,255,255,.3)'), expected: [unresolved] },
+  { name: 'translucent bar', html: stacked('background:rgba(255,255,255,.3)'), expected: ['failed'] },
 ]));
 
 const under = (color: string, more = '') => html(`main{height:200vh;padding-top:20px;background:#fff}h2{margin:0;font-size:16px;line-height:40px;color:${color}}nav{position:fixed;top:0;left:0;width:100%;height:40px;background:#fff}${more}`, '<main><h2>⚡ Orders</h2></main><nav></nav>');
@@ -277,4 +277,21 @@ test('text-contrast measures a closed translucent menu', () => auditCases('close
   { name: 'dark text', html: menu('.far{color:#444}'), expected: [failed] },
   { name: 'arrow that is too faint', html: menu('button{opacity:.15}'), expected: [failed] },
   { name: 'text that is too faint', html: menu('.far{opacity:.2}'), expected: [failed] },
+]));
+
+const photo = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8' fill='%23407'/%3E%3C/svg%3E\")";
+const hero = (color: string, css = '', menu = 'menu') => html(`body{margin:0}header{position:fixed;top:0;left:0;right:0;z-index:4;padding:12px;color:${color};font-size:20px}.banner{height:500px;background:#407 ${photo}}main{height:1600px;padding:24px}.icon::before{content:"${menu}"}${css}`,
+  '<header>Material <span class="icon"></span></header><div class="banner"></div><main><p>Project details</p></main>');
+test('text-contrast measures a clear header on the banner behind it', () => auditCases('clear-header', 'text-contrast', [
+  { name: 'white text on a dark banner', html: hero('#fff'), expected: [] },
+  { name: 'dark text on a dark banner', html: hero('#205'), expected: [failed, failed] },
+  { name: 'white text on a solid header', html: hero('#fff', 'header{background:#222}'), expected: [] },
+  { name: 'white text on a white header', html: hero('#fff', 'header{background:#eee}'), expected: [failed, failed] },
+]));
+
+const parallax = (color: string) => html(`body{margin:0}.hero{position:relative;z-index:0;height:400px;overflow:hidden}.frame{position:absolute;inset:0;overflow:hidden;z-index:-100;clip-path:polygon(0 0,100% 0,100% 100%,0 100%)}.photo{position:fixed;top:0;left:0;width:100%;height:600px;pointer-events:none;background:${photo}}h2{position:relative;z-index:80;margin:0;padding:80px 24px;color:${color}}main{height:1600px;padding:24px}`,
+  '<div class="hero"><h2>Project details</h2><div class="frame"><div class="photo"></div></div></div><main><p>Project details</p></main>');
+test('text-contrast measures text on a fixed photo behind the page', () => auditCases('fixed-photo', 'text-contrast', [
+  { name: 'white text on a dark photo', html: parallax('#f4f4f4'), expected: [] },
+  { name: 'dark text on a dark photo', html: parallax('#205'), expected: [failed] },
 ]));

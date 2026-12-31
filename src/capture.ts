@@ -54,24 +54,28 @@ export function createTextPainter() {
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     },
     // A highlight cannot reach the text of a field. A field selector, such as #name::placeholder, repaints it.
-    paint: async (nodes: Node[], color: string, fields: string[] = []) => {
+    paint: async (nodes: Node[], color: string, fields: { root: Node; selector: string }[] = []) => {
       const ranges = nodes.map(node => { const range = document.createRange(); range.selectNodeContents(node); return range; });
       const highlight = new Highlight(...ranges);
       highlight.priority = 2147483647;
       CSS.highlights.set(name, highlight);
-      for (const root of new Set([document, ...nodes.map(node => node.getRootNode())])) {
+      for (const root of new Set([document, ...nodes.map(node => node.getRootNode()), ...fields.map(field => field.root)])) {
         // The page can remove text between two captures.
         if (!(root instanceof Document || root instanceof ShadowRoot)) continue;
         const sheet = sheets.get(root) ?? new CSSStyleSheet();
         const paint = `color:${color}!important;-webkit-text-fill-color:${color}!important`;
         // The caret of a field can blink over other text between two captures.
-        const page = root === document ? [':focus,:focus *{caret-color:transparent!important}', ...fields.map(field => `${field}{${paint};transition:none!important}`)].join('') : '';
+        const page = [root === document ? ':focus,:focus *{caret-color:transparent!important}' : '', ...fields.filter(field => field.root === root).map(field => `${field.selector}{${paint};transition:none!important}`)].join('');
         sheet.replaceSync(`::highlight(${name}){${paint}}${page}`);
         // Constructed sheets also work under a strict content security policy.
-        if (!sheets.has(root)) { sheets.set(root, sheet); root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]; }
+        sheets.set(root, sheet);
+        // A component can replace its style sheets between two captures.
+        if (!root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
       }
       await new Promise(resolve => requestAnimationFrame(resolve));
     },
+    // The paint of a field also changes its computed color. Read the color of the page without it.
+    clear: () => { for (const sheet of sheets.values()) sheet.replaceSync(''); },
     restore: () => {
       CSS.highlights?.delete(name);
       if (hidden) document.adoptedStyleSheets = document.adoptedStyleSheets.filter(item => item !== hidden);

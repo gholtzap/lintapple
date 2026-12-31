@@ -136,3 +136,51 @@ test('text-contrast measures text that a user scrolls to sideways', () => auditC
   { name: 'readable text', html: wide('#fff'), expected: [] },
   { name: 'pale text', html: wide('#667'), expected: ['failed'] },
 ]));
+
+const generated = (color: string, css = '') => html(`p{${fade}}p::before{content:"New: ";color:${color};${css}}`, '<p>Project details</p>');
+test('text-contrast measures generated text on a gradient', () => auditCases('generated-pixels', 'text-contrast', [
+  { name: 'readable text', html: generated('#111'), expected: [] },
+  { name: 'pale text', html: generated('#bbb'), expected: ['failed'] },
+  { name: 'pale text at a fixed place', html: generated('#bbb', 'position:absolute;left:200px;top:0').replace('p{', 'p{position:relative;'), expected: ['failed'] },
+]));
+
+// A line of one pixel crosses each letter. It is behind about 5% of the text in each font.
+const crossed = (line: string) => html('p{width:max-content;margin:0;font-size:22px;line-height:40px;color:#fff}', `<p style="background:linear-gradient(#426 17px,${line} 17px 18px,#426 18px)">HHHHHHHHHHHH</p>`);
+test('text-contrast accepts text that crosses a slightly lighter part', () => auditCases('light-line', 'text-contrast', [
+  { name: 'part with enough contrast for large text', html: crossed('#7b7b7b'), expected: [] },
+  { name: 'part that hides a piece of each letter', html: crossed('#eee'), expected: ['unresolved'] },
+]));
+
+const gray = (css: string, filter = 'grayscale(1)') => html(`a{display:block;padding:8px;filter:${filter};${css}}p{color:inherit}`, '<a href="/sponsors"><p>Project details</p></a>');
+test('text-contrast measures text through a grayscale filter', () => auditCases('grayscale-contrast', 'text-contrast', [
+  { name: 'readable text', html: gray('background:#f9f9f9;color:#213547'), expected: [] },
+  // Red has too little contrast on white. The filter makes it dark gray.
+  { name: 'text that the filter makes darker', html: gray('background:#fff;color:#f00'), expected: [] },
+  { name: 'pale text', html: gray('background:#fff;color:#aaa'), expected: ['failed'] },
+  { name: 'filter on a box without a background', html: gray('color:#213547'), expected: ['unresolved'] },
+]));
+
+const heading = (gradient: string) => html(`h1{margin:0;width:max-content;font-size:48px;line-height:60px;background:${gradient};background-clip:text;-webkit-text-fill-color:transparent}`, '<h1>Project plans</h1>');
+test('text-contrast judges the letters at the end of a gradient', () => auditCases('gradient-end', 'text-contrast', [
+  { name: 'dark gradient', html: heading('linear-gradient(90deg,#235,#456)'), expected: [] },
+  { name: 'gradient with a pale end', html: heading('linear-gradient(90deg,#235 78%,#bdf 80%)'), expected: ['failed'] },
+]));
+
+const component = (color: string) => html('', `<field-box></field-box><script>customElements.define('field-box', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<style>:host{display:block;width:240px;background:linear-gradient(#fff,#eee)}input{width:100%;border:0;background:none;font:16px/32px system-ui}input::placeholder{color:${color};opacity:1}</style><div><input aria-label="Name" placeholder="Enter a name"></div>'; } })</script>`);
+test('text-contrast measures a placeholder in a component', () => auditCases('component-placeholder', 'text-contrast', [
+  { name: 'readable placeholder', html: component('#444'), expected: [] },
+  { name: 'pale placeholder', html: component('#bbb'), expected: ['failed'] },
+]));
+
+const under = (color: string) => html(`.box{position:relative;width:240px}label{position:absolute;left:16px;top:16px;color:${color}}input{position:relative;box-sizing:border-box;width:100%;height:56px;border:0;background:rgba(0,0,0,.06)}`, '<div class="box"><label for="search">Search</label><input id="search"></div>');
+test('text-contrast measures a label under a translucent field', () => auditCases('label-under-field', 'text-contrast', [
+  { name: 'readable label', html: under('#333'), expected: [] },
+  { name: 'pale label', html: under('rgba(0,0,0,.38)'), expected: ['failed'] },
+]));
+
+// The page adds a bar during the captures. The text then moves down.
+const late = (color: string) => html(`p,input{box-sizing:border-box;margin:0;border:0;width:240px;padding:8px;background:linear-gradient(#fff,#eee);font:16px/24px system-ui;color:${color}}input::placeholder{color:${color};opacity:1}`, `<main><p>Project details</p><input aria-label="Name" placeholder="Enter a name"></main><script>const paint = CSS.highlights.set.bind(CSS.highlights); let count = 0; CSS.highlights.set = (name, value) => { if (++count === 2) document.body.insertAdjacentHTML('afterbegin', '<div style="height:52px"></div>'); return paint(name, value); };</script>`);
+test('text-contrast measures text that moves during the captures', () => auditCases('late-move', 'text-contrast', [
+  { name: 'readable text', html: late('#333'), expected: [] },
+  { name: 'pale text', html: late('#aaa'), expected: ['failed', 'failed'] },
+]));
