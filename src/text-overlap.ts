@@ -4,6 +4,8 @@ import type { TextOverlap } from './types.js';
 
 // Slow pages stop after this time instead of exceeding the page-check timeout.
 const timeLimit = 3000, maximumPairs = 60;
+// Pairs that do not touch share their captures. One group of captures covers at most this area.
+const groupPixels = 2_000_000, longestSide = 8000;
 
 // Find text painted on other text. Geometry selects the pairs, and pixels prove that both texts are visible in the same place.
 export async function findTextOverlaps(page: Page | Frame): Promise<TextOverlap[]> {
@@ -102,25 +104,51 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
     const size = (pair: typeof pairs[number]) => seen.get(pair.a.node)!.get(pair.b.node)!.size;
     return pairs.sort((a, b) => size(b) - size(a)).slice(0, maximumPairs);
   }, maximumPairs);
-  const overlaps: TextOverlap[] = [], found: number[] = [];
+  const overlaps: TextOverlap[] = [];
+  const likely: { group: number; images: string[]; seen: number; pairs: number[] }[] = [];
   try {
-    const clips = await pairs.evaluate(value => value.map(pair => pair.clip));
-    const start = performance.now();
-    for (const [index, clip] of clips.entries()) {
-      if (performance.now() - start > timeLimit) break;
-      // Report two blocks once, even when several of their texts touch.
-      if (found.length && await pairs.evaluate((value, { index, found }) => found.some(other => [value[other].a.block, value[other].b.block].every(block => block === value[index].a.block || block === value[index].b.block)), { index, found })) continue;
-      const take = async (hidden: 'a' | 'b' | null) => {
-        await pairs.evaluate((value, { index, hidden, tools }) => tools.painter.paint(hidden ? [value[index][hidden].node] : [], 'transparent'), { index, hidden, tools });
-        return capture(clip);
+    const groups = await pairs.evaluate((value, { groupPixels, longestSide }) => {
+      type Group = { clip: Clip; pairs: number[] };
+      const groups: Group[] = [], range = document.createRange();
+      const lines = new Map<Node, Clip[]>();
+      const linesOf = (node: Node) => {
+        if (!lines.has(node)) { range.selectNodeContents(node); lines.set(node, [...range.getClientRects()].map(({ left, top, width, height }) => ({ x: left + scrollX, y: top + scrollY, width, height }))); }
+        return lines.get(node)!;
       };
-      const measure = (images: string[]) => pairs.evaluate(async (value, { images, tools }) => {
-        const { width, height, pixels } = await tools.painter.decode(images);
-        const [shown, withoutA, withoutB, again] = pixels;
-        const differs = (x: Uint8ClampedArray, y: Uint8ClampedArray, i: number, limit: number) => Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2])) > limit;
-        const hasB = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && differs(shown, withoutB, (y * width + x) * 4, 48);
+      // An accent or a shadow can go past the line box.
+      const space = 4, crosses = (a: Clip, b: Clip) => a.x < b.x + b.width + space && b.x < a.x + a.width + space && a.y < b.y + b.height + space && b.y < a.y + a.height + space;
+      // A capture hides the first text, or the second text, of each pair in the group. This must not change the place of another pair.
+      const apart = (one: number, two: number) => {
+        const p = value[one], q = value[two];
+        return p.a.node !== q.b.node && p.b.node !== q.a.node && !crosses(p.clip, q.clip) && [[p, q], [q, p]].every(([here, there]) => (['a', 'b'] as const).every(side => here[side].node === there[side].node || !linesOf(here[side].node).some(line => crosses(line, there.clip))));
+      };
+      for (const [index, { clip }] of value.entries()) {
+        const union = (group: Group) => {
+          const x = Math.min(group.clip.x, clip.x), y = Math.min(group.clip.y, clip.y);
+          return { x, y, width: Math.max(group.clip.x + group.clip.width, clip.x + clip.width) - x, height: Math.max(group.clip.y + group.clip.height, clip.y + clip.height) - y };
+        };
+        const group = groups.find(group => { const { width, height } = union(group); return width * height * devicePixelRatio ** 2 <= groupPixels && Math.max(width, height) * devicePixelRatio <= longestSide && group.pairs.every(other => apart(index, other)); });
+        if (group) { group.clip = union(group); group.pairs.push(index); } else groups.push({ clip, pairs: [index] });
+      }
+      return groups;
+    }, { groupPixels, longestSide });
+    const start = performance.now();
+    const take = async (group: number, hidden: 'a' | 'b' | null) => {
+      await pairs.evaluate((value, { indexes, hidden, tools }) => tools.painter.paint(hidden ? [...new Set(indexes.map(index => value[index][hidden].node))] : [], 'transparent'), { indexes: groups[group].pairs, hidden, tools });
+      return capture(groups[group].clip);
+    };
+    // Return the number of pixels where the two texts of each pair touch.
+    const measure = (group: number, indexes: number[], images: string[]) => pairs.evaluate(async (value, { area, indexes, images, tools }) => {
+      const { width, height, pixels } = await tools.painter.decode(images), scale = width / area.width;
+      const [shown, withoutA, withoutB, again] = pixels;
+      const differs = (x: Uint8ClampedArray, y: Uint8ClampedArray, i: number, limit: number) => Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2])) > limit;
+      return indexes.map(index => {
+        const { clip } = value[index];
+        const left = Math.max(0, Math.round((clip.x - area.x) * scale)), top = Math.max(0, Math.round((clip.y - area.y) * scale));
+        const right = Math.min(width, Math.round((clip.x + clip.width - area.x) * scale)), bottom = Math.min(height, Math.round((clip.y + clip.height - area.y) * scale));
+        const hasB = (x: number, y: number) => x >= left && y >= top && x < right && y < bottom && differs(shown, withoutB, (y * width + x) * 4, 48);
         let touching = 0, changed = 0;
-        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
           const i = (y * width + x) * 4;
           // Moving content cannot prove a collision.
           if (again && differs(shown, again, i, 48)) return 0;
@@ -132,18 +160,26 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
         }
         // The browser can paint a few edge pixels of the same text again in a slightly different shade. Movement and fades change much more.
         return changed * 20 > touching ? 0 : touching / devicePixelRatio ** 2;
-      }, { images, tools });
-      const images = [await take(null), await take('a'), await take('b')];
-      if (await measure(images) < 8) continue;
-      // Transitions and carousels can cross for a moment. A second look must show the same pixels.
-      await page.waitForTimeout(400);
-      const pixels = await measure([...images, await take(null)]);
-      if (pixels < 8) continue;
-      found.push(index);
-      overlaps.push(await pairs.evaluate((value, { index, pixels, tools }) => ({
-        selector: tools.visibility.selector(value[index].b.el), otherSelector: tools.visibility.selector(value[index].a.el), pixels: Math.round(pixels),
-      }), { index, pixels, tools }));
+      });
+    }, { area: groups[group].clip, indexes, images, tools });
+    for (const [group, { pairs: indexes }] of groups.entries()) {
+      if (performance.now() - start > timeLimit) break;
+      const images = [await take(group, null), await take(group, 'a'), await take(group, 'b')];
+      const touching = await measure(group, indexes, images), touched = indexes.filter((_, position) => touching[position] >= 8);
+      if (touched.length) likely.push({ group, images, seen: performance.now(), pairs: touched });
     }
+    // Transitions and carousels can cross for a moment. A second look must show the same pixels. One wait is sufficient for all pairs.
+    const proven: { index: number; pixels: number }[] = [];
+    for (const { group, images, seen, pairs: indexes } of likely) {
+      const wait = seen + 400 - performance.now();
+      if (wait > 0) await page.waitForTimeout(wait);
+      const touching = await measure(group, indexes, [...images, await take(group, null)]);
+      proven.push(...indexes.map((index, position) => ({ index, pixels: touching[position] })).filter(({ pixels }) => pixels >= 8));
+    }
+    // Report two blocks once, even when several of their texts touch. The pairs with the largest shared area come first.
+    proven.sort((a, b) => a.index - b.index);
+    overlaps.push(...await pairs.evaluate((value, { proven, tools }) => proven.filter(({ index }, position) => !proven.slice(0, position).some(other => [value[other.index].a.block, value[other.index].b.block].every(block => block === value[index].a.block || block === value[index].b.block)))
+      .map(({ index, pixels }) => ({ selector: tools.visibility.selector(value[index].b.el), otherSelector: tools.visibility.selector(value[index].a.el), pixels: Math.round(pixels) })), { proven, tools }));
   } finally { await pairs.dispose(); }
   return overlaps;
 }

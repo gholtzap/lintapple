@@ -41,6 +41,9 @@ test('text-contrast measures painted pixels when the background has no computed 
   { name: 'readable button text with a sharp shadow on one side', html: html('', '<p style="background:linear-gradient(#1f5c99,#174a80);color:#fff;text-shadow:0 -1px 0 rgba(0,0,0,.5)">Project details</p>'), expected: [] },
   { name: 'pale text with a sharp light shadow on one side', html: html('', '<p style="background:linear-gradient(#fff,#ddd);color:#f60;text-shadow:0 1px 0 rgba(255,255,255,.5)">Project details</p>'), expected: ['failed'] },
   { name: 'text with a sharp shadow on two sides needs review', html: html('', '<p style="background:linear-gradient(#599bdc,#4a8fd0);color:#fff;text-shadow:1px 1px 0 #000">Project details</p>'), expected: ['unresolved'] },
+  { name: 'dark text with sharp light shadows on two sides', html: html('', '<p style="background:linear-gradient(#e8e4db,#fff);color:#000;text-shadow:1px 1px 0 #fff,-1px 1px 0 #fff">Bus arrival times</p>'), expected: [] },
+  { name: 'pale text with sharp light shadows on two sides', html: html('', '<p style="background:linear-gradient(#f4f2ed,#fff);color:#aaa;text-shadow:1px 1px 0 #fff,-1px 1px 0 #fff">Bus arrival times</p>'), expected: ['failed'] },
+  { name: 'pale text with sharp dark shadows on two sides', html: html('', '<p style="background:linear-gradient(#f4f2ed,#fff);color:#aaa;text-shadow:1px 1px 0 #000,-1px 1px 0 #000">Bus arrival times</p>'), expected: ['unresolved'] },
   { name: 'readable text with a faint shadow', html: html('', `<p style="${fade};color:#111;text-shadow:0 1px 2px rgba(0,0,0,.2)">Project details</p>`), expected: [] },
   { name: 'faint text that a gradient hides at one end', html: html('', '<p style="background:linear-gradient(90deg,#ccc,#fff);color:#eef6ff;width:max-content">Project details for this month</p>'), expected: ['failed'] },
   { name: 'text over a copy of itself needs review', html: html('', '<div style="position:relative;background:#111"><p aria-hidden="true" style="position:absolute;inset:0;color:#5fd5b6">Project details</p><p style="position:relative;color:#fff">Project details</p></div>'), expected: ['unresolved'] },
@@ -264,3 +267,12 @@ test('text-contrast loads a lazy photo behind text below the window', async () =
     assert.deepEqual(await page.evaluate(() => [...document.images].map(image => image.getAttribute('loading'))), ['lazy', 'lazy']);
   } finally { await browser.close(); server.close(); }
 });
+
+// Each day label shows less than two pixels. The next label covers the rest.
+const days = (step: number, inner = '') => html('.row{position:relative;height:40px;background:#fff}.day{position:absolute;top:8px;box-sizing:border-box;padding:3px;overflow:hidden;white-space:nowrap;color:#4d4d4d;font:16px/24px Arial,sans-serif}', `<div class="row">${Array.from({ length: 12 }, (_, index) => `<div class="day" style="left:${index * step}px;width:${Math.max(6, step)}px">${inner ? `<span>${index + 10}.12</span>` : `${index + 10}.12`}</div>`).join('')}</div>`);
+test('text-contrast skips text that is cut to almost nothing', () => auditCases('cut-to-nothing', 'text-contrast', [
+  { name: 'day labels that show two pixels', html: days(1.5), expected: [] },
+  { name: 'text in an inner element', html: days(1.5, 'span'), expected: [] },
+  { name: 'day labels with sufficient space', html: days(60), expected: [] },
+  { name: 'pale day labels with sufficient space', html: days(60).replace('#4d4d4d', '#bbb'), expected: Array(12).fill('failed') },
+]));

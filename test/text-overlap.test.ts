@@ -57,3 +57,12 @@ test('text-overlap works in shadow roots, follows exceptions, and leaves the pag
     assert.ok(!excepted.findings.some(item => item.rule === 'text-overlap'));
   } finally { await browser.close(); }
 });
+
+// Each pair needed its own captures before, so the time ended after a few pairs.
+const rows = (count: number, row: (index: number) => string) => html('.row{position:relative;height:60px}.row p{position:absolute;margin:0;left:20px;top:10px;font:16px/24px Arial,sans-serif;color:#111}.row p+p{left:60px;top:14px}', Array.from({ length: count }, (_, index) => `<div class="row">${row(index)}</div>`).join(''));
+test('text-overlap finds each of many collisions on one page', () => auditCases('many-overlaps', 'text-overlap', [
+  { name: '24 collisions', html: rows(24, index => `<p>Total for order ${index}</p><p>Paid by card ${index}</p>`), expected: Array(24).fill('failed') },
+  // The middle text is the upper text of one pair and the lower text of the other pair.
+  { name: 'three texts in one place', html: rows(1, () => '<p>Total for order</p><p>Paid by card</p><p style="left:100px;top:18px">Sent on Monday</p>'), expected: ['failed', 'failed', 'failed'] },
+  { name: 'collisions beside separate texts', html: rows(6, index => index % 2 ? `<p>Total ${index}</p><p style="left:200px;top:10px">Paid ${index}</p>` : `<p>Total for order ${index}</p><p>Paid by card ${index}</p>`), expected: ['failed', 'failed', 'failed'] },
+]));

@@ -1310,6 +1310,16 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     return false;
   };
+  // A user drags the content of a timeline or a map to see the other parts. This surface turns off the panning of the browser on that axis, and a script gives the content its place.
+  const draggable = (el: Element, clip: Pick<Clip, 'element'>, axis: 'X' | 'Y') => {
+    const shifted = (node: Element) => node instanceof HTMLElement && !!(node.style.transform || node.style.translate);
+    // The window stays in its place on the surface. An item that moves with the surface can still cut its own text.
+    let surface: Element | null = clip.element;
+    while (surface && !(axis === 'X' ? /^(?:none|pan-(?:y|up|down))$/ : /^(?:none|pan-(?:x|left|right))$/).test(styleOf(surface).touchAction)) { if (shifted(surface)) return false; surface = parent(surface); }
+    if (!surface || surface.matches('html, body') || shifted(surface)) return false;
+    for (let node: Element | null = el; node && node !== clip.element; node = parent(node)) if (shifted(node) || node instanceof HTMLElement && node.style[axis === 'X' ? 'left' : 'top'] && /^(?:absolute|relative)$/.test(styleOf(node).position)) return true;
+    return false;
+  };
   // A script moves the rows of a wheel, such as a date picker. The wheel shows the selected row, and the user turns it to see the others.
   const wheelRow = (el: Element, clip: Pick<Clip, 'element' | 'bounds'>) => {
     const list = closest(el, '[role="option"]') && closest(el, '[role="listbox"]');
@@ -1333,6 +1343,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const scrollEdge = styleOf(document.documentElement).direction === 'rtl' ? 'left' : 'right';
   let reportedOverflow = 0;
   const reportedCuts = new Map<Element, { container: Element; cuts: Map<string, number> }>();
+  // A box can grow to show its text letter by letter. It does not have its final size, so it cannot prove that the text is cut.
+  const growing = new Set(document.getAnimations().flatMap(({ effect, playState }) => playState === 'running' && effect instanceof KeyframeEffect && effect.target && !effect.pseudoElement &&
+    effect.getKeyframes().some(frame => ['width', 'height', 'maxWidth', 'maxHeight', 'inlineSize', 'blockSize', 'maxInlineSize', 'maxBlockSize'].some(name => name in frame)) ? [effect.target] : []));
   const placed = elements.filter(el => el instanceof HTMLElement || el instanceof SVGSVGElement || el instanceof SVGTextContentElement);
   // The text of a CSS counter is not known. When the box of its element holds it, and no container cuts this box, the text is not cut.
   const counterFits = (el: Element, context: ReturnType<typeof contextFor>) => {
@@ -1412,8 +1425,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const cuts = new Map<string, number>();
     let tightest: { element: Element; amount: number } | undefined;
     for (const clip of context.clips) {
-      if (!inReportScope(el) && !inReportScope(clip.element)) continue;
-      for (const rect of shown) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X') && !drawnScrollbar(clip, 'X', context.clips), clip.y && !scrollsWithin(context.ancestors, clip, 'Y') && !drawnScrollbar(clip, 'Y', context.clips))) {
+      if (growing.has(clip.element) || !inReportScope(el) && !inReportScope(clip.element)) continue;
+      for (const rect of shown) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X') && !drawnScrollbar(clip, 'X', context.clips) && !draggable(el, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y') && !drawnScrollbar(clip, 'Y', context.clips) && !draggable(el, clip, 'Y'))) {
         cuts.set(edge, Math.max(cuts.get(edge) ?? 0, -distance));
         if (!tightest || -distance > tightest.amount) tightest = { element: clip.element, amount: -distance };
       }
@@ -1505,13 +1518,44 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     contrastRatio: { normal: { expected: 4.5 }, large: { expected: 3 } },
     pseudoSizeThreshold: 0.25, shadowOutlineEmMax: 0.2, textStrokeEmMin: 0.03,
   } }] });
-  const measure = (context: Parameters<typeof contrast.run>[0]) => contrast.run(context, {
-    runOnly: ['color-contrast'], iframes: false, elementRef: true,
-    resultTypes: ['violations', 'incomplete'],
-  });
-  const contrastResult = await measure(document);
-  // Text that never stops fading has no fixed color.
-  const unsteady = new Set<Element>();
+  // The browser applies the overflow of the root, or of the body, to the window. The box itself can have no height, such as with a fixed body.
+  // axe then takes all text for clipped text and skips it. Give axe the area of the page as the place of this box.
+  const clipping = styleOf(root).overflowX !== 'visible' || styleOf(root).overflowY !== 'visible' ? root : document.body;
+  const measure = async (context: Parameters<typeof contrast.run>[0]) => {
+    const { left, top, right, bottom } = clipping.getBoundingClientRect(), x = Math.min(left, -scrollX), y = Math.min(top, -scrollY);
+    const area = new DOMRect(x, y, Math.max(right, root.scrollWidth - scrollX, innerWidth) - x, Math.max(bottom, root.scrollHeight - scrollY, innerHeight) - y);
+    if (styleOf(clipping).overflowX !== 'visible' || styleOf(clipping).overflowY !== 'visible') Object.defineProperties(clipping, { getBoundingClientRect: { configurable: true, value: () => area }, getClientRects: { configurable: true, value: () => [area] } });
+    try {
+      return await contrast.run(context, {
+        runOnly: ['color-contrast'], iframes: false, elementRef: true,
+        resultTypes: ['violations', 'incomplete'],
+      });
+    } finally { for (const name of ['getBoundingClientRect', 'getClientRects']) Reflect.deleteProperty(clipping, name); }
+  };
+  // Text that never stops fading has a different color at each moment. Hold it at its faintest visible moment, so each check gives the same result.
+  const held: { animation: Animation; target: Element; time: CSSNumberish; rate: number }[] = [], faintest = new Map<string, number | null>();
+  for (const animation of document.getAnimations()) {
+    const { effect, currentTime: time, playbackRate: rate } = animation, target = effect instanceof KeyframeEffect ? effect.target : null;
+    if (!(effect instanceof KeyframeEffect) || !target || effect.pseudoElement || time === null || animation.playState !== 'running' || animation.timeline !== document.timeline || !target.textContent?.trim()) continue;
+    const { iterations, duration, delay = 0, direction, easing } = effect.getTiming(), frames = effect.getKeyframes();
+    if (iterations !== Infinity || typeof duration !== 'number' || duration <= 0 || !frames.some(frame => 'opacity' in frame)) continue;
+    // A rate of zero stops the animation, but a later style change can still pause it.
+    animation.playbackRate = 0;
+    held.push({ animation, target, time, rate });
+    const key = JSON.stringify([duration, delay, direction, easing, frames, getComputedStyle(target).animationTimingFunction]);
+    if (!faintest.has(key)) {
+      // A negative delay skips the start of the animation. Use the first cycle that shows completely.
+      const start = delay + duration * Math.ceil(Math.max(0, -delay) / duration);
+      const moments = Array.from({ length: 20 }, (_, index) => start + duration * index / 20).map(at => { animation.currentTime = at; return { at, opacity: parseFloat(getComputedStyle(target).opacity) }; });
+      faintest.set(key, moments.filter(({ opacity }) => opacity >= .1).sort((a, b) => a.opacity - b.opacity)[0]?.at ?? null);
+    }
+    animation.currentTime = faintest.get(key) ?? time;
+  }
+  let contrastResult: Awaited<ReturnType<typeof measure>>;
+  try { contrastResult = await measure(document); }
+  finally { for (const { animation, time, rate } of held) { animation.playbackRate = rate; animation.currentTime = time; } }
+  // Text that is not readable at its faintest moment has no fixed color.
+  const unsteady = new Set(contrastResult.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => held.some(({ target }) => composedContains(target, el))));
   // The page can replace elements while the engine runs. Measure the new elements, because their colors can be different.
   for (let attempt = 0, checked = elements; attempt < 3; attempt++) {
     const fades = await settleOpacity(contrastResult.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => el.isConnected && !unsteady.has(el)));
@@ -2093,12 +2137,16 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         if (mixed.ratio < required) reportContrast(el, 'failed', { expectedContrastRatio: `${required}:1`, contrastRatio: Math.floor(mixed.ratio * 100) / 100, fgColor: mixed.foreground, bgColor: mixed.background });
         continue;
       }
+      // For a shadow on several sides of the text, axe does not give the required ratio.
+      if (data.messageKey === 'complexTextShadows') data.expectedContrastRatio ??= `${required}:1`;
       if (data.expectedContrastRatio && parseFloat(data.expectedContrastRatio) !== required) {
         if (status === 'failed' && Number(data.contrastRatio) >= required) continue;
         data.expectedContrastRatio = `${required}:1`;
       }
       if (status === 'unresolved' && !(el instanceof SVGElement) && (coveredBeside(el) || iconLabel(el))) continue;
-      if (status === 'unresolved') {
+      // Text that is reported as cut can show less than 4 pixels of itself. No person can read it, so its contrast has no meaning.
+      if (status === 'unresolved' && [el, ...contextFor(el).ancestors].some(node => reportedCuts.has(node)) && textRects(el).every(rect => { const shown = clippedRect(rect, contextFor(el).clips, el, true); return Math.min(shown.right - shown.left, shown.bottom - shown.top) < 4; })) continue;
+      if (status === 'unresolved' && !unsteady.has(el)) {
         // axe does not measure text that shares its place with another box, also when that box is transparent.
         let known: ReturnType<typeof layeredColors> = null;
         try { known = gradientText(el, required) ?? shadowedText(el, required) ?? layeredColors(el, (el instanceof HTMLInputElement ? /^(?:elmPartially|bgImage$|pseudoContent|bgOverlap)/ : /^(?:elmPartially|bgImage$|imgNode|pseudoContent)/).test(data.messageKey ?? '') || data.messageKey === 'bgOverlap' && alone(el), required) ?? panelText(el, required); } catch { /* An unparsed color stays unresolved. */ }
