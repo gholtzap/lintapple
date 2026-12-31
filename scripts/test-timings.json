@@ -45,6 +45,7 @@
     "default-control-content.test.js": 8060,
     "demo-recording.test.js": 460,
     "demo.test.js": 25440,
+    "fading-text.test.js": 5200,
     "false-pass.test.js": 26890,
     "frame-coverage.test.js": 810,
     "generated-text.test.js": 2800,

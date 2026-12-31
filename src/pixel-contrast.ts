@@ -19,7 +19,7 @@ export async function measureTextContrast(page: Page | Frame, findings: Finding[
   if (!pending.length || !('screenshot' in page)) return findings;
   const results = await withTextCapture(page, async (tools, take) => {
     const reported = findings.filter(item => item.rule === 'text-contrast').map(item => item.selector);
-    const first = await measureTargets(tools, take, pending, reported), behind = first.filter(result => result.status === 'behind').map(result => result.index);
+    const first = await measureSteady(tools, take, pending, reported), behind = first.filter(result => result.status === 'behind').map(result => result.index);
     if (!behind.length) return first;
     // The text behind an open dialog is measured as it looks after the dialog closes.
     await tools.evaluate(({ visibility, painter }, selectors) => {
@@ -41,6 +41,26 @@ export async function measureTextContrast(page: Page | Frame, findings: Finding[
       'Increase the contrast between the text and its background. Check text color, opacity, and background layers.',
       { ...details, status: 'failed', contrastRatio: result.ratio, foreground: result.foreground, background: result.background })];
   });
+}
+
+// A script can fade text during the captures. The painted color is then not the color that the page gives.
+async function measureSteady(tools: JSHandle<TextTools>, take: (clip: Clip, scale?: number) => Promise<string>, pending: Finding[], reported: string[]): Promise<Result[]> {
+  const settle = (items: Finding[]) => tools.evaluate(async ({ visibility }, selectors) => {
+    const { resolveSelector, settleOpacity, opacityOf } = visibility;
+    await settleOpacity(selectors.map(resolveSelector).filter(el => el !== null));
+    return selectors.map(resolveSelector).map(el => el ? opacityOf(el) : 0);
+  }, items.map(item => item.selector));
+  const results: Result[] = [];
+  let left = pending.map((_, index) => index);
+  for (let attempt = 0; attempt < 2 && left.length; attempt++) {
+    const items = left.map(index => pending[index]), before = await settle(items);
+    const next = await measureTargets(tools, take, items, reported);
+    const after = await tools.evaluate(({ visibility }, selectors) => selectors.map(value => { const el = visibility.resolveSelector(value); return el ? visibility.opacityOf(el) : 0; }), items.map(item => item.selector));
+    const steady = (index: number) => Math.abs(before[index] - after[index]) <= .004;
+    results.push(...next.filter(result => steady(result.index)).map(result => ({ ...result, index: left[result.index] })));
+    left = left.filter((_, index) => !steady(index));
+  }
+  return results;
 }
 
 async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, scale?: number) => Promise<string>, pending: Finding[], reported: string[]): Promise<Result[]> {
@@ -365,7 +385,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     // The glyphs of other text are not the background. The pixels cannot show a problem where another text crosses this text.
     const failed = results.filter(result => result.status === 'failed').map(result => result.index);
     const crossed = failed.length ? await state.evaluate(({ targets }, { failed, tools }) => {
-      const { visible, textRects, parent, descendants } = tools.visibility;
+      const { visible, textRects, parent, descendants, opacityOf } = tools.visibility;
       type Box = { left: number; top: number; right: number; bottom: number };
       const shown = (el: Element) => {
         const boxes: Box[] = [];
@@ -373,9 +393,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         return (line: Box) => boxes.reduce((a, b) => ({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) }), line);
       };
       const paints = (el: Element) => {
-        let opacity = 1;
-        for (let node: Element | null = el; node; node = parent(node)) opacity *= parseFloat(getComputedStyle(node).opacity);
-        return opacity > .1 && !/^rgba\(.*, 0\)$/.test(getComputedStyle(el).webkitTextFillColor);
+        return opacityOf(el) > .1 && !/^rgba\(.*, 0\)$/.test(getComputedStyle(el).webkitTextFillColor);
       };
       const checked = targets.filter(target => failed.includes(target.index) && target.nodes.every(node => node.isConnected)), found = new Set<number>();
       for (const el of descendants(document.body)) {
