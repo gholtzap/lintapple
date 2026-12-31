@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/lesstif/web-service-hardening",
+ "commit": "632240f27da93e9a55432e49c4a336345b7e48c5",
+ "site": "web-service-hardening",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/07_tls_https/ssl-tls-https/",
+  "/10_pub_key_encryption/public-key-encryption/",
+  "/SUMMARY/",
+  "/09_encryption/encryption/",
+  "/12_programming_languages/php-security-checklist/"
+ ]
+}

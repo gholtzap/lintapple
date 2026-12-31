@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/pablof7z/chardin.js",
+ "commit": "8de4e1ff4ea35357e74bea57325cd9551ec3c63e",
+ "site": "chardin.js",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/sequential.html"
+ ]
+}

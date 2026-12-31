@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/jsardev/reaptcha",
+ "commit": "6f5720533d4c4381036413346840a6e85a35f58b",
+ "site": "reaptcha",
+ "base": "/reaptcha",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/reaptcha/"
+ ]
+}

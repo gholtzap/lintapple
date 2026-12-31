@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/swedenconnect/technical-framework",
+ "commit": "6a6ba7da1dd5216ca75e05baa52d1834c2e0b316",
+ "site": "technical-framework",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/sdg/sdg-oauth2-profile.html",
+  "/january-2020/09_-_DSS_Extension_for_Federated_Signing_Services.html",
+  "/march-2017/ELN-0607_-_Implementation_Profile_for_using_DSS_in_Central_Signing_Services.html",
+  "/updates/17_-_XML_Profile_for_Signature_Validation_Tokens.html",
+  "/march-2017/ELN-0606_-_Entity_Categories_for_the_Swedish_eID_Framework.html"
+ ]
+}
