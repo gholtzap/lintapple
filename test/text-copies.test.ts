@@ -28,8 +28,9 @@ test('text-overlap skips a copy and finds the other collision', () => auditCases
   { name: 'copy and collision', html: colliding('<div class="menu"><p>Kitchen</p><p>Delivery</p></div>'), expected: ['failed'] },
 ]));
 
-const near = (top: number) => html(`p{margin:0;font:16px/22px sans-serif}p+p{position:relative;top:${top}px;left:4px}`, '<p>Create new image</p><p>Show settings</p>');
+const near = (top: number) => html(`p{margin:0;font:16px/22px sans-serif}p+p{position:relative;top:${top}px;left:4px}`, '<p>Create new menu</p><p>Show all items</p>');
 test('text-overlap finds a partial collision, but not lines that only touch', () => auditCases('partial-collision', 'text-overlap', [
-  { name: 'a third of the letters', html: near(-14), expected: ['failed'] },
+  { name: 'a third of the letters', html: near(-15), expected: ['failed'] },
   { name: 'close lines', html: near(-7), expected: [] },
+  { name: 'descenders that reach into the accents below', html: html('p{font:28px/28px sans-serif;margin:-4px 0 0}h1{font:64px/64px sans-serif;margin:0}', '<h1>gypgypgyp</h1><p>ÅÉÍÅÉÍÅÉÍÅÉÍ</p>'), expected: [] },
 ]));

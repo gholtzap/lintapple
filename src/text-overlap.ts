@@ -64,13 +64,13 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
       }
     }
     // Line boxes include empty space above and below the glyphs.
-    const glyphs = ({ node, el, line, clip }: Run): Box => {
+    const glyphs = ({ node, el, line, clip }: Run): Box & { baseline: number } => {
       const style = getComputedStyle(el);
       context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
       const text = node.data.trim(), metrics = context.measureText(style.textTransform === 'none' ? text : text + text.toUpperCase());
       const scale = (line.bottom - line.top) / (metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent || 1);
       const baseline = line.top + metrics.fontBoundingBoxAscent * scale;
-      return intersect({ left: line.left - 1, right: line.right + 1, top: baseline - metrics.actualBoundingBoxAscent * scale - 1, bottom: baseline + metrics.actualBoundingBoxDescent * scale + 1 }, clip);
+      return { baseline, ...intersect({ left: line.left - 1, right: line.right + 1, top: baseline - metrics.actualBoundingBoxAscent * scale - 1, bottom: baseline + metrics.actualBoundingBoxDescent * scale + 1 }, clip) };
     };
     // Two texts can cross on more than one line. Keep the line where they share the largest area.
     const seen = new Map<Node, Map<Node, { pair: typeof pairs[number]; size: number }>>();
@@ -84,9 +84,10 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
       if (a.node.data.trim() === b.node.data.trim() && Math.abs(a.line.left - b.line.left) < 1 && Math.abs(a.line.top - b.line.top) < 1) continue;
       if (copies(a.block, b.block)) continue;
       const inkA = glyphs(a), inkB = glyphs(b), shared = intersect(intersect(inkA, inkB), page);
-      // Descenders can reach the accents of the next line. A collision puts at least a quarter of one text into the other. Each box has a 1px margin.
-      const height = (box: Box) => box.bottom - box.top - 2;
-      if (!area(shared) || height(shared) < Math.min(height(inkA), height(inkB)) / 4) continue;
+      // Descenders can reach the accents of the next line. A collision puts one text at least half into the other, or a quarter above the baseline. Each box has a 1px margin.
+      const height = (box: Box) => box.bottom - box.top - 2, least = Math.min(height(inkA), height(inkB));
+      const letters = { ...shared, bottom: Math.min(shared.bottom, Math.min(inkA.baseline, inkB.baseline) + 1) };
+      if (!area(shared) || height(shared) < least / 2 && height(letters) < least / 4) continue;
       const first = a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_PRECEDING ? b : a;
       const second = first === a ? b : a, size = (shared.right - shared.left) * (shared.bottom - shared.top), known = seen.get(first.node)?.get(second.node);
       if (known && known.size >= size) continue;
