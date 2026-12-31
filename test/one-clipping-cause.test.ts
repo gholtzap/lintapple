@@ -14,6 +14,8 @@ test('content-clipping skips a closed section', () => auditCases('closed-section
   { name: 'rule for the open state', html: section('.card.open .body{height:auto}'), expected: [] },
   { name: 'size transition', html: section('.body{transition:height .2s}'), expected: [] },
   { name: 'closed grid row', html: html('.row{display:grid;grid-template-rows:0fr}.row.open{grid-template-rows:1fr}.row>div{min-height:0;overflow:hidden}', '<div class="row"><div><p>Orders arrive in two days.</p></div></div>'), expected: [] },
+  { name: 'closed grid row in a selected line', html: html('.row{cursor:pointer}.row>span{display:grid;grid-template-rows:0fr}.row.on>span{grid-template-rows:1fr}i{min-height:0;overflow:hidden}', '<div class="row">Format<span><i>The version of the format.</i></span></div>'), expected: [] },
+  { name: 'grid row without an open state', html: html('.row>span{display:grid;grid-template-rows:0fr}i{min-height:0;overflow:hidden}', '<div class="row">Format<span><i>The version of the format.</i></span></div>'), expected: ['failed'] },
   { name: 'no way to open', html: section(''), expected: ['failed'] },
   { name: 'rule that keeps the section closed', html: section('.card.open .body{height:0}'), expected: ['failed'] },
   { name: 'section that shows a part of its text', html: section('.body{height:10px}.card.open .body{height:auto}'), expected: ['failed'] },
@@ -106,4 +108,15 @@ test('target-size gives links below the window the same spacing exception', () =
   { name: 'close links below the window', html: pager(3000, ['Previous guide', 'Next guide'], 'footer a{display:block}'), expected: ['failed', 'failed'] },
   { name: 'close links in the window', html: pager(0, ['Previous guide', 'Next guide'], 'footer a{display:block}'), expected: ['failed', 'failed'] },
   { name: 'links in lines with space', html: pager(0, ['Previous guide', 'Next guide'], 'footer a{display:block;margin-bottom:12px}'), expected: [] },
+]));
+
+const wheel = (list: string, selected = 0) => html('.wheel{position:relative;width:240px;height:120px;overflow:hidden}.list{position:absolute;left:0;right:0}.list div{line-height:20px;text-align:center}.fade{position:absolute;left:0;right:0;bottom:0;height:48px;background:linear-gradient(0deg,#fff 10%,rgba(255,255,255,.7))}',
+  `<div class="wheel"><div class="list" role="listbox" aria-label="Weight" tabindex="0" ${list}>${Array.from({ length: 12 }, (_, i) => `<div role="option" aria-selected="${i === selected}">${i * 10} kg</div>`).join('')}</div><div class="fade"></div></div>`);
+test('content-clipping accepts the rows of a wheel that a script turns', () => auditCases('wheel-rows', 'content-clipping', [
+  { name: 'wheel with its selected row in view', html: wheel('style="top:50px"'), expected: [] },
+  { name: 'list that no script moves', html: wheel(''), expected: Array.from({ length: 6 }, () => 'failed' as const) },
+]));
+test('text-contrast measures the row of a wheel without the fade', () => auditCases('wheel-contrast', 'text-contrast', [
+  { name: 'readable rows', html: wheel('style="top:50px"'), expected: [] },
+  { name: 'pale rows in view', html: wheel('style="top:50px;color:#bbb"'), expected: Array.from({ length: 4 }, () => 'failed' as const) },
 ]));

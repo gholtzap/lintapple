@@ -74,3 +74,12 @@ test('text-contrast accepts a thin chart line behind one letter', () => auditCas
   { name: 'many thin lines', html: chart(Array.from({ length: 24 }, (_, i) => `<line x1="${22 + i * 9}" x2="${22 + i * 9}" y1="0" y2="80" stroke="#a78bfa" stroke-width="4"/>`).join('')), expected: ['failed'] },
   { name: 'pale text with a thin line', html: chart('<line x1="103" x2="103" y1="0" y2="80" stroke="#a78bfa" stroke-width="2"/>', '#bbb'), expected: ['failed'] },
 ]));
+
+// A first letter in another color cannot be measured from captures, so the calculation must give the result.
+const glowing = (card: string, sky = 'z-index:-2') => html(`body{background:#1a1a1a}.sky{position:fixed;inset:0;${sky}}.sky i{position:absolute;inset:0;background:radial-gradient(closest-side,rgba(240,120,190,.5),transparent);will-change:transform;transform:translateY(20px);pointer-events:none}section{position:relative}section::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(closest-side,rgba(240,120,190,.3),transparent)}.card{color:#929292;padding:20px;${card}}p::first-letter{color:#a2a2a2}`,
+  `<div class="sky"><i></i></div><section>${'<div class="card"><p>Use the plans that you have.</p></div>'.repeat(12)}</section>`);
+test('text-contrast ignores a glow behind an opaque card', () => auditCases('glow-behind-card', 'text-contrast', [
+  { name: 'readable text', html: glowing('position:relative;background:#171717'), expected: [] },
+  { name: 'faint text', html: glowing('position:relative;background:#171717;color:#444'), expected: Array.from({ length: 12 }, () => 'failed' as const) },
+  { name: 'effect that is not visible', html: html('.card{position:relative;background:#202020;color:#ddd}.card::after{content:"";position:absolute;inset:-1px;opacity:0;background:radial-gradient(red,blue)}.card{margin-bottom:900px}', '<div class="card"><p>Use the plans that you have.</p></div>'.repeat(12)), expected: [] },
+]));
