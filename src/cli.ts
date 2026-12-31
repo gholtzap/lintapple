@@ -16,7 +16,7 @@ Warnings and errors exit 1. A check that cannot finish exits 2. No files are cha
 See examples/source for setup. Run lintapple <url> separately for browser checks.`;
 
 // Run a command and return its exit code. Load the browser modules only for a command that uses them, because they start slowly.
-export async function runCli(args: readonly string[], output: Pick<Console, 'log' | 'error'> = console): Promise<number> {
+export async function runCli(args: readonly string[], output: { log: (text: string) => void; error: (text: string) => void } = console): Promise<number> {
   let url: string | undefined;
   try {
     if (args.includes('--help')) {

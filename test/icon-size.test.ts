@@ -6,6 +6,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { checkPage, checkUrl, validatePolicy } from '../src/index.js';
+import { showCase } from './audit-cases.js';
 import { lintapple } from './cli.js';
 
 const rule = { selector: '.icon', sizes: [18] };
@@ -115,6 +116,7 @@ test('icon sizes stay stable through single and nested scrolling without accepti
   await writeFile(config, JSON.stringify(scrollingPolicy));
   const browser = await chromium.launch();
   try {
+    const pages = await Promise.all(scrollingPolicy.viewports!.map(viewport => browser.newPage({ viewport })));
     for (const axis of ['X', 'Y']) for (const mode of ['single', 'nested', 'permanent', 'unreachable']) {
       const offset = mode === 'unreachable' ? -4 : 100;
       const pageHtml = `<!doctype html><html lang="en"><title>Scrollable icon</title><style>
@@ -127,18 +129,15 @@ html{background:white;color:#111;font:16px system-ui}body{margin:24px}
       const file = resolve(directory, `${axis}-${mode}.html`);
       await writeFile(file, pageHtml);
       const fails = mode === 'permanent' || mode === 'unreachable';
-      for (const viewport of scrollingPolicy.viewports!) {
-        const page = await browser.newPage({ viewport });
-        try {
-          await page.goto(pathToFileURL(file).href);
-          for (const scroll of [0, 10000]) {
-            await page.locator('#outer, #scroll').evaluateAll((elements, scroll) => elements.forEach(el => { el.scrollLeft = el.scrollTop = scroll; }), scroll);
-            const positions = await page.locator('#outer, #scroll').evaluateAll(elements => elements.map(el => [el.scrollLeft, el.scrollTop]));
-            const report = await checkPage(page, scrollingPolicy);
-            assert.equal(report.findings.some(f => f.rule === 'icon-size'), fails, `${axis}/${mode}/${viewport.width}/${scroll}: ${JSON.stringify(report.findings)}`);
-            assert.deepEqual(await page.locator('#outer, #scroll').evaluateAll(elements => elements.map(el => [el.scrollLeft, el.scrollTop])), positions);
-          }
-        } finally { await page.close(); }
+      for (const page of pages) {
+        await showCase(page, pageHtml);
+        for (const scroll of [0, 10000]) {
+          await page.locator('#outer, #scroll').evaluateAll((elements, scroll) => elements.forEach(el => { el.scrollLeft = el.scrollTop = scroll; }), scroll);
+          const positions = await page.locator('#outer, #scroll').evaluateAll(elements => elements.map(el => [el.scrollLeft, el.scrollTop]));
+          const report = await checkPage(page, scrollingPolicy);
+          assert.equal(report.findings.some(f => f.rule === 'icon-size'), fails, `${axis}/${mode}/${page.viewportSize()!.width}/${scroll}: ${JSON.stringify(report.findings)}`);
+          assert.deepEqual(await page.locator('#outer, #scroll').evaluateAll(elements => elements.map(el => [el.scrollLeft, el.scrollTop])), positions);
+        }
       }
       // The page checks above cover every case at these sizes. The command needs one page that passes and one that fails.
       if (axis !== 'X' || !['nested', 'permanent'].includes(mode)) continue;
