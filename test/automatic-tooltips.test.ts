@@ -6,14 +6,11 @@ import { chromium } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { expectUI } from '../src/playwright.js';
 import { checkPage, checkUrl } from '../src/index.js';
 import type { Policy, UrlReport } from '../src/types.js';
-import { assertProcessError } from './assert-process-error.js';
 import { eachParallel } from './each-parallel.js';
-const execute = promisify(execFile);
+import { lintapple } from './cli.js';
 const directory = resolve('test-results/automatic-tooltips');
 const policy: Partial<Policy> = { viewports: [{ width: 390, height: 844 }, { width: 1440, height: 900 }], colorSchemes: ['light', 'dark'] };
 const fixture = (mode: string) => `<!doctype html><html lang="en"><style>
@@ -79,9 +76,8 @@ test('CLI checks tooltips without a plan and reports undiscoverable or blocked t
   for (const mode of ['overflow', 'good', 'lazy-never-open']) {
     const file = resolve(directory, `cli-${mode}.html`);
     await writeFile(file, fixture(mode));
-    let stdout: string;
-    try { ({ stdout } = await execute(process.execPath, ['dist/bin/lintapple.js', pathToFileURL(file).href, '--config', config, '--json'])); assert.equal(mode, 'good'); }
-    catch (error) { assertProcessError(error); assert.equal(error.code, 1); assert.notEqual(mode, 'good'); stdout = error.stdout; }
+    const { code, stdout } = await lintapple(pathToFileURL(file).href, '--config', config, '--json');
+    assert.equal(code, mode === 'good' ? 0 : 1);
     const report: UrlReport = JSON.parse(stdout);
     assert.equal(report.findings.some(item => item.rule === 'viewport-bounds'), mode === 'overflow');
     if (mode === 'lazy-never-open') assert.ok(report.findings.some(item => item.phase === 'hover'));
@@ -93,7 +89,7 @@ test('CLI checks tooltips without a plan and reports undiscoverable or blocked t
   const coverage = report.runs[0]!.accessibilityCoverage.tooltips!;
   assert.equal(coverage.checked.length, 0);
   assert.equal(coverage.unmeasured.length, 3);
-  const { stdout } = await execute(process.execPath, ['dist/bin/lintapple.js', pathToFileURL(file).href, '--config', config]);
+  const { stdout } = await lintapple(pathToFileURL(file).href, '--config', config);
   assert.match(stdout, /Unmeasured tooltip states/);
   await writeFile(resolve(directory, 'unmeasured-cli.txt'), stdout);
 });

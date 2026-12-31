@@ -1,16 +1,12 @@
-import type { CliResult } from './types.js';
 import type { UrlReport } from '../src/types.js';
 import type { AddressInfo } from 'node:net';
-import { assertProcessError } from './assert-process-error.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { lintapple } from './cli.js';
 
-const execute = promisify(execFile);
 const pageHtml = (position: number, overflow = 'auto', containerPosition = 'static') => `<!doctype html><html lang="en"><style>
 html{background:#fff;color:#111;font:16px system-ui}body{margin:24px}
 </style><body><p>Project ready</p><div id="scroll" style="position:${containerPosition};overflow:${overflow};width:200px;height:80px"><div id="target" style="position:absolute;left:${position}px;top:100px;width:160px;height:40px">Lost text</div></div></body></html>`;
@@ -34,9 +30,7 @@ test('CLI rejects absolute content that a static overflow ancestor cannot scroll
     await writeFile(policy, JSON.stringify({}));
     for (const [name, entry] of Object.entries(cases)) {
       const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/${name}`;
-      let output: CliResult;
-      try { output = { code: 0, ...await execute(process.execPath, [process.env.LINTAPPLE_CLI || 'dist/bin/lintapple.js', url, '--config', policy, '--json']) }; }
-      catch (error) { assertProcessError(error); if (typeof error.code !== 'number') throw error; output = { code: error.code, stdout: error.stdout, stderr: error.stderr }; }
+      const output = await lintapple(url, '--config', policy, '--json');
       const report: UrlReport = JSON.parse(output.stdout);
       await writeFile(`test-results/absolute-scroll-${name}.json`, JSON.stringify(report, null, 2));
       assert.equal(output.code, entry.rules.length ? 1 : 0, `${name}: ${output.stderr}`);

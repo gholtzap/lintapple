@@ -1,17 +1,14 @@
-import { assertProcessError } from './assert-process-error.js';
 import type { AddressInfo } from 'node:net';
 import type { UrlReport, NamedState } from '../src/types.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
 const { checkPage, checkInteractions, checkUrl } = await import(process.env.LINTAPPLE_PACKAGE || '../src/index.js') as typeof import('../src/index.js');
 import { validateInteractions } from '../src/interactions.js';
+import { lintapple } from './cli.js';
 
-const execute = promisify(execFile);
 // These states wait for a server response, which can be slow on a busy CI machine.
 const timeout = 5000;
 const states: NamedState[] = [
@@ -196,11 +193,8 @@ test('CLI checks every named state and preserves pass, finding, and execution-er
   await mkdir('test-results', { recursive: true });
   const path = 'test-results/page-states-plan.json';
   await writeFile(path, JSON.stringify({ timeout, states }));
-  const cli = async (route: string, args = ['--json']) => {
-    try { return { code: 0, ...await execute(process.execPath, [process.env.LINTAPPLE_CLI || 'dist/bin/lintapple.js', `${origin}/${route}`, '--interactions', path, ...args]) }; }
-    catch (error) { assertProcessError(error); if (typeof error.code !== 'number') throw error; return { code: error.code, stdout: error.stdout, stderr: error.stderr }; }
-  };
-  const plain = await execute(process.execPath, [process.env.LINTAPPLE_CLI || 'dist/bin/lintapple.js', `${origin}/broken`, '--json']);
+  const cli = async (route: string, args = ['--json']) => lintapple(`${origin}/${route}`, '--interactions', path, ...args);
+  const plain = await lintapple(`${origin}/broken`, '--json');
   assert.deepEqual(JSON.parse(plain.stdout).findings, []);
   const good = await cli(''); assert.equal(good.code, 0, good.stderr);
   const bad = await cli('broken'); assert.equal(bad.code, 1, bad.stderr);

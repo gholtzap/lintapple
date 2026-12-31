@@ -1,17 +1,14 @@
-import { assertProcessError } from './assert-process-error.js';
 import type { AddressInfo } from 'node:net';
 import type { UrlReport, Policy, InteractionPlan } from '../src/types.js';
 import type { CliResult } from './types.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { chromium } from 'playwright';
+import { lintapple } from './cli.js';
 const { checkPage, checkUrl, checkInteractions, defaultPolicy } = await import(process.env.LINTAPPLE_PACKAGE || '../src/index.js') as typeof import('../src/index.js');
-const execute = promisify(execFile);
 const { loadProjectPolicy } = await import('../src/project.js');
 const directory = resolve(process.env.LINTAPPLE_EVIDENCE_DIR || 'test-results/false-pass');
 const shell = (content: string) => `<!doctype html><html lang="en"><title>Policy checks</title><style>
@@ -61,10 +58,7 @@ async function fixture(callback: (origin: string, cli: (route: string, args?: st
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const cli = async (route: string, args: string[] = []) => {
-    try { return { code: 0, ...await execute(process.execPath, [process.env.LINTAPPLE_CLI || 'dist/bin/lintapple.js', `${origin}/${route}`, '--json', ...args]) }; }
-    catch (error) { assertProcessError(error); if (typeof error.code !== 'number') throw error; return { code: error.code, stdout: error.stdout, stderr: error.stderr }; }
-  };
+  const cli = async (route: string, args: string[] = []) => lintapple(`${origin}/${route}`, '--json', ...args);
   try { await callback(origin, cli); }
   finally { await new Promise<void>((resolve, reject: (reason?: unknown) => void) => server.close(error => error ? reject(error) : resolve())); }
 }

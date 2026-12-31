@@ -1,16 +1,15 @@
 import type { Page } from 'playwright';
 import type { AddressInfo } from 'node:net';
 import type { UrlReport, PageReport } from '../src/types.js';
-import type { CliResult } from './types.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
-import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 const { checkPage, checkInteractions, validatePolicy } = await import(process.env.LINTAPPLE_PACKAGE || '../src/index.js') as typeof import('../src/index.js');
 import { validateInteractions } from '../src/interactions.js';
 import { createDemoServer } from '../demo/server.js';
+import { lintapple } from './cli.js';
 
 const shell = (content: string) => `<html lang="en"><style>
 html { background: white; color: black; font: 16px system-ui; }
@@ -172,14 +171,7 @@ test('CLI runs explicit interaction plans and leaves actions untouched without a
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const cli = (args: string[]) => new Promise<CliResult>((resolve, reject: (reason?: unknown) => void) => {
-    const child = spawn(process.execPath, [process.env.LINTAPPLE_CLI || 'dist/bin/lintapple.js', url, '--json', ...args]);
-    let stdout = '', stderr = '';
-    child.stdout.on('data', (data: Buffer) => stdout += data);
-    child.stderr.on('data', (data: Buffer) => stderr += data);
-    child.on('error', reject);
-    child.on('close', code => resolve({ code, stdout, stderr }));
-  });
+  const cli = (args: string[]) => lintapple(url, '--json', ...args);
   try {
     const plain = await cli([]);
     assert.equal(plain.code, 0, plain.stderr);

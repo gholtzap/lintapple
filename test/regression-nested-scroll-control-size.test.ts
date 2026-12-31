@@ -1,16 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { checkPage } from '../src/index.js';
 import type { UrlReport } from '../src/types.js';
-import { assertProcessError } from './assert-process-error.js';
+import { lintapple } from './cli.js';
 
-const execute = promisify(execFile);
 const cases = ['X', 'Y'].flatMap(axis => [-60, 0, 100].flatMap(offset => [0, 100].flatMap(outerOffset => [20, 120].map(size => ({ axis, offset, outerOffset, size })))));
 type Case = typeof cases[number];
 const fixture = ({ axis, offset, outerOffset, size }: Case) => `<!doctype html><html lang="en"><title>Nested scroll controls</title><style>
@@ -71,9 +68,7 @@ test('CLI accepts reachable nested controls and rejects unreachable or narrow sc
   for (const entry of selected) {
     const file = resolve(directory, `${entry.axis}-${entry.offset}-${entry.size}.html`);
     await writeFile(file, fixture(entry));
-    let code = 0, stdout: string;
-    try { ({ stdout } = await execute(process.execPath, ['dist/bin/lintapple.js', pathToFileURL(file).href, '--config', config, '--json'])); }
-    catch (error) { assertProcessError(error); assert.equal(typeof error.code, 'number'); code = Number(error.code); stdout = error.stdout; }
+    const { code, stdout } = await lintapple(pathToFileURL(file).href, '--config', config, '--json');
     const report: UrlReport = JSON.parse(stdout);
     await writeFile(`${file}.json`, stdout);
     const fails = entry.offset < 0 || entry.size < 44;

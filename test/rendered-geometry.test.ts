@@ -1,16 +1,12 @@
-import type { CliResult } from './types.js';
-import { assertProcessError } from './assert-process-error.js';
 import type { AddressInfo } from 'node:net';
 import type { UrlReport } from '../src/types.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { lintapple } from './cli.js';
 const { checkPage, defaultPolicy } = await import(process.env.LINTAPPLE_PACKAGE || '../src/index.js') as typeof import('../src/index.js');
-const execute = promisify(execFile);
 const shell = (content: string) => `<!doctype html><html lang="en"><title>Geometry checks</title><style>
 html { background:white; color:#202020; font:16px/24px system-ui; } body { margin:24px; } p { margin:0; }
 </style><body>${content}</body></html>`;
@@ -51,9 +47,7 @@ test('zero-size clipping boxes produce findings instead of stopping the CLI or p
       }
       // The page check above covers every case. The command needs one page that passes and one that fails.
       if (!['flex', 'good'].includes(name)) continue;
-      let output: CliResult;
-      try { output = { code: 0, ...await execute(process.execPath, [process.env.LINTAPPLE_CLI || 'dist/bin/lintapple.js', url, '--config', policy, '--json']) }; }
-      catch (error) { assertProcessError(error); if (typeof error.code !== 'number') throw error; output = { code: error.code, stdout: error.stdout, stderr: error.stderr }; }
+      const output = await lintapple(url, '--config', policy, '--json');
       assert.equal(output.code, clipped ? 1 : 0, `${name}: ${output.stderr}`);
       const report: UrlReport = JSON.parse(output.stdout);
       assert.equal(report.runs.length, 2);
@@ -149,9 +143,7 @@ test('CLI detects boxless saved text after a real form request', async () => {
     const plan = 'test-results/rendered-geometry-plan.json';
     await writeFile(plan, JSON.stringify({ states: [{ name: 'Saved result', action: 'click', selector: '#save', ready: { selector: '#result', expectedText: 'Saved Research' } }] }));
     for (const route of ['bad', 'good']) {
-      let output: CliResult;
-      try { output = { code: 0, ...await execute(process.execPath, [process.env.LINTAPPLE_CLI || 'dist/bin/lintapple.js', `http://127.0.0.1:${(server.address() as AddressInfo).port}/${route}`, '--interactions', plan, '--json']) }; }
-      catch (error) { assertProcessError(error); if (typeof error.code !== 'number') throw error; output = { code: error.code, stdout: error.stdout, stderr: error.stderr }; }
+      const output = await lintapple(`http://127.0.0.1:${(server.address() as AddressInfo).port}/${route}`, '--interactions', plan, '--json');
       assert.equal(output.code, route === 'bad' ? 1 : 0, output.stderr);
       const report: UrlReport = JSON.parse(output.stdout);
       for (const run of report.runs) {

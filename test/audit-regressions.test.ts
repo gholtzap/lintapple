@@ -6,12 +6,9 @@ import { chromium } from 'playwright';
 import { createServer } from 'node:http';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { execFile } from 'node:child_process';
-import { assertProcessError } from './assert-process-error.js';
-import { promisify } from 'node:util';
+import { join } from 'node:path';
+import { lintapple } from './cli.js';
 const { checkPage, checkUrl } = await import(process.env.LINTAPPLE_PACKAGE || '../src/index.js') as typeof import('../src/index.js');
-const run = promisify(execFile);
 const shell = (body: string, css = '') => `<html lang="en"><style>html{background:white;color:#111;font:16px system-ui}body{margin:24px}${css}</style><body>${body}</body></html>`;
 const withPage = async (callback: (page: Page) => Promise<void>) => {
   const browser = await chromium.launch();
@@ -69,7 +66,10 @@ test('supplied invalid plans fail through the URL API and CLI before navigation'
       await assert.rejects(checkUrl(origin, {}, { interactions: plan }), /Interaction plan must be an object/);
       const path = join(directory, 'plan.json');
       await writeFile(path, JSON.stringify(plan));
-      await assert.rejects(run(process.execPath, [process.env.LINTAPPLE_CLI || resolve('dist/bin/lintapple.js'), origin, '--interactions', path, '--json']), error => { assertProcessError(error); return error.code === 2 && !error.stdout && /Interaction plan must be an object/.test(error.stderr); });
+      const result = await lintapple(origin, '--interactions', path, '--json');
+      assert.equal(result.code, 2);
+      assert.equal(result.stdout, '');
+      assert.match(result.stderr, /Interaction plan must be an object/);
     }
     assert.equal(requests, 0, 'Invalid plans must fail before the page can load.');
     assert.deepEqual((await checkUrl(origin)).findings, []);

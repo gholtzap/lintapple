@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import type { UrlReport } from '../src/types.js';
+import { lintapple } from './cli.js';
 
 const preferences = (badText = false) => `<!doctype html><html lang="en"><meta charset="utf-8"><title>Account preferences</title>
 <style>html{background:#fff;color:#111;font:16px system-ui}body{margin:24px}h1{font-size:24px}label{display:block;padding:12px 0}input{margin:0 8px 0 0}fieldset{margin:16px 0;padding:16px}legend{padding:0 8px}</style>
@@ -45,14 +44,7 @@ test('CLI font checks skip native inputs without text and still check text field
       } finally { await page.close(); }
     }
     for (const [route, exit] of [['/', 0], ['/bad-text', 1]] as const) {
-      const result = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject: (reason?: unknown) => void) => {
-        const child = spawn(process.execPath, [fileURLToPath(new URL('../bin/lintapple.js', import.meta.url)), origin + route, '--json', '--config', join(directory, 'policy.json')]);
-        let stdout = '', stderr = '';
-        child.stdout.on('data', (chunk: Buffer) => stdout += chunk);
-        child.stderr.on('data', (chunk: Buffer) => stderr += chunk);
-        child.on('error', reject);
-        child.on('close', code => resolve({ code, stdout, stderr }));
-      });
+      const result = await lintapple(origin + route, '--json', '--config', join(directory, 'policy.json'));
       const report = JSON.parse(result.stdout) as UrlReport;
       await writeFile(join(directory, route === '/' ? 'valid.json' : 'bad-text.json'), result.stdout);
       assert.equal(result.code, exit, result.stderr + result.stdout);

@@ -1,16 +1,12 @@
-import type { CliResult } from './types.js';
 import type { UrlReport } from '../src/types.js';
 import type { AddressInfo } from 'node:net';
-import { assertProcessError } from './assert-process-error.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { lintapple } from './cli.js';
 
-const execute = promisify(execFile);
 const pageHtml = (overflow: string, positioned = false) => `<!doctype html><html lang="en"><style>
 html{background:#fff;color:#111;font:16px system-ui}body{margin:24px}
 </style><body><p>Project ready</p><div style="${positioned ? 'position:relative;' : ''}overflow:${overflow};width:${positioned ? 40 : 80}px;height:80px"><div id="target" style="position:absolute;left:${positioned ? 0 : 150}px;top:${positioned ? 0 : 100}px;width:160px;height:40px">Visible text</div></div></body></html>`;
@@ -33,9 +29,7 @@ test('CLI accepts absolute text outside a static overflow ancestor and reports r
     await writeFile(policy, JSON.stringify({ colorSchemes: ['light', 'dark'] }));
     for (const [name, entry] of Object.entries(cases)) {
       const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/${name}`;
-      let output: CliResult;
-      try { output = { code: 0, ...await execute(process.execPath, [process.env.LINTAPPLE_CLI || 'dist/bin/lintapple.js', url, '--config', policy, '--json']) }; }
-      catch (error) { assertProcessError(error); if (typeof error.code !== 'number') throw error; output = { code: error.code, stdout: error.stdout, stderr: error.stderr }; }
+      const output = await lintapple(url, '--config', policy, '--json');
       const report: UrlReport = JSON.parse(output.stdout);
       await writeFile(`test-results/absolute-clipping-${name}.json`, JSON.stringify(report, null, 2));
       assert.equal(output.code, entry.rules.length ? 1 : 0, `${name}: ${output.stderr}`);

@@ -1,4 +1,3 @@
-import { assertProcessError } from './assert-process-error.js';
 import type { AddressInfo } from 'node:net';
 import type { UrlReport, Policy } from '../src/types.js';
 import { test } from 'node:test';
@@ -7,11 +6,9 @@ import { chromium } from 'playwright';
 import { createServer } from 'node:http';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { join } from 'node:path';
+import { lintapple } from './cli.js';
 const { checkPage } = await import(process.env.LINTAPPLE_PACKAGE || '../src/index.js') as typeof import('../src/index.js');
-const run = promisify(execFile);
 const policy: Partial<Policy> = { typeRules: [{ selector: '.field-label', sizes: [16] }] };
 const fixture = (css: string, body = '<p class="field-label">Name</p><p class="field-label generated" data-label="Email"></p>') => `<html lang="en"><style>html{background:#fff;color:#111;font:16px system-ui}body{margin:24px}.field-label{font-size:16px;margin:8px 0}${css}</style><body>${body}</body></html>`;
 
@@ -70,17 +67,14 @@ test('CLI fails a generated label with a prohibited size and passes the correcte
   try {
     const config = join(directory, 'ui-policy.json');
     await writeFile(config, JSON.stringify(policy));
-    const cli = process.env.LINTAPPLE_CLI || resolve('dist/bin/lintapple.js');
-    await assert.rejects(run(process.execPath, [cli, `${origin}/broken`, '--config', config, '--json']), error => {
-      assertProcessError(error);
-      assert.equal(error.code, 1);
-      const report: UrlReport = JSON.parse(error.stdout);
-      assert.equal(report.runs.length, 2);
-      assert.equal(report.findings.length, 2);
-      assert.ok(report.findings.every(f => f.rule === 'font-size' && f.selector.endsWith('::before')));
-      return true;
-    });
-    const { stdout } = await run(process.execPath, [cli, `${origin}/fixed`, '--config', config, '--json']);
+    const broken = await lintapple(`${origin}/broken`, '--config', config, '--json');
+    assert.equal(broken.code, 1, broken.stderr);
+    const report: UrlReport = JSON.parse(broken.stdout);
+    assert.equal(report.runs.length, 2);
+    assert.equal(report.findings.length, 2);
+    assert.ok(report.findings.every(f => f.rule === 'font-size' && f.selector.endsWith('::before')));
+    const { code, stdout } = await lintapple(`${origin}/fixed`, '--config', config, '--json');
+    assert.equal(code, 0);
     assert.deepEqual(JSON.parse(stdout).findings, []);
   } finally { await new Promise<void>((resolve, reject: (reason?: unknown) => void) => server.close(error => error ? reject(error) : resolve())); await rm(directory, { recursive: true, force: true }); }
 });

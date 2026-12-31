@@ -3,14 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { checkPage, checkUrl, validatePolicy } from '../src/index.js';
-import { assertProcessError } from './assert-process-error.js';
+import { lintapple } from './cli.js';
 
-const execute = promisify(execFile);
 const rule = { selector: '.icon', sizes: [18] };
 const policy: Partial<Policy> = { iconSizeRules: [rule] };
 const fixture = (size = 22, css = '', body = '<span class="icon" aria-hidden="true"></span>') => `<!doctype html><html lang="en"><style>
@@ -87,10 +84,7 @@ test('icon-size API and CLI retain opt-in reports and corrected controls', async
       assert.equal(api.findings.filter(item => item.rule === 'icon-size').length, expected);
       assert.equal(api.findings.length, expected);
       await writeFile(`test-results/icon-size/${version}-api.json`, JSON.stringify(api, null, 2));
-      let stdout: string;
-      let exitCode = 0;
-      try { ({ stdout } = await execute(process.execPath, ['dist/bin/lintapple.js', url, '--config', config, '--json'])); }
-      catch (error) { assertProcessError(error); assert.equal(error.code, 1); stdout = error.stdout; exitCode = 1; }
+      const { code: exitCode, stdout } = await lintapple(url, '--config', config, '--json');
       const report: UrlReport = JSON.parse(stdout);
       assert.equal(report.findings.length, expected);
       assert.equal(exitCode, expected ? 1 : 0);
@@ -105,7 +99,7 @@ test('icon-size API and CLI retain opt-in reports and corrected controls', async
     }
     const file = pathToFileURL(resolve('test-results/icon-size/before.html')).href;
     assert.deepEqual((await checkUrl(file)).findings, []);
-    const result = await execute(process.execPath, ['dist/bin/lintapple.js', file, '--json']);
+    const result = await lintapple(file, '--json');
     const defaultReport: UrlReport = JSON.parse(result.stdout);
     assert.deepEqual(defaultReport.findings, []);
     await writeFile('test-results/icon-size/default-cli.json', result.stdout);
@@ -148,9 +142,7 @@ html{background:white;color:#111;font:16px system-ui}body{margin:24px}
       }
       // The page checks above cover every case at these sizes. The command needs one page that passes and one that fails.
       if (axis !== 'X' || !['nested', 'permanent'].includes(mode)) continue;
-      let code = 0, stdout: string;
-      try { ({ stdout } = await execute(process.execPath, ['dist/bin/lintapple.js', pathToFileURL(file).href, '--config', config, '--json'])); }
-      catch (error) { assertProcessError(error); assert.equal(typeof error.code, 'number'); code = Number(error.code); stdout = error.stdout; }
+      const { code, stdout } = await lintapple(pathToFileURL(file).href, '--config', config, '--json');
       const report: UrlReport = JSON.parse(stdout);
       await writeFile(`${file}.json`, stdout);
       assert.equal(code, fails ? 1 : 0, `${axis}/${mode}`);

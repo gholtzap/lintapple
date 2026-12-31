@@ -2,15 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { checkPage } from '../src/index.js';
 import type { UrlReport } from '../src/types.js';
-import { assertProcessError } from './assert-process-error.js';
+import { lintapple } from './cli.js';
 
-const execute = promisify(execFile);
 const policy = { minControlSize: 44, iconSizeRules: [{ selector: 'button', sizes: [80] }] };
 const fixture = (axis: string, angle: number, individual = false, mode = 'scroll') => `<!doctype html><html lang="en"><title>Rotated scroll control</title><style>
 html{background:white;color:#111;font:16px system-ui}body{margin:80px}
@@ -57,9 +54,7 @@ test('CLI checks control and icon sizes through rotated scrollports', async () =
   for (const [individual, mode] of [[true, 'scroll'], [false, 'clip']] as const) {
     const file = resolve(directory, `${individual}-${mode}.html`);
     await writeFile(file, fixture('X', 90, individual, mode));
-    let code = 0, stdout: string;
-    try { ({ stdout } = await execute(process.execPath, ['dist/bin/lintapple.js', pathToFileURL(file).href, '--config', config, '--json'])); }
-    catch (error) { assertProcessError(error); assert.equal(typeof error.code, 'number'); code = Number(error.code); stdout = error.stdout; }
+    const { code, stdout } = await lintapple(pathToFileURL(file).href, '--config', config, '--json');
     const report: UrlReport = JSON.parse(stdout);
     await writeFile(`${file}.json`, stdout);
     assert.equal(code, mode === 'scroll' ? 0 : 1, `${individual}/${mode}: ${stdout}`);
