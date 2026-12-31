@@ -1,5 +1,5 @@
 // Usage: queue.mjs LABEL [WORKERS]. The first worker starts with the slowest site, the others with the fastest, so the slow sites do not run together.
-import os from 'node:os'; os.setPriority(10); /* CI jobs on this computer go first. */ import fs from 'node:fs'; import { spawn, execFileSync } from 'node:child_process'; process.chdir(process.env.H);
+import { execFileSync as policy } from 'node:child_process'; policy('taskpolicy', ['-b', '-p', String(process.pid)]); /* CI jobs on this computer get the fast cores. */ import fs from 'node:fs'; import { spawn, execFileSync } from 'node:child_process'; process.chdir(process.env.H);
 const [label, workers = '3'] = process.argv.slice(2), cost = r => { try { return JSON.parse(fs.readFileSync(`out/${r}/base/run1.json`)).reduce((n, v) => n + v.ms, 0); } catch { return 0; } };
 const sites = fs.readdirSync('out').filter(r => fs.existsSync(`out/${r}/base/run1.json`)).map(r => [r, cost(r)]).sort((a, b) => b[1] - a[1]).map(x => x[0]); const total = sites.length, t0 = Date.now();
 const run = (cmd, env) => new Promise(done => { const p = spawn('node', cmd, { env: { ...process.env, DIST: process.env.N, LABEL: label, ...env } }); let o = ''; p.stdout.on('data', d => o += d); p.stderr.on('data', d => o += d); p.on('close', () => done(o)); });

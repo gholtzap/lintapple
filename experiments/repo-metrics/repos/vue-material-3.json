@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/mylmz10/vue-material-3",
+ "commit": "39fa4b2f8519864769bf38ae58f28a2f378e3549",
+ "site": "vue-material-3",
+ "base": "/vue-material-3",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/vue-material-3/",
+  "/vue-material-3/examples/inbox.html",
+  "/vue-material-3/components/dialog.html",
+  "/vue-material-3/components/text-field.html",
+  "/vue-material-3/guide/quick-start.html",
+  "/vue-material-3/components/tabs.html"
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/anvaka/sayit",
+ "commit": "f9abb41eccc8fe0868354ed1a82eb3a1a5bd24d7",
+ "site": "sayit",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

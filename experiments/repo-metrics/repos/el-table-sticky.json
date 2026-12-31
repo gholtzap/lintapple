@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/Lruihao/el-table-sticky",
+ "commit": "d15e34f48e732b31f0a82b9a30ee23e9d61726fe",
+ "site": "el-table-sticky",
+ "base": "/el-table-sticky",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/el-table-sticky/"
+ ]
+}

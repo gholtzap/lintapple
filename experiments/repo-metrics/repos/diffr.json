@@ -1,0 +1,15 @@
+{
+ "url": "https://github.com/loilo/diffr",
+ "commit": "a4542e6af31be09406c885bc6eec71232146101f",
+ "site": "diffr",
+ "base": "/diffr",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/diffr/",
+  "/diffr/200.html",
+  "/diffr/about/"
+ ]
+}

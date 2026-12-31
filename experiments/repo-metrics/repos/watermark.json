@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/pansyjs/watermark",
+ "commit": "538414bfef700544a7fb4ced40e52ed58402015b",
+ "site": "watermark",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/"
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/aispin/vue-easy-gantt",
+ "commit": "2b1e588f4ce8217c190083e87e94f8a8b303518e",
+ "site": "vue-easy-gantt",
+ "base": "/vue-easy-gantt",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/vue-easy-gantt/"
+ ]
+}

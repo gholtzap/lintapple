@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/XiangZi7/MiraiPlayer",
+ "commit": "e2078119e67c0cf0262b58ca3d19604f412535ab",
+ "site": "MiraiPlayer",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

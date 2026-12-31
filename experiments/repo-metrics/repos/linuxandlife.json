@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/jadijadi/linuxandlife",
+ "commit": "5243d9ecfca8be23eb3902bc9b0f4a65f61dd560",
+ "site": "linuxandlife",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/download.html",
+  "/chapters/being_hacker.html",
+  "/chapters/migration_from_windows.html",
+  "/chapters/linux_philosophy.html",
+  "/chapters/which_programming_language.html"
+ ]
+}

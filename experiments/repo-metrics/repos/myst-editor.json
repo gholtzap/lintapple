@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/antmicro/myst-editor",
+ "commit": "212e5e8d7a493b7754d9370debea6b4ee324223f",
+ "site": "myst-editor",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/myst-git/git.html",
+  "/docs/",
+  "/docs/topbar.html",
+  "/docs/suggestions.html",
+  "/marp/marp.html"
+ ]
+}

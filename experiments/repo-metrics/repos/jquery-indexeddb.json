@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/axemclion/jquery-indexeddb",
+ "commit": "442eff00c8f6cdad90f997743e0e00b0d35c37dd",
+ "site": "jquery-indexeddb",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/test/sample.html",
+  "/demo/trialtool.html",
+  "/test/",
+  "/example/",
+  "/demo/"
+ ]
+}

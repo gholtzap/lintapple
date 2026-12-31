@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/momenbasel/keyFinder",
+ "commit": "4eb852cb64026e6d88b9657cf39be5646710208a",
+ "site": "keyFinder",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

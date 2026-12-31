@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/KABBOUCHI/vue-tippy",
+ "commit": "682935d4e004cd7d91d298766feaecf2ce80ae94",
+ "site": "vue-tippy",
+ "base": "/vue-tippy",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/vue-tippy/",
+  "/vue-tippy/4.0/features/triggers.html",
+  "/vue-tippy/2.1/features/interactivity.html",
+  "/vue-tippy/4.0/features/arrows.html",
+  "/vue-tippy/4.0/features/animations.html",
+  "/vue-tippy/4.0/migration.html"
+ ]
+}

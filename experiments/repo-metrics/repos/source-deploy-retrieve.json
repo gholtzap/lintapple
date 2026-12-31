@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/forcedotcom/source-deploy-retrieve",
+ "commit": "4111196fec05579577eb3f04e5ab5b1d7f872213",
+ "site": "source-deploy-retrieve",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/types/TransportPlan.html",
+  "/functions/expandD360ComponentSet.html",
+  "/types/PackageOption.html",
+  "/types/PackageManifestObject.html",
+  "/types/SfdxFileFormat.html"
+ ]
+}
