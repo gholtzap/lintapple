@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/mozilla/bedrock",
+ "commit": "85fab04d86043c4ff60f799ecbf192c2381fc0c0",
+ "site": "bedrock",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/architecture/decisions/0012-wagtail-for-cms/",
+  "/send-to-device/",
+  "/redirects/",
+  "/attribution/0002-firefox-desktop/",
+  "/architecture/decisions/0010-move-ci-cd-to-github-actions/"
+ ]
+}

@@ -1,0 +1,7 @@
+// Usage: cmp.mjs A B. Findings that only one version reports, by site and rule. Views with an error are left out.
+import fs from 'node:fs'; const [A, B] = process.argv.slice(2), rows = [];
+for (const r of fs.readdirSync('out')) { const g = l => { try { return JSON.parse(fs.readFileSync(`out/${r}/${l}/run1.json`)); } catch { return null; } }; const a = g(A) ?? g('base'), b = g(B); if (!a || !b) continue; const c = {};
+for (const v of b) { const o = a.find(x => x.route === v.route && x.width === v.width && x.scheme === v.scheme); if (!o || v.error || o.error) continue; const set = v => new Map((v.findings ?? []).map(f => [f.rule + (f.status === 'unresolved' ? '?' : '') + '|' + f.selector, f])), p = set(o), q = set(v);
+for (const [k, f] of q) if (!p.has(k)) { const n = '+' + k.split('|')[0]; (c[n] ??= []).push([v.route, v.width, v.scheme, f]); } for (const [k, f] of p) if (!q.has(k)) { const n = '-' + k.split('|')[0]; (c[n] ??= []).push([v.route, v.width, v.scheme, f]); } }
+for (const [k, l] of Object.entries(c)) rows.push([l.length, r, k, l]); }
+rows.sort((x, y) => y[0] - x[0]); for (const [n, r, k, l] of rows) console.log(String(n).padStart(6), r.padEnd(24), k.padEnd(20), l[0][0].slice(-26), l[0][1], '|', l[0][3].actual.slice(0, 70), '|', l[0][3].selector.replace(/:nth-of-type/g, '').slice(-40)); fs.writeFileSync('out/cmp.json', JSON.stringify(rows.map(([n, r, k, l]) => [n, r, k, l.slice(0, 400)])));

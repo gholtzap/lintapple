@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/danvei233/xiaoheiFS",
+ "commit": "30df6011758b90bc433bcb871e83eba0f8671dcd",
+ "site": "xiaoheiFS",
+ "base": "/xiaoheiFS",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/xiaoheiFS/",
+  "/xiaoheiFS/guide/dev/rpc.html",
+  "/xiaoheiFS/guide/plugins/app-operations.html",
+  "/xiaoheiFS/guide/dev/api.html",
+  "/xiaoheiFS/guide/user/buy.html",
+  "/xiaoheiFS/guide/admin/update.html"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/LukasJoswiak/etch",
+ "commit": "f6a664a0b63a66cdb016a8e0c5d37ba61e4089e0",
+ "site": "etch",
+ "base": "/etch",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/etch/docs/markdown-syntax-guide/",
+  "/etch/docs/tags/themes/",
+  "/etch/docs/tags/text/",
+  "/etch/docs/placeholder-text/",
+  "/etch/docs/"
+ ]
+}

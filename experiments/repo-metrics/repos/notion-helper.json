@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/TomFrankly/notion-helper",
+ "commit": "72e79594ca603ef7f9ca6b67c8882f3002a553f8",
+ "site": "notion-helper",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/docs/"
+ ]
+}

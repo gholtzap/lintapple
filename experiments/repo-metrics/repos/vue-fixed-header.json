@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/potato4d/vue-fixed-header",
+ "commit": "fc28368f9c4ca812391153a1ee16d9e77f7dad2c",
+ "site": "vue-fixed-header",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/api/events.html",
+  "/api/vue-fixed-header.html",
+  "/api/",
+  "/about/",
+  "/api/props.html"
+ ]
+}

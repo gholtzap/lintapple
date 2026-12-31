@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/gitcobra/avif2jpeg",
+ "commit": "f1670749048d700387725370237cb9317d940c6f",
+ "site": "avif2jpeg",
+ "base": "/avif2jpeg",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/avif2jpeg/",
+  "/avif2jpeg/old/0.0.118/pt/",
+  "/avif2jpeg/dist/it/",
+  "/avif2jpeg/old/0.0.118/es/",
+  "/avif2jpeg/old/0.0.118/en/",
+  "/avif2jpeg/old/0.0.118/nl/"
+ ]
+}

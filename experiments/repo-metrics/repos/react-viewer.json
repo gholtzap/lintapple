@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/infeng/react-viewer",
+ "commit": "35e12bb416cc471089fa33eb4778b69c35d5334d",
+ "site": "react-viewer",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}
