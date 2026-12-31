@@ -98,11 +98,16 @@ jobs:
           # Start the tests only after the last copy. They write to dist/test, and tar fails if a folder changes while it reads it.
           node dist/scripts/ci-tests.js --concurrency=9 > test-results/ci-tests-all.log 2>&1 &
           pids+=("$!")
-          for index in "${!copies[@]}"; do
-            copy="${copies[$index]}"
-            (cd "$copy" && PATH="${directories[$index]}:$PATH" node dist/scripts/ci-tests.js --node-version --concurrency=1) > "test-results/ci-tests-node-${copy##*-}.log" 2>&1 &
-            pids+=("$!")
-          done
+          # Run these versions one after another. At the memory limit of the job, Linux also slows down downloads, and three browser downloads then take more than a minute.
+          (
+            result=0
+            for index in "${!copies[@]}"; do
+              copy="${copies[$index]}"
+              (cd "$copy" && PATH="${directories[$index]}:$PATH" node dist/scripts/ci-tests.js --node-version --concurrency=1) > "test-results/ci-tests-node-${copy##*-}.log" 2>&1 || result=1
+            done
+            exit "$result"
+          ) &
+          pids+=("$!")
           result=0
           for pid in "${pids[@]}"; do
             wait "$pid" || result=1
