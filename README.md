@@ -245,7 +245,7 @@ The `control-state` check fails an `aria-label` on an empty element without a ro
 
 The `label-consistency` check ignores a keyboard shortcut beside a label, such as `Search ⌘K`. It also ignores a visible label without letters or digits, such as `←`, when the comparison has no clear result.
 
-Text that shares its place with a transparent box, or that leaves a box a little, is measured against each color behind it. It passes when it is readable on all of them, and it fails when it is readable on none. The same rule applies to a heading on a highlighter stroke, which is a `::before` or `::after` box with one color behind the text. A glow on a layer with a negative `z-index` does not change text on an opaque card. A thin line of an SVG chart can go behind one letter of a label. The label passes when the other letters are readable. Text with `mix-blend-mode: multiply` is measured in the darker color that the browser paints. A background image that sits beside the text, such as the arrow of a select, does not prevent the measurement when CSS gives its width in pixels.
+Text that shares its place with a transparent box, or that leaves a box a little, is measured against each color behind it. It passes when it is readable on all of them, and it fails when it is readable on none. The same rule applies to a heading on a highlighter stroke, which is a `::before` or `::after` box with one color behind the text. Text with a shadow passes when it is readable on the shadow and beside it. Other text with a strong shadow stays unresolved. On a page that is wider than the window, text that a user can scroll to sideways is also measured. A glow on a layer with a negative `z-index` does not change text on an opaque card. A thin line of an SVG chart can go behind one letter of a label. The label passes when the other letters are readable. Text with `mix-blend-mode: multiply` is measured in the darker color that the browser paints. A background image that sits beside the text, such as the arrow of a select, does not prevent the measurement when CSS gives its width in pixels.
 
 Gradient text passes when all colors of the gradient meet the required ratio, and it fails when none of them do. Other gradient text stays `unresolved`.
 
@@ -393,6 +393,8 @@ An `image-distortion` finding means that an `img` box stretches or squashes a ph
 `content-clipping` reports text that an `overflow` or paint clip cuts. Above and below the text, the check measures the painted glyphs. A tight line height can clip the empty space in a line without a finding, but a cut capital, accent, or descender fails. When the same container cuts an element and the content inside it, the check reports the outer element only. The check uses the full line box for rotated text, vertical writing, underlined text, SVG text, and generated text.
 
 The check skips text that is inside `aria-hidden="true"` and has no visible part, such as a carousel slide that waits outside its frame. It still reports a slide that shows only part of its text.
+
+A banner can wait outside its page until a script moves it in. The check skips the banner when a CSS transform moves it by its own size or more. It also skips a label for screen readers that an empty `clip-path` polygon hides.
 
 The rows of a wheel, such as a date picker, are cut on purpose. The check skips them when the wheel has `role="listbox"`, its style moves the rows, and the row with `aria-selected="true"` is fully in view. The contrast of these rows is measured without the layers that fade them.
 

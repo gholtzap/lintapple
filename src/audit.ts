@@ -1254,7 +1254,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (!['absolute', 'fixed'].includes(styleOf(node).position)) continue;
       const box = node.getBoundingClientRect();
       const beyond = clip.x && (box.right <= clip.bounds.left || box.left >= clip.bounds.right) || clip.y && (box.bottom <= clip.bounds.top || box.top >= clip.bounds.bottom);
-      if (beyond && movedByRule(node)) return true;
+      // A transform can also move the bar by its own size, such as a banner above a page.
+      const { transform } = styleOf(node), { m41, m42 } = new DOMMatrixReadOnly(transform === 'none' ? '' : transform);
+      const sideways = clip.x && (box.right <= clip.bounds.left && m41 < 0 || box.left >= clip.bounds.right && m41 > 0) && Math.abs(m41) >= box.width - 1;
+      const upright = clip.y && (box.bottom <= clip.bounds.top && m42 < 0 || box.top >= clip.bounds.bottom && m42 > 0) && Math.abs(m42) >= box.height - 1;
+      if (beyond && (sideways || upright || movedByRule(node))) return true;
     }
     return false;
   };

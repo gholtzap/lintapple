@@ -120,3 +120,16 @@ test('text-contrast measures the row of a wheel without the fade', () => auditCa
   { name: 'readable rows', html: wheel('style="top:50px"'), expected: [] },
   { name: 'pale rows in view', html: wheel('style="top:50px;color:#bbb"'), expected: Array.from({ length: 4 }, () => 'failed' as const) },
 ]));
+
+const named = (path: string) => html(`.name{position:absolute;overflow:hidden;width:20px;height:10px;clip-path:${path}}`, '<a href="/share">+<span class="name">Share this page</span></a>');
+test('content-clipping skips text that an empty polygon hides', () => auditCases('empty-polygon', 'content-clipping', [
+  { name: 'polygon with one place', html: named('polygon(0 0,0 0,0 0)'), expected: [] },
+  { name: 'polygon that is a line', html: named('polygon(0 0,100% 0,50% 0)'), expected: [] },
+  { name: 'polygon with an area', html: named('polygon(0 0,100% 0,100% 100%,0 100%)'), expected: ['failed'] },
+]));
+
+const banner = (transform: string) => html(`.page{position:relative;overflow:hidden;height:300px}.sale{position:absolute;top:0;left:0;right:0;margin:0;height:40px;transform:${transform}}`, '<div class="page"><p class="sale">20% off, until Sunday</p></div>');
+test('content-clipping skips a banner that waits above its page', () => auditCases('waiting-banner', 'content-clipping', [
+  { name: 'banner moved by its own height', html: banner('translateY(-100%)'), expected: [] },
+  { name: 'banner that is half visible', html: banner('translateY(-14px)'), expected: ['failed'] },
+]));
