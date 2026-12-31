@@ -103,11 +103,12 @@ export function createVisibility() {
     }
     return false;
   };
+  // The browser updates every range when a node leaves the page. A new range for each text makes these changes slow.
+  const range = document.createRange();
   const textNodeRects = (nodes: Iterable<Node>, { includeWhitespace = false } = {}) => {
     const rects: DOMRect[] = [];
     for (const node of nodes) {
       if (node.nodeType !== Node.TEXT_NODE || !node.textContent || !includeWhitespace && !node.textContent.trim()) continue;
-      const range = document.createRange();
       range.selectNodeContents(node);
       rects.push(...[...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0));
     }
@@ -162,37 +163,56 @@ export function createVisibility() {
     if ((!text.trim() && !counter) || style.display === 'none' || style.visibility !== 'visible' || (style.display !== 'contents' && parseFloat(style.opacity) === 0) || parseFloat(style.fontSize) === 0) return [];
     return [{ pseudo, style, text }];
   });
-  const generatedTextRects = (el: Element) => {
-    let unresolved = false;
-    const rects = generatedTextStyles(el).flatMap(({ pseudo, style, text }) => {
+  // A copy of the generated text gives its place. The browser lays out the page again after each change, so measure many elements with one change.
+  const measureGeneratedText = (targets: Element[]): Map<Element, DOMRect[] | null> => {
+    const results = new Map<Element, DOMRect[] | null>(), attribute = 'data-lintapple-measure', token = Math.random().toString(36).slice(2);
+    const probes = targets.flatMap(el => {
+      const styles = generatedTextStyles(el);
+      results.set(el, []);
+      if (!styles.length) return [];
       // shortcut: Counter text needs review inside clips; add browser text geometry to measure it.
-      if (!text || text.includes('\0')) { unresolved = true; return []; }
-      const span = document.createElement('span');
-      for (const property of style) span.style.setProperty(property, style.getPropertyValue(property), 'important');
-      span.style.setProperty('content', 'normal', 'important');
-      span.textContent = text;
-      const attribute = 'data-lintapple-measure';
-      const previous = el.getAttribute(attribute);
-      const token = Math.random().toString(36).slice(2);
-      const root = el.getRootNode() as Document | ShadowRoot;
-      const sheets = [...root.adoptedStyleSheets];
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(`[${attribute}="${token}"]${pseudo}{content:none!important}[${attribute}="${token}-text"]::before,[${attribute}="${token}-text"]::after{content:none!important}`);
-      span.setAttribute(attribute, `${token}-text`);
-      try {
-        el.setAttribute(attribute, token);
-        root.adoptedStyleSheets = [...sheets, sheet];
-        if (getComputedStyle(el, pseudo).content !== 'none') { unresolved = true; return []; }
-        el.insertBefore(span, pseudo === '::before' ? el.firstChild : null);
-        return textRects(span);
-      } finally {
-        span.remove();
-        root.adoptedStyleSheets = sheets;
-        if (previous === null) el.removeAttribute(attribute); else el.setAttribute(attribute, previous);
-      }
+      if (styles.some(({ text }) => !text || text.includes('\0'))) { results.set(el, null); return []; }
+      const copies = styles.map(({ pseudo, style, text }) => {
+        const span = document.createElement('span');
+        for (const property of style) span.style.setProperty(property, style.getPropertyValue(property), 'important');
+        span.style.setProperty('content', 'normal', 'important');
+        span.textContent = text;
+        span.setAttribute(attribute, `${token}-text`);
+        return { pseudo, span };
+      });
+      return [{ el, copies, box: el.getBoundingClientRect(), previous: el.getAttribute(attribute) }];
     });
-    return unresolved ? null : rects;
+    const sheets = new Map([...new Set(probes.map(({ el }) => el.getRootNode() as Document | ShadowRoot))].map(root => [root, [...root.adoptedStyleSheets]]));
+    const rule = (pseudo: string) => `[${attribute}~="${token}"][${attribute}~="${pseudo}"]${pseudo}, [${attribute}="${token}-text"]${pseudo}{content:none!important}`;
+    const moved: Element[] = [];
+    try {
+      for (const { el, copies } of probes) el.setAttribute(attribute, [token, ...copies.map(({ pseudo }) => pseudo)].join(' '));
+      for (const [root, own] of sheets) {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(rule('::before') + rule('::after'));
+        root.adoptedStyleSheets = [...own, sheet];
+      }
+      const replaced = probes.filter(({ el, copies }) => {
+        if (copies.every(({ pseudo }) => getComputedStyle(el, pseudo).content === 'none')) return true;
+        results.set(el, null);
+        return false;
+      });
+      for (const { el, copies } of replaced) for (const { pseudo, span } of copies) el.insertBefore(span, pseudo === '::before' ? el.firstChild : null);
+      for (const { el, copies, box } of replaced) {
+        const now = el.getBoundingClientRect();
+        // A copy can change the layout of the other elements in the group.
+        if (probes.length > 1 && (['left', 'top', 'right', 'bottom'] as const).some(edge => Math.abs(now[edge] - box[edge]) > .1)) moved.push(el);
+        else results.set(el, copies.flatMap(({ span }) => textRects(span)));
+      }
+    } finally {
+      for (const { copies } of probes) for (const { span } of copies) span.remove();
+      for (const [root, own] of sheets) root.adoptedStyleSheets = own;
+      for (const { el, previous } of probes) if (previous === null) el.removeAttribute(attribute); else el.setAttribute(attribute, previous);
+    }
+    for (const el of moved) results.set(el, measureGeneratedText([el]).get(el)!);
+    return results;
   };
+  const generatedTextRects = (el: Element) => measureGeneratedText([el]).get(el)!;
   // Some interfaces keep text for screen readers at an opacity such as 0.01. A user cannot see it.
   const faint = .03;
   const ancestorsVisible = (el: Element): boolean => {
@@ -222,5 +242,5 @@ export function createVisibility() {
       throw new Error(`Page scope must match one visible element: ${value}`);
     return matches[0];
   });
-  return { visuallyHidden, clippedAway, opacityOf, settleOpacity, copies, openModals, guardsFocus, identityFilter, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots, modalLayer };
+  return { visuallyHidden, clippedAway, opacityOf, settleOpacity, copies, openModals, guardsFocus, identityFilter, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, measureGeneratedText, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots, modalLayer };
 }

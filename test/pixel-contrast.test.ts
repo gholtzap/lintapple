@@ -184,3 +184,18 @@ test('text-contrast measures text that moves during the captures', () => auditCa
   { name: 'readable text', html: late('#333'), expected: [] },
   { name: 'pale text', html: late('#aaa'), expected: ['failed', 'failed'] },
 ]));
+
+const spots = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='4' height='4' fill='%23eee'/%3E%3C/svg%3E\")";
+const marks = (color: string) => html(`body{background:#fff ${spots}}h2{position:relative;margin:0 0 900px 24px;font:600 20px/28px system-ui;color:#222}h2 a{position:absolute;left:-24px;width:24px;opacity:.7;color:${color};text-decoration:none}h2 a::before{content:"§"}`,
+  Array.from({ length: 14 }, (_, index) => `<h2 id="part-${index}">Part ${index}<a href="#part-${index}" aria-label="Part ${index}"></a></h2>`).join(''));
+test('text-contrast measures small texts that are far apart on a long page', () => auditCases('far-marks', 'text-contrast', [
+  { name: 'readable marks', html: marks('#000'), expected: [] },
+  { name: 'pale marks', html: marks('#999'), expected: Array(14).fill('failed') },
+]));
+
+const hinted = (color: string) => html(`.field{position:relative;width:260px}input{box-sizing:border-box;width:100%;border:1px solid #777;padding:8px 12px;background:rgba(255,255,255,.3);backdrop-filter:blur(2px);font:16px/24px system-ui}input::placeholder{color:${color}}kbd{position:absolute;right:12px;top:8px;font:14px/24px system-ui;color:#222}`,
+  '<div class="field"><input aria-label="Search" placeholder="Find a page"><kbd>/</kbd></div>');
+test('text-contrast measures a placeholder beside a key hint in the same field', () => auditCases('hinted-placeholder', 'text-contrast', [
+  { name: 'readable placeholder', html: hinted('#333'), expected: [] },
+  { name: 'pale placeholder', html: hinted('rgba(54,54,54,.3)'), expected: ['failed'] },
+]));

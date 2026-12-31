@@ -46,6 +46,7 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
       return text ?? box;
     };
     const runs: Run[] = [], layers = openModals();
+    const range = document.createRange();
     for (const el of [document.body, ...descendants(document.body)]) {
       if (!(el instanceof HTMLElement) || el.matches('script, style, noscript, template, textarea, select, option')) continue;
       const nodes = [...el.childNodes].filter((node): node is Text => node instanceof Text && !!node.data.trim());
@@ -56,7 +57,7 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
       // A block without width waits for its layout. A carousel can stack all its slides before its script runs.
       if (container.getBoundingClientRect().width < 1) continue;
       for (const node of nodes) {
-        const range = document.createRange(); range.selectNodeContents(node);
+        range.selectNodeContents(node);
         for (const { left, top, right, bottom } of range.getClientRects()) {
           const line = { left, top, right, bottom };
           if (area(intersect(intersect(line, clip), page))) runs.push({ node, el, block: container, modal, line, clip });

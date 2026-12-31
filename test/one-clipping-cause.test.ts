@@ -96,6 +96,8 @@ const edit = (css: string, icon = '') => html(`a{display:inline-block;padding:8p
 test('accessible-name reads the words that CSS adds to a link', () => auditCases('generated-name', 'accessible-name', [
   { name: 'words after the icon', html: edit('i::before{content:"\\f044"}a::after{content:"Edit this page"}'), expected: [] },
   { name: 'icon only', html: edit('i::before{content:"\\f044"}'), expected: ['failed'] },
+  { name: 'section sign', html: edit('i::before{content:"§"}'), expected: [] },
+  { name: 'empty text', html: edit('i::before{content:"\\200b";padding:4px}'), expected: ['failed'] },
   { name: 'words that are hidden from screen readers', html: edit('i::before{content:"Edit this page"}', ' aria-hidden="true"'), expected: ['failed'] },
   { name: 'words that do not show', html: edit('i::before{content:"\\f044"}a::after{content:"Edit this page";display:none}'), expected: ['failed'] },
 ]));
@@ -132,4 +134,16 @@ const banner = (transform: string) => html(`.page{position:relative;overflow:hid
 test('content-clipping skips a banner that waits above its page', () => auditCases('waiting-banner', 'content-clipping', [
   { name: 'banner moved by its own height', html: banner('translateY(-100%)'), expected: [] },
   { name: 'banner that is half visible', html: banner('translateY(-14px)'), expected: ['failed'] },
+]));
+
+const amount = (attributes: string) => html('', `<input type="number" aria-label="Amount" ${attributes}>`);
+test('control-state accepts an empty value on a number field', () => auditCases('empty-number', 'control-state', [
+  { name: 'field without a number', html: amount('aria-valuenow="" min="0"'), expected: [] },
+  { name: 'value that is not a number', html: amount('aria-valuenow="many"'), expected: ['failed'] },
+]));
+
+const tags = (wrong: number) => html('p{width:130px;margin:0;overflow:hidden;white-space:nowrap;font:14px/20px system-ui}p::after{content:" (new)"}.long::after{content:" that is much longer than its box"}', Array.from({ length: 230 }, (_, index) => `<p${index === wrong ? ' class="long"' : ''}>Order ${index}</p>`).join(''));
+test('content-clipping measures the generated text of many elements', () => auditCases('many-generated-texts', 'content-clipping', [
+  { name: 'text that fits', html: tags(-1), expected: [] },
+  { name: 'one text that is cut', html: tags(150), expected: ['failed'] },
 ]));
