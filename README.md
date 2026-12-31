@@ -259,7 +259,9 @@ A translucent panel can have a background that moves or is blurred. The check ca
 
 A background can change color in an endless animation. The check measures the text on each color of this animation. It fails when the text is hard to read on one of them, and the finding gives the worst color.
 
-The backdrop of an open modal dialog changes the colors of the page behind it. The check measures this text as it looks after the dialog closes. It recognizes a modal `<dialog>` and an element with `role="dialog"` or `role="alertdialog"` and `aria-modal="true"`.
+The backdrop of an open modal dialog changes the colors of the page behind it. The check measures this text as it looks after the dialog closes. It recognizes a modal `<dialog>` and an element with `role="dialog"` or `role="alertdialog"` and `aria-modal="true"`. It also recognizes a fixed layer directly in the body that covers the window, when all other content in the body has `aria-hidden="true"` or `inert`. When such a dialog has empty focusable elements at both ends that return the focus, a hidden page behind it needs no keyboard review.
+
+A field that a user can type in fails when its text has the color of its own solid background. A user cannot see the text that they type. A placeholder in a scrolling row with faded ends is measured as it looks in the part without the fade.
 
 Text that is scrolled out of a panel has no pixels. The same is true for text under a box that stays at the end of a scrolling row, such as an arrow. This text passes when all visible text of the same color in this panel passes. It fails when at least three visible texts of the same color are in this panel and all of them fail. A mask that fades the end of a row does not change the result. Text that another fixed bar hides fully is not measured.
 

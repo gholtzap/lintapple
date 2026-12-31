@@ -14,7 +14,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.before);
     document.querySelector(rule.after);
   }
-  const { visuallyHidden, clippedAway, settleOpacity, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, modalLayer } = visibility;
+  const { visuallyHidden, clippedAway, settleOpacity, openModals, guardsFocus, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, modalLayer } = visibility;
   const roots = options?.scope && visibility.scopeRoots(options.scope);
   const inReportScope = (el: Element): boolean => {
     if (!roots) return true;
@@ -1731,6 +1731,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (worst.ratio < required) reportContrast(el, 'failed', { expectedContrastRatio: `${required}:1`, contrastRatio: Math.floor(worst.ratio * 100) / 100, fgColor: worst.text.toHexString(), bgColor: worst.stop.toHexString() });
     }
   }
+  // An editable field in the tab order, with a caret, its own solid background, and no other box on it.
+  const typedText = (el: Element) => {
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) || el.readOnly || el.disabled || el.tabIndex < 0 || el.closest('[aria-hidden="true"], [inert]')) return false;
+    const style = styleOf(el), { left, right, top, bottom } = el.getBoundingClientRect();
+    if (!/^rgb\(/.test(style.backgroundColor) || style.backgroundImage !== 'none' || clearColor(style.caretColor)) return false;
+    const inWindow = left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
+    return inWindow ? document.elementFromPoint((left + right) / 2, (top + bottom) / 2) === el : !someNear(paintedNear([boxOf(el)]), node => node !== el && !node.contains(el) && meets(boxOf(node), boxOf(el)));
+  };
   for (const [group, results] of [['failed', contrastResult.violations], ['unresolved', contrastResult.incomplete]] as const) {
     for (const result of results) for (const node of result.nodes) {
       const el = node.element, status = unsteady.has(el) ? 'unresolved' : group;
@@ -1760,6 +1768,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         // Editors use a transparent field, or a field behind the text, to receive keys. It never shows text.
         if (clearColor(field.webkitTextFillColor || field.color) || field.position !== 'static' && parseFloat(field.zIndex) < 0) continue;
         if (data.messageKey === 'emptyValue') { deferred.push({ el, required }); continue; }
+      }
+      // The engine cannot tell if text in the color of its background is hidden on purpose. In a field that a user can type in, it is an error.
+      if (status === 'unresolved' && data.messageKey === 'equalRatio' && typedText(el)) {
+        const color = new contrast.commons.color.Color().parseString(paint.webkitTextFillColor || paint.color).toHexString();
+        reportContrast(el, 'failed', { expectedContrastRatio: `${required}:1`, contrastRatio: 1, fgColor: color, bgColor: color });
+        continue;
       }
       const mixed = multipliedText(el);
       if (mixed && Number.isFinite(mixed.ratio)) {
@@ -1977,6 +1991,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     for (const { el, pseudo, data, failure } of fadedText)
       if (fades.has(el)) reportContrast(el, 'unresolved', data, 'the opacity of the text changed during the check', pseudo);
       else reportContrast(el, 'failed', failure, undefined, pseudo);
+    // A mask can fade the ends of a scrolling row. A user can scroll the field to the part that the mask does not fade.
+    const fadedEnds = (node: Element, style: CSSStyleDeclaration) => (scrolls(node, 'X') || scrolls(node, 'Y')) && /^linear-gradient\((?!.*gradient\()/.test(style.maskImage) &&
+      (style.maskImage.match(/rgb\(/g) ?? []).length > 1;
     const coversPlaceholder = (node: Element, style: CSSStyleDeclaration, content: Bounds) => {
       if (!(node instanceof HTMLElement) || node.getClientRects().length !== 1 ||
           style.backgroundImage !== 'none' || style.clipPath !== 'none' ||
@@ -2008,7 +2025,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
           if (nodeStyle.backdropFilter !== 'none') unsupported = true;
           opaqueBackdrop = coversPlaceholder(node, nodeStyle, content);
         }
-        if ((nodeStyle.display !== 'contents' && (parseFloat(nodeStyle.opacity) !== 1 || nodeStyle.maskImage !== 'none')) || nodeStyle.filter !== 'none' || nodeStyle.mixBlendMode !== 'normal') unsupported = true;
+        if ((nodeStyle.display !== 'contents' && (parseFloat(nodeStyle.opacity) !== 1 || nodeStyle.maskImage !== 'none' && !fadedEnds(node, nodeStyle))) || nodeStyle.filter !== 'none' || nodeStyle.mixBlendMode !== 'normal') unsupported = true;
       }
       if (unsupported || parseFloat(style.webkitTextStrokeWidth) > 0 || style.textShadow !== 'none' || style.filter !== 'none' || style.mixBlendMode !== 'normal') {
         reportContrast(el, 'unresolved', data, 'placeholder opacity, strokes, filters, blend modes, or text shadows need review');
@@ -2028,6 +2045,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
   } finally { contrast.teardown(); }
   readLooseCells();
-  const accessibilityCoverage = await accessibility({ elements: present, controls: semanticControls, visible, hasVisibleContent, parent, descendants, generatedTextStyles, add, engine: contrast }).finally(restoreLooseCells);
+  const accessibilityCoverage = await accessibility({ elements: present, controls: semanticControls, visible, hasVisibleContent, parent, descendants, generatedTextStyles, openModals, guardsFocus, add, engine: contrast }).finally(restoreLooseCells);
   return { findings, suppressed, accessibilityCoverage, elements: elements.length, controls: semanticControls.length, insetControls, controlContentCoverage, numericElements, alignmentGroups, radiusContracts: elements.filter(el => el.matches('[data-ui-radius]')).length };
 }

@@ -13,7 +13,7 @@ export async function findTextOverlaps(page: Page | Frame): Promise<TextOverlap[
 
 async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip: Clip) => Promise<string>): Promise<TextOverlap[]> {
   const pairs = await tools.evaluateHandle(({ visibility, painter }, maximumPairs) => {
-    const { descendants, visible, visuallyHidden, copies, parent, closest } = visibility;
+    const { descendants, visible, visuallyHidden, copies, openModals, parent, closest } = visibility;
     type Box = { left: number; top: number; right: number; bottom: number };
     type Run = { node: Text; el: HTMLElement; block: Element; modal: Element | null; line: Box; clip: Box };
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
@@ -45,14 +45,14 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
       for (let node = parent(box); node && /^(?:inline$|contents$)/.test(getComputedStyle(box).display); node = parent(node)) box = node;
       return text ?? box;
     };
-    const runs: Run[] = [];
+    const runs: Run[] = [], layers = openModals();
     for (const el of [document.body, ...descendants(document.body)]) {
       if (!(el instanceof HTMLElement) || el.matches('script, style, noscript, template, textarea, select, option')) continue;
       const nodes = [...el.childNodes].filter((node): node is Text => node instanceof Text && !!node.data.trim());
       if (!nodes.length || !visible(el) || visuallyHidden(el)) continue;
       const clip = paintArea(el);
       if (!clip) continue;
-      const container = block(el), modal = closest(el, 'dialog:modal, [aria-modal="true"]');
+      const container = block(el), modal = closest(el, 'dialog:modal, [aria-modal="true"]') ?? layers.find(layer => layer.contains(el)) ?? null;
       // A block without width waits for its layout. A carousel can stack all its slides before its script runs.
       if (container.getBoundingClientRect().width < 1) continue;
       for (const node of nodes) {
@@ -118,15 +118,17 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
         const [shown, withoutA, withoutB, again] = pixels;
         const differs = (x: Uint8ClampedArray, y: Uint8ClampedArray, i: number, limit: number) => Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2])) > limit;
         const hasB = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && differs(shown, withoutB, (y * width + x) * 4, 48);
-        let touching = 0;
+        let touching = 0, changed = 0;
         for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
           const i = (y * width + x) * 4;
           // Moving content cannot prove a collision.
-          if (again && differs(shown, again, i, 8)) return 0;
+          if (again && differs(shown, again, i, 48)) return 0;
+          if (again && differs(shown, again, i, 8)) changed++;
           if (!differs(shown, withoutA, i, 48)) continue;
           if ([-1, 0, 1].some(dy => [-1, 0, 1].some(dx => hasB(x + dx, y + dy)))) touching++;
         }
-        return touching / devicePixelRatio ** 2;
+        // The browser can paint a few edge pixels of the same text again in a slightly different shade. Movement and fades change much more.
+        return changed * 20 > touching ? 0 : touching / devicePixelRatio ** 2;
       }, { images, tools });
       const images = [await take(null), await take('a'), await take('b')];
       if (await measure(images) < 8) continue;
