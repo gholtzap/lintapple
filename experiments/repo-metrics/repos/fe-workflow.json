@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/LOUSANPANG/fe-workflow",
+ "commit": "6f599b4bb4dacdbe896c58d2e647aa7c6e3e1237",
+ "site": "fe-workflow",
+ "base": "/fe-workflow",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/fe-workflow/",
+  "/fe-workflow/docs/eslint/",
+  "/fe-workflow/docs/stylelint/",
+  "/fe-workflow/docs/standard-directory/",
+  "/fe-workflow/docs/gitlab/",
+  "/fe-workflow/docs/var/"
+ ]
+}

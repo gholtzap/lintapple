@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/appvia/terranetes",
+ "commit": "2cd218d66eaaa7dbc370fe026859440462ff358a",
+ "site": "terranetes",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/terranetes-controller/releases/",
+  "/terranetes-controller/category/workflows/",
+  "/terranetes-controller/cli/tnctl_state_clean/",
+  "/terranetes-controller/cli/tnctl_state/",
+  "/terranetes-controller/reference/contexts.terraform.appvia.io/"
+ ]
+}

@@ -1,0 +1,16 @@
+{
+ "url": "https://github.com/jimmywarting/StreamSaver.js",
+ "commit": "377891856bbe3d70535762a225a03eefd687f341",
+ "site": "StreamSaver.js",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/examples/plain-text.html",
+  "/mitm.html",
+  "/examples/saving-multiple-files.html",
+  "/examples/fetch.html",
+  "/examples/write-slowly.html"
+ ]
+}

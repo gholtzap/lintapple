@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/jhlywa/chess.js",
+ "commit": "a3c13962cc1213657baa8ff3cabc7245a3833ded",
+ "site": "chess.js",
+ "base": "/chess.js",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/chess.js/",
+  "/chess.js/v0.13.3/",
+  "/chess.js/v0.9.1/",
+  "/chess.js/v0.13.1/",
+  "/chess.js/v1.0.0-beta.9/",
+  "/chess.js/v1.3.1/"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/ONEARMY/community-platform",
+ "commit": "d37de96168af385f7faef6d1938778ada7599e55",
+ "site": "community-platform",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/supabase/",
+  "/Design/contributing-designs/",
+  "/Testing/overview/",
+  "/Testing/end-to-end/",
+  "/storybook-static/"
+ ]
+}

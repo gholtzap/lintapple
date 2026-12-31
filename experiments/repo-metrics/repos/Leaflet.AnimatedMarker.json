@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/openplans/Leaflet.AnimatedMarker",
+ "commit": "1682c6bff4998957c20c68ab715791ae4730b119",
+ "site": "Leaflet.AnimatedMarker",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

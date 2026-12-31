@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/visjs/vis-timeline",
+ "commit": "4bdd91dec528cca2618810613361b0b2e2cae11c",
+ "site": "vis-timeline",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/examples/timeline-generated/codepen.78f8b8ffa322a4473a48e5f275ad3812bb9f5078426cf3a33bcf84e58f503e03.html",
+  "/examples/timeline/styling/dayScaleWithCalendarWeek.html",
+  "/examples/timeline/peer-build.html",
+  "/examples/timeline-generated/codepen.d1889faddd898e190a3f6ccf1cdaf3d65e21fb17dfe8c9bec1dbe3861cc4d113.html",
+  "/examples/timeline-generated/codepen.40ca83e8a80f9a3cae47495cab8a02bea1b18ae2faa3e0ab998dafbb4d9f2d44.html"
+ ]
+}

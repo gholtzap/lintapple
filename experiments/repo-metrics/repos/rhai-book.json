@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/rhaiscript/book",
+ "commit": "d930d237d645a70ea821f2fbf7c63afbc4cfd3c9",
+ "site": "rhai-book",
+ "base": "/book",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/book/",
+  "/book/language/global.html",
+  "/book/start/builds/wasm.html",
+  "/book/start/builds/",
+  "/book/language/switch.html",
+  "/book/language/dynamic.html"
+ ]
+}

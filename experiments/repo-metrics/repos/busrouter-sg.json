@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/cheeaun/busrouter-sg",
+ "commit": "4812edc6bfbb16d4f505b6d769f35cb63293e291",
+ "site": "busrouter-sg",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/assets/html/",
+  "/tools/plot-polyline.html",
+  "/bus-arrival/",
+  "/assets/html/arrival.html",
+  "/busfloor/"
+ ]
+}

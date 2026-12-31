@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/BioJulia/BioTutorials",
+ "commit": "174960c52d7c29a50645bece291e497be633473c",
+ "site": "BioTutorials",
+ "base": "/BioTutorials",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/BioTutorials/",
+  "/BioTutorials/rosalind/08-prot/",
+  "/BioTutorials/cookbook/",
+  "/BioTutorials/rosalind/06-hamm/",
+  "/BioTutorials/rosalind/05-gc/",
+  "/BioTutorials/rosalind/10-cons/"
+ ]
+}

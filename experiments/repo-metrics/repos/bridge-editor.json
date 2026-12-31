@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/bridge-core/editor",
+ "commit": "ea68355c3bb518fdf15c35aec2b09fd757f228d4",
+ "site": "bridge-editor",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/changelog.html"
+ ]
+}
