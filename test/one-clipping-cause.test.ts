@@ -97,3 +97,13 @@ test('accessible-name reads the words that CSS adds to a link', () => auditCases
   { name: 'words that are hidden from screen readers', html: edit('i::before{content:"Edit this page"}', ' aria-hidden="true"'), expected: ['failed'] },
   { name: 'words that do not show', html: edit('i::before{content:"\\f044"}a::after{content:"Edit this page";display:none}'), expected: ['failed'] },
 ]));
+
+const pager = (above: number, words: [string, string], css = '') => html(`footer{font:14px/16px system-ui}div{height:${above}px}${css}`,
+  `<p>Guides</p><div></div><footer><a href="/a"><span><span>←</span><span>→</span></span>\n<span><span>${words[0]}</span>\n<span></span></span></a><a href="/b"><span><span>${words[1]}</span>\n<span></span></span><span><span>→</span><span>←</span></span></a></footer>`);
+test('target-size gives links below the window the same spacing exception', () => auditCases('pager-target', 'target-size', [
+  { name: 'wide links in the window', html: pager(0, ['Previous guide', 'Next guide']), expected: [] },
+  { name: 'wide links below the window', html: pager(3000, ['Previous guide', 'Next guide']), expected: [] },
+  { name: 'close links below the window', html: pager(3000, ['Previous guide', 'Next guide'], 'footer a{display:block}'), expected: ['failed', 'failed'] },
+  { name: 'close links in the window', html: pager(0, ['Previous guide', 'Next guide'], 'footer a{display:block}'), expected: ['failed', 'failed'] },
+  { name: 'links in lines with space', html: pager(0, ['Previous guide', 'Next guide'], 'footer a{display:block;margin-bottom:12px}'), expected: [] },
+]));

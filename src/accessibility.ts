@@ -76,18 +76,21 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
   // WCAG 2.5.8: a circle of 24px on a small target must not touch another target, or the circle of another small target.
   const spaced = (el: Element, neighbors: Element[]) => {
     const size = 24, { left, right, top, bottom } = el.getBoundingClientRect(), x = (left + right) / 2, y = (top + bottom) / 2;
-    const hit = (el.getRootNode() as Document | ShadowRoot).elementFromPoint(x, y);
-    return !!hit && el.contains(hit) && neighbors.length > 0 && neighbors.every(other => {
+    // The browser finds no element at a point outside the window. The boxes of the link give the answer there.
+    const seen = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight, hit = seen ? (el.getRootNode() as Document | ShadowRoot).elementFromPoint(x, y) : null;
+    const onTarget = seen ? !!hit && el.contains(hit) : [el, ...el.querySelectorAll('*')].some(node => [...node.getClientRects()].some(box => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom));
+    return onTarget && neighbors.length > 0 && neighbors.every(other => {
       const box = other.getBoundingClientRect();
       if (Math.hypot(x - Math.min(Math.max(x, box.left), box.right), y - Math.min(Math.max(y, box.top), box.bottom)) < size / 2) return false;
       return box.width >= size && box.height >= size || Math.hypot(x - (box.left + box.right) / 2, y - (box.top + box.bottom) / 2) >= size;
     });
   };
   // An image, or a box such as code, can be taller than the line of its link. The engine does not measure this target. A click on this box also uses the link.
-  const wrappedTarget = (el: Element) => {
-    if (!el.matches('a[href]') || ownText(el) || el.children.length !== 1) return null;
+  // The engine also gives no size when the content of a target is a little larger than the target. This content is a part of the target.
+  const wrappedTarget = (el: Element, overflow: boolean) => {
+    if (!overflow && (!el.matches('a[href]') || ownText(el) || el.children.length !== 1)) return null;
     const area = (target: Element) => {
-      const boxes = [target, ...target.querySelectorAll(':scope > img, :scope > :only-child')].map(node => node.getBoundingClientRect());
+      const boxes = [target, ...overflow && target === el ? descendants(el).filter(visible) : target.querySelectorAll(':scope > img, :scope > :only-child')].map(node => node.getBoundingClientRect());
       return { left: Math.min(...boxes.map(box => box.left)), right: Math.max(...boxes.map(box => box.right)), top: Math.min(...boxes.map(box => box.top)), bottom: Math.max(...boxes.map(box => box.bottom)) };
     };
     const size = 24, own = area(el), x = (own.left + own.right) / 2, y = (own.top + own.bottom) / 2;
@@ -144,8 +147,10 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
           visibleLabel = shown;
         }
         // The engine cuts a target into pieces when an icon covers a part of it. It then measures from the center of a thin piece.
-        if (rule.id === 'target-size' && spaced(el, close)) continue;
-        const wrapped = rule.id === 'target-size' && status === 'unresolved' ? wrappedTarget(el) : null;
+        // The content of a target is not a neighbor.
+        const content = close.length > 0 && close.every(other => el.contains(other));
+        if (rule.id === 'target-size' && !content && spaced(el, close)) continue;
+        const wrapped = rule.id === 'target-size' && status === 'unresolved' ? wrappedTarget(el, content) : null;
         if (wrapped && !wrapped.crowded) continue;
         // A child with a wrong role is an error for each parent role around it. Report it once, on the outer parent.
         if (rule.id === 'aria-required-children' && status === 'failed') {

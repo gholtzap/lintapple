@@ -6,6 +6,9 @@ const drawer = (css: string, body = '<nav><ul><li>Orders</li><li>Billing</li></u
 test('viewport-bounds reports a box that is fully outside once', () => auditCases('outside-viewport', 'viewport-bounds', [
   { name: 'drawer to the left', html: drawer('left:-300px'), expected: [failed] },
   { name: 'drawer to the right', html: drawer('left:100vw'), expected: [failed] },
+  { name: 'empty part of a transparent fixed box to the right', html: drawer('left:calc(100vw - 280px);width:100vw', '<p style="width:200px">Orders</p>'), expected: [] },
+  { name: 'painted part of a fixed box to the right', html: drawer('left:calc(100vw - 280px);width:100vw;background:#eee', '<p style="width:200px">Orders</p>'), expected: [failed] },
+  { name: 'text of a transparent fixed box to the right', html: drawer('left:calc(100vw - 280px);width:100vw', '<p style="width:340px">Orders for this month and for each month before it in this year</p>'), expected: [failed] },
   { name: 'closed drawer that slides', html: drawer('left:-300px;transition:transform .25s ease-out'), expected: [] },
   { name: 'box with a color transition', html: drawer('left:-300px;transition:color .25s'), expected: [failed] },
   { name: 'sliding box that is too far away', html: drawer('left:-340px;transition:transform .25s'), expected: [failed] },
