@@ -1314,6 +1314,19 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // A skip button can have almost no width until it has focus.
   const growsOnFocus = ({ element, bounds }: Pick<Clip, 'element' | 'bounds'>) => element.matches('a[href], button') && !element.matches(':focus-within') && (bounds.right - bounds.left < 4 || bounds.bottom - bounds.top < 4) &&
     hasFocusStyle(element, style => ['width', 'min-width', 'height', 'min-height', 'clip', 'clip-path'].some(name => style.getPropertyValue(name)));
+  // An icon can show its text while the pointer is on it. The box then hides all the text until a rule for the pointer makes the box larger.
+  const opensOnHover = (rects: Bounds[], { element, bounds }: Pick<Clip, 'element' | 'bounds'>) => {
+    const wide = rects.every(rect => rect.left >= bounds.right - 1), tall = rects.every(rect => rect.top >= bounds.bottom - 1);
+    if (!rects.length || !wide && !tall) return false;
+    const names = wide ? ['width', 'max-width'] : ['height', 'max-height'];
+    const needed = wide ? Math.max(...rects.map(rect => rect.right)) - bounds.left : Math.max(...rects.map(rect => rect.bottom)) - bounds.top;
+    const around = parent(element), area = around && clientBounds(around, 'content-box'), space = area ? wide ? area.right - area.left : area.bottom - area.top : 0;
+    return someRule(element, (selector, style) => {
+      if (!selector.includes(':hover') || selector.includes('&')) return false;
+      try { if (!element.matches(selector.replace(/:hover(?![\w-])/g, ':is(:hover, :not(:hover))'))) return false; } catch { return false; }
+      return names.some(name => { const size = style.getPropertyValue(name); return !!size && (/px$/.test(size) ? parseFloat(size) >= needed : /^[\d.]+%$/.test(size) ? space * parseFloat(size) / 100 >= needed : /^(?:auto|none|(?:max|fit)-content)$/.test(size)); });
+    });
+  };
   // A script can draw a scrollbar at the edge of the box and move the content itself.
   const hasDrawnScrollbar = ({ element }: Pick<Clip, 'element'>, axis: 'X' | 'Y') => [...element.querySelectorAll('*'), ...parent(element)?.children ?? []].some(bar => {
     if (bar === element || !bar.matches('[role="scrollbar"], [class*="scrollbar" i], [class*="ps__rail"]') || styleOf(bar).display === 'none') return false;
@@ -1605,7 +1618,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const outer = ancestor !== el && reportedCuts.get(ancestor);
       return !!outer && outer.container === tightest!.element && [...cuts].every(([edge, amount]) => outer.cuts.has(edge) && (inline || amount <= outer.cuts.get(edge)! + 1));
     });
-    if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip) || rolledOut(el, clip) || closedSection(clip) || repeatsTitle(el, clip) || growsOnFocus(clip) || wheelRow(el, clip)) && !(cuts.size === 1 && cuts.has('bottom') && fadesOut(el))) {
+    if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip) || rolledOut(el, clip) || closedSection(clip) || opensOnHover(shown, clip) || repeatsTitle(el, clip) || growsOnFocus(clip) || wheelRow(el, clip)) && !(cuts.size === 1 && cuts.has('bottom') && fadesOut(el))) {
       const before = findings.length;
       add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
       if (findings.length > before) {
@@ -2269,14 +2282,28 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // axe can report another box for text that starts with a line break, when no box is there.
   const alone = (el: Element) => { const rects: Bounds[] = el instanceof HTMLSelectElement ? [optionBounds(el)] : cutTextRects(el); return rects.length > 0 && !someNear(presentNear(rects), node => rects.some(rect => meets(boxOf(node), rect)) && !node.contains(el) && !el.contains(node) && (paints(node) || !!ownText(node).trim() && textRects(node).some(line => rects.some(rect => meets(line, rect)))) &&
     !behindModal(node, el) && !behindCard(node, el, rects) && !scrollsAway(node, el, rects) && !separated(node, el, rects)); };
+  const recolored = (el: Element) => {
+    for (let node: Element | null = el; node; node = parent(node)) {
+      const { display, filter } = styleOf(node);
+      if (display !== 'contents' && !identityFilter(filter) && /(?:brightness|contrast|grayscale|hue-rotate|invert|saturate|sepia)\(/.test(filter)) return true;
+    }
+    return false;
+  };
   const panelText = (el: Element, required: number) => {
     const color = contrast.commons.color, style = styleOf(el), rects: Bounds[] = el instanceof HTMLSelectElement ? [optionBounds(el)] : textRects(el);
     if (!(el instanceof HTMLElement) || !rects.length || style.textShadow !== 'none' || parseFloat(style.webkitTextStrokeWidth) > 0 || style.backgroundClip.includes('text')) return null;
-    // A panel can scroll. Text outside the part that shows comes into view at the same place as the other text.
-    const scroller = contextFor(el).ancestors.find(node => node !== el && !node.matches('html, body') && (scrolls(node, 'X') || scrolls(node, 'Y')));
-    const area = scroller && clientBounds(scroller), hidden = !!area && rects.some(rect => outside(area, rect, true, true).length);
+    // A panel can scroll, also inside another panel that scrolls. Text outside the part that shows comes into view at the same place as the other text.
     const near = (value: number, start: number, end: number) => Math.min(Math.max(value, start + 1), end - 1);
-    const shown = hidden ? rects.map(rect => ({ left: near(rect.left, area!.left, area!.right), right: near(rect.right, area!.left, area!.right), top: near(rect.top, area!.top, area!.bottom), bottom: near(rect.bottom, area!.top, area!.bottom) })) : rects;
+    const steps: { scroller: Element; inside: Bounds[]; shown: Bounds[] }[] = [];
+    let shown = rects;
+    for (const scroller of contextFor(el).ancestors.filter(node => node !== el && !node.matches('html, body') && (scrolls(node, 'X') || scrolls(node, 'Y')))) {
+      const area = clientBounds(scroller), inside = shown;
+      if (inside.some(rect => outside(area, rect, true, true).length)) shown = inside.map(rect => ({ left: near(rect.left, area.left, area.right), right: near(rect.right, area.left, area.right), top: near(rect.top, area.top, area.bottom), bottom: near(rect.bottom, area.top, area.bottom) }));
+      steps.push({ scroller, inside, shown });
+    }
+    // The last panel that hides a part of the text. Each panel in it moves with the text.
+    while (steps.length && steps.at(-1)!.shown === steps.at(-1)!.inside) steps.pop();
+    const scroller = steps.at(-1)?.scroller, hidden = !!scroller;
     const panels: { node: Element; layer: ReturnType<InstanceType<typeof color.Color>['parseString']> }[] = [];
     let covered = true, fade = 1;
     for (let node: Element | null = el; node; node = parent(node)) {
@@ -2288,14 +2315,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         fade *= parseFloat(own.opacity);
       }
       const generated = generatedPaints(node);
-      const box = node.getBoundingClientRect(), place = hidden && node.contains(scroller!) ? shown : rects;
+      const box = node.getBoundingClientRect(), place = steps.findLast(step => node!.contains(step.scroller))?.shown ?? rects;
       covered &&= !generated && own.backgroundImage === 'none' && (clearColor(own.backgroundColor) || !place.some(rect => outside(box, rect, true, true).length));
       if (generated && !panels.length) return null;
       if (covered && !clearColor(own.backgroundColor)) panels.push({ node, layer: new color.Color().parseString(own.backgroundColor) });
       // This filter can change each color behind the box.
       covered &&= identityFilter(own.backdropFilter);
     }
-    if (hidden && someNear(presentNear(rects), node => !node.contains(el) && !el.contains(node) && scroller!.contains(node) && rects.some(rect => meets(boxOf(node), rect)) && draws(node))) return null;
+    if (steps.some(({ scroller, inside }, index) => someNear(presentNear(inside), node => !node.contains(el) && !el.contains(node) && scroller.contains(node) && !steps[index - 1]?.scroller.contains(node) && inside.some(rect => meets(boxOf(node), rect)) && draws(node)))) return null;
     const covers = (node: Element) => !node.contains(el) && !el.contains(node) && !(hidden && scroller!.contains(node)) && draws(node);
     const stacks = shown.flatMap(rect => [rect.left + 1, (rect.left + rect.right) / 2, rect.right - 1].map(x => document.elementsFromPoint(x, (rect.top + rect.bottom) / 2)));
     // A box that ignores the pointer, or that is behind an open dialog, is not in these lists. It can be above or below the panel.
@@ -2307,10 +2334,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const text = new color.Color().parseString(style.webkitTextFillColor || style.color);
     text.alpha *= fade;
     for (const [index, { node }] of panels.entries()) {
-      if (hidden && !node.contains(scroller!)) continue;
       if (lower.some(box => node.contains(box))) return null;
+      // Nothing else in the scrolled panel is at the place of the text. Only a box outside this panel can cover it.
+      const front = hidden && scroller!.contains(node) ? scroller! : node;
       // Each other box at the place of the text must be behind the panel.
-      if (!away && stacks.some(stack => !stack.includes(node) || stack.slice(0, stack.indexOf(node)).some(covers))) return null;
+      if (!away && stacks.some(stack => !stack.includes(front) || stack.slice(0, stack.indexOf(front)).some(covers))) return null;
       // The page behind the panel has a color between black and white.
       const ends = ['#000', '#fff'].map(value => panels.slice(0, index + 1).reduceRight((below, { layer }) => color.flattenColors(layer, below), new color.Color().parseString(value)));
       const painted = ends.map(end => color.flattenColors(text, end)), ratios = ends.map((end, side) => color.getContrast(end, painted[side])), best = ratios[0] < ratios[1] ? 1 : 0;
@@ -2419,6 +2447,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const mixed = multipliedText(el) ?? grayText(el);
       if (mixed && Number.isFinite(mixed.ratio)) {
         if (mixed.ratio < required) reportContrast(el, 'failed', { expectedContrastRatio: `${required}:1`, contrastRatio: Math.floor(mixed.ratio * 100) / 100, fgColor: mixed.foreground, bgColor: mixed.background });
+        continue;
+      }
+      // axe compares the colors from before a filter. The captures show the colors that the filter paints.
+      if (status === 'failed' && !(el instanceof SVGElement) && recolored(el)) {
+        reportContrast(el, 'unresolved', { expectedContrastRatio: `${required}:1` }, 'filters or blend modes change the painted text and background colors');
         continue;
       }
       // For a shadow on several sides of the text, and after an error, axe does not give the required ratio.

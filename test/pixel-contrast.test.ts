@@ -180,7 +180,27 @@ test('text-contrast measures text through a grayscale filter', () => auditCases(
   // Red has too little contrast on white. The filter makes it dark gray.
   { name: 'text that the filter makes darker', html: gray('background:#fff;color:#f00'), expected: [] },
   { name: 'pale text', html: gray('background:#fff;color:#aaa'), expected: ['failed'] },
-  { name: 'filter on a box without a background', html: gray('color:#213547'), expected: ['unresolved'] },
+  { name: 'filter on a box without a background', html: gray('color:#213547'), expected: [] },
+  { name: 'pale text in a box without a background', html: gray('color:#aaa'), expected: ['failed'] },
+]));
+
+const toned = (filter: string, css: string, back = '#fff') => html(`html{background:${back};filter:${filter}}body{margin:0}main{padding:20px;background:${back}}p{width:max-content;${css}}`, '<main><p>Orders for this month</p></main>');
+test('text-contrast measures text on a page that a filter changes', () => auditCases('filtered-page', 'text-contrast', [
+  { name: 'readable text', html: toned('contrast(1.2) saturate(1.1)', 'color:#345'), expected: [] },
+  { name: 'pale text', html: toned('contrast(1.2) saturate(1.1)', 'color:#aaa'), expected: ['failed'] },
+  // The colors have too little contrast before the filter, and enough contrast after it.
+  { name: 'text that the filter makes darker', html: toned('contrast(3)', 'color:#7c7c7c'), expected: [] },
+  // The colors have enough contrast before the filter, and too little contrast after it.
+  { name: 'text that the filter makes paler', html: toned('contrast(3)', 'color:#7a7a7a', '#000'), expected: ['failed'] },
+  { name: 'filter that makes black and white gray', html: toned('contrast(.4)', 'color:#345'), expected: ['unresolved'] },
+  { name: 'see-through text', html: toned('contrast(1.2)', 'color:rgba(0,0,0,.8)'), expected: ['unresolved'] },
+]));
+
+// The shadows cut a gap in the underline beside each letter.
+const underlined = (color: string, size = 1.7) => html(`body{background:#fff}a{font-size:17px;color:${color};text-decoration:none;text-shadow:${[size, -size, size * 1.5, -size * 1.5].map(x => `#fff ${x}px 0 0`).join()};background:linear-gradient(${color},${color}) 0 92%/100% 1px no-repeat}`, '<p><a href="/guide">Project guide</a></p>');
+test('text-contrast measures a link with a gap in its underline', () => auditCases('underline-gap', 'text-contrast', [
+  { name: 'readable link', html: underlined('#234'), expected: [] },
+  { name: 'pale link', html: underlined('#aaa'), expected: ['failed'] },
 ]));
 
 const heading = (gradient: string) => html(`h1{margin:0;width:max-content;font-size:48px;line-height:60px;background:${gradient};background-clip:text;-webkit-text-fill-color:transparent}`, '<h1>Project plans</h1>');

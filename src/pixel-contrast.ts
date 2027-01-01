@@ -190,6 +190,16 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       if (Math.abs(el.offsetWidth - box.width) > 1) return [];
       return [new DOMRect(box.left + el.clientLeft + px('left') + px('margin-left'), box.top + el.clientTop + px('top') + px('margin-top'), px('width') + extra(['left', 'right']), px('height') + extra(['top', 'bottom']))].filter(rect => rect.width > 0 && rect.height > 0);
     };
+    // A filter changes each color of the page. The browser gives the changed color of the text. The captures need black and white that stay black and white.
+    const filtered = (color: string, filter: string): number[] => {
+      context!.clearRect(0, 0, 1, 1);
+      context!.filter = filter;
+      context!.fillStyle = color;
+      context!.fillRect(0, 0, 1, 1);
+      context!.filter = 'none';
+      return [...context!.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    };
+    const keepsEnds = (filter: string) => /^(?:(?:brightness|contrast|grayscale|hue-rotate|saturate|sepia)\([^()]*\)\s*)+$/.test(filter) && filtered('#000', filter).every(value => value <= 2) && filtered('#fff', filter).every(value => value >= 253);
     for (const [index, selector] of selectors.entries()) {
       // Generated text has no text node. A style rule repaints it.
       const pseudo = selector.match(/::(?:before|after)$/)?.[0];
@@ -252,7 +262,11 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       const ink = /^rgb\(([^)]*)\)$/.exec(style.webkitTextFillColor)?.[1], soft = !glow && !faint && !input && !pseudo && !!ink && shadows.length > 0 && style.textShadow.split(/, (?=rgb)/).every(shadow => shadow.startsWith(`rgba(${ink}, `) && / 0px 0px \d+(?:\.\d+)?px$/.test(shadow)) &&
         shadows.reduce((sum, shadow) => sum + parseFloat(/([\d.]+)\)$/.exec(shadow)?.[1] ?? '1'), 0) <= .5;
       const halo = !glow && !faint && !soft && style.textShadow !== 'none';
-      const sharp = halo && style.textShadow.split(/, (?=rgb)/).every(shadow => /^rgb\([^)]*\) -?[01]px -?[01]px 0px$/.test(shadow));
+      // A hard shadow in the background color can cut a gap in the underline beside each letter. It grows with the text.
+      const sharp = halo && style.textShadow.split(/, (?=rgb)/).every(shadow => {
+        const offsets = /^rgb\([^)]*\) (-?[\d.]+)px (-?[\d.]+)px 0px$/.exec(shadow)?.slice(1).map(offset => Math.abs(parseFloat(offset)));
+        return !!offsets && Math.max(...offsets) <= Math.max(1, parseFloat(style.fontSize) * .16);
+      });
       let plain = (style.textShadow === 'none' || glow || halo || faint || soft) && parseFloat(style.webkitTextStrokeWidth) === 0 && (gradient || !style.backgroundClip.includes('text')) &&
         (!!input || !!pseudo || ['::first-line', '::first-letter'].every(pseudo => getComputedStyle(el, pseudo).webkitTextFillColor === style.webkitTextFillColor));
       // Opacity fades the text only, when no box inside the faded group paints a background. A mask, such as the faded end of a row, can then only make text lighter.
@@ -260,6 +274,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       if (pseudo) plain &&= identityFilter(style.filter) && style.mixBlendMode === 'normal' && style.maskImage === 'none' && parseFloat(style.opacity) >= .3;
       let tucked = false;
       let opacity = placeholder || pseudo ? parseFloat(style.opacity) : 1, ownBackground = !!pseudo && (style.backgroundImage !== 'none' || !/^rgba\(.*, 0\)$/.test(style.backgroundColor)), exact = false, solid = false;
+      const filters: string[] = [];
       for (let node: Element | null = el; node && plain; node = parent(node)) {
         const effect = getComputedStyle(node);
         tucked ||= effect.position !== 'static' && parseFloat(effect.zIndex) < 0 || node instanceof HTMLElement && effect.overflowX === 'hidden' && effect.display !== 'inline' && (node.clientWidth < 1 || node.clientHeight < 1);
@@ -274,6 +289,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           if (opacity < .3) plain = false;
         }
         if (effect.textDecorationLine.includes('line-through')) plain = false;
+        else if (effect.display !== 'contents' && !identityFilter(filter) && keepsEnds(filter)) { filters.push(filter); plain &&= effect.mixBlendMode === 'normal' && effect.maskImage === 'none'; }
         else plain &&= effect.display === 'contents' || identityFilter(filter) && effect.mixBlendMode === 'normal' && (effect.maskImage === 'none' || !ownBackground);
       }
       if (!plain) continue;
@@ -281,6 +297,9 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       context!.fillStyle = style.webkitTextFillColor;
       context!.fillRect(0, 0, 1, 1);
       const color = [...context!.getImageData(0, 0, 1, 1).data];
+      // A filter can cut off strong colors. The color of see-through text is then not exact.
+      if (filters.length && color[3] * opacity < 255) continue;
+      for (const filter of filters) color.splice(0, 3, ...filtered(`rgb(${color.slice(0, 3).join()})`, filter));
       const alpha = color[3] / 255;
       color[3] *= opacity;
       // An image that loads later changes the background.

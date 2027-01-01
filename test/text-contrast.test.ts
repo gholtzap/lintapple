@@ -37,7 +37,7 @@ test('text contrast checks thresholds, compositing, states, and unknown backgrou
       {name:'placeholder opacity',html:fixture('<style>input::placeholder{color:#000;opacity:.2}</style><input placeholder="Client name">'),status:'failed',required:4.5},
       {name:'placeholder inside opacity group',html:fixture('<div style="opacity:.5"><input placeholder="Client name"></div>'),status:'failed'},
       {name:'background image',html:fixture('<p style="background-image:url(\'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22%3E%3Crect width=%221%22 height=%221%22 fill=%22white%22/%3E%3C/svg%3E\')">Text over an image</p>'),status:null},
-      {name:'filtered text',html:fixture('<p style="filter:brightness(4)">Filtered text</p>'),status:'unresolved'},
+      {name:'filtered text',html:fixture('<p style="filter:brightness(.5)">Filtered text</p>'),status:'unresolved'},
     ];
     for (const width of [390,1440]) {
       await page.setViewportSize({width,height:900});

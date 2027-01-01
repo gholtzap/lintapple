@@ -279,6 +279,8 @@ A field that a user can type in fails when its text has the color of its own sol
 
 The contrast check measures text in each script. This includes scripts with letters that join, such as Arabic. The check also measures text that a panel can scroll into view, including when the panel is in a card that hides its overflow. Text that is scrolled out of a panel has no pixels. The same is true for text under a box that stays at the end of a scrolling row, such as an arrow, and for text under a heading that sticks to the edge of the panel. This text passes when all visible text of the same color in this panel passes. It fails when at least three visible texts of the same color are in this panel and all of them fail. A mask that fades the end of a row does not change the result. Text that another fixed bar hides fully is not measured. When a user can scroll a link out from under a heading that sticks to the top of the panel, the check uses the background that the link then has.
 
+A page or a box can have a filter that changes its colors, such as `contrast(1.1)` or `hue-rotate(90deg)`. The check measures the colors that the filter paints. It can measure them when the filter keeps black as black and white as white, and the text is not see-through. Otherwise, the result stays `unresolved`.
+
 A box can have a `drop-shadow` filter. The check measures the text when the box has a solid color behind all of the text. A gradient with one color, such as the background of a tooltip with an arrow, is also a solid color.
 
 Placeholders and field values are measured in the same way as other text, also in a component with a shadow root. Text from `::before` and `::after` is measured when the check can calculate its place. When an opaque box covers a part of the text, the check measures the other part.
@@ -415,6 +417,8 @@ A box can grow in an animation to show its text letter by letter. While the anim
 The rows of a wheel, such as a date picker, are cut on purpose. The check skips them when the wheel has `role="listbox"`, its style moves the rows, and the row with `aria-selected="true"` is fully in view. The contrast of these rows is measured without the layers that fade them.
 
 A closed section, such as an accordion panel, has no height or no width. The check skips its text when a CSS rule for an open state, or a size transition, shows that the section opens. The open state can also be on a box around the section, such as `.row.open > span`. A box without a size and without this evidence still fails. The check also skips text that a scrollbar drawn by a script brings into view. This scrollbar needs `role="scrollbar"` or a class name that contains `scrollbar`, and it must be at the edge of the clipping box. A skip button that has almost no size until it has focus is also skipped, when a focus style gives it a size.
+
+A box can show only an icon until the pointer is on it. The check skips the hidden text when a CSS rule for `:hover` makes the box large enough for this text. It reports the text when the open box is still too small, or when the closed box cuts only a part of the text.
 
 When nested containers cut the same text, you get one finding. It gives the largest cut on each edge and names the container that cuts the most.
 
