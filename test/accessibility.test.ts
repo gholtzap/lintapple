@@ -257,3 +257,10 @@ test('tooltip text uses its own text role without weakening button size checks',
   await page.locator('#tip').evaluate(el => el.style.fontSize = '11px');
   assert.ok((await checkPage(page)).findings.some(f => f.rule === 'font-size' && f.selector.includes('span')), 'Tooltip text must still meet the policy.');
 }));
+
+const plot = (group: string) => html('', `<svg width="200" height="100" role="img" aria-label="Orders per day">${group}</svg>`);
+test('control-state accepts a name on a part of an SVG picture', () => auditCases('svg-part-names', 'control-state', [
+  { name: 'named group', html: plot('<g aria-label="bars"><rect width="20" height="80" fill="#246"/></g>'), expected: [] },
+  { name: 'named group with a role that has no name', html: plot('<g role="presentation" aria-label="bars"><rect width="20" height="80" fill="#246"/></g>'), expected: ['failed'] },
+  { name: 'named box without a role', html: html('', '<div aria-label="bars" style="width:20px;height:80px;background:#246"></div>'), expected: ['failed'] },
+]));
