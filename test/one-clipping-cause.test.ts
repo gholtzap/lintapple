@@ -57,6 +57,8 @@ const table = (rows: string, width = 900) => html(`.table{width:300px}.head{over
   `<div class="table"><div class="head"><div class="line" style="width:900px">${['Order', 'Customer', 'Status'].map(name => `<span>${name}</span>`).join('')}</div></div><div class="rows"><div class="line" style="width:${width}px"><span>1204</span><span>Ada</span></div></div></div>`);
 test('content-clipping accepts a table header that moves with its rows', () => auditCases('moving-header', 'content-clipping', [
   { name: 'rows that scroll', html: table(''), expected: [] },
+  { name: 'table in a box that fits', html: table('').replace('<div class="table">', '<div style="width:320px;overflow:hidden"><div class="table">') + '</div>', expected: [] },
+  { name: 'table that an outer box cuts', html: table('').replace('<div class="table">', '<div style="width:200px;overflow:hidden"><div class="table">') + '</div>', expected: ['failed', 'failed'] },
   { name: 'rows that do not scroll', html: table('.rows{overflow:hidden}'), expected: ['failed'] },
   { name: 'rows with another width', html: table('', 600), expected: ['failed'] },
   { name: 'rows at another place', html: table('.rows{margin-left:40px}'), expected: ['failed'] },

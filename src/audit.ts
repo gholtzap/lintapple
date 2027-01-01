@@ -1300,8 +1300,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }).map(arrow => arrow.getBoundingClientRect());
     return besides.some(({ right }) => Math.abs(right - box.left) < 8) && besides.some(({ left }) => Math.abs(left - box.right) < 8);
   };
+  // When an outer box also cuts the moving box, a part of the content stays hidden at each position.
+  const insideX = (inner: Element, outer: Element) => { const a = inner.getBoundingClientRect(), b = outer.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1; };
   // A box around the scrolling box cuts the same text.
-  const drawnScrollbar = (clip: Pick<Clip, 'element'>, axis: 'X' | 'Y', clips: Pick<Clip, 'element'>[]) => clips.some(inner => composedContains(clip.element, inner.element) && (hasDrawnScrollbar(inner, axis) || axis === 'X' && (followsRows(inner) || hasArrows(inner))));
+  const drawnScrollbar = (clip: Pick<Clip, 'element'>, axis: 'X' | 'Y', clips: Pick<Clip, 'element'>[]) => clips.some(inner => composedContains(clip.element, inner.element) && (hasDrawnScrollbar(inner, axis) || axis === 'X' && insideX(inner.element, clip.element) && (followsRows(inner) || hasArrows(inner))));
   // A box without content or paint can wait before the page, such as the glow of a loading bar. The page cannot scroll there.
   const paintsNothing = (el: Element) => {
     const style = styleOf(el);
