@@ -199,3 +199,12 @@ test('native title conflicts use rendered label text', async () => {
     assert.deepEqual(mismatches, []);
   } finally { await browser.close(); }
 });
+
+test('URL scans report a page problem once when a tooltip opens', async () => {
+  await mkdir(directory, { recursive: true });
+  const file = resolve(directory, 'repeated.html');
+  await writeFile(file, fixture('good').replace('</style>', '.pale{color:#999}#tip b{font-weight:400;color:#555}</style>').replace('<body>', '<body><p class="pale">Notes</p>').replace('Download review', 'Download <b>review</b>'));
+  const report = await checkUrl(pathToFileURL(file).href, { ...policy, colorSchemes: ['light'] });
+  const found = report.findings.map(item => `${item.rule} ${item.viewport!.width} ${item.state === 'initial' ? 'page' : 'tooltip'}`);
+  assert.deepEqual(found.sort(), ['text-contrast 1440 page', 'text-contrast 1440 tooltip', 'text-contrast 390 page', 'text-contrast 390 tooltip']);
+});

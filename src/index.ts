@@ -225,6 +225,7 @@ export async function checkUrl(url: string, input: Partial<Policy> = {}, { ready
   const plan = interactions === undefined ? undefined : validateInteractions(interactions);
   const browser = await launchBrowser();
   const report: UrlReport = { url, rules: ruleIds, runs: [], findings: [], summary: summarizeFindings([]) };
+  const tooltipFindings: UrlReport['findings'] = [];
   try {
     for (const viewport of policy.viewports) for (const colorScheme of policy.colorSchemes) {
       const context = await browser.newContext({ viewport, colorScheme, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 1 });
@@ -251,7 +252,7 @@ export async function checkUrl(url: string, input: Partial<Policy> = {}, { ready
           accessibilityCoverage.interactionRules = interaction.checks.length ? 'only listed interactions tested' : interaction.states.length ? 'not tested: page-state actions only' : 'not tested: empty interaction plan';
         }
         const automatic = await scanTooltips(page, policy, (page, policy) => checkPageWithTooltipPlan(page, policy, timeout, plan), createVisibility, plan);
-        findings.push(...automatic.findings);
+        tooltipFindings.push(...automatic.findings.map(f => ({ ...f, viewport: f.viewport ?? viewport, colorScheme })));
         suppressed.push(...automatic.suppressed);
         states.push(...automatic.states);
         accessibilityCoverage.tooltips = automatic.coverage;
@@ -262,6 +263,14 @@ export async function checkUrl(url: string, input: Partial<Policy> = {}, { ready
         report.runs.push({ viewport, colorScheme, frameCoverage: result.frameCoverage, elements: result.elements, controls: result.controls, insetControls: result.insetControls, controlContentCoverage: result.controlContentCoverage, numericElements: result.numericElements, alignmentGroups: result.alignmentGroups, radiusContracts: result.radiusContracts, suppressed, accessibilityCoverage, states });
         report.findings.push(...findings.map(f => ({ ...f, viewport: f.viewport ?? viewport, colorScheme })));
       } finally { await context.close(); }
+    }
+    // Each open tooltip gets a check of the full page. Keep only the problems that the page does not have at this size without the tooltip.
+    const problem = (f: UrlReport['findings'][number]) => JSON.stringify([f.rule, f.status, f.selector, f.relatedSelector, f.documentUrl, f.framePath, f.viewport?.width, f.viewport?.height, f.colorScheme]);
+    const known = new Set(report.findings.map(problem));
+    for (const finding of tooltipFindings) {
+      if (!finding.phase && known.has(problem(finding))) continue;
+      known.add(problem(finding));
+      report.findings.push(finding);
     }
     report.summary = summarizeFindings(report.findings);
     return report;

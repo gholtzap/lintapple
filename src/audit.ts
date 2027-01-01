@@ -14,7 +14,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.before);
     document.querySelector(rule.after);
   }
-  const { visuallyHidden, clippedAway, settleOpacity, openModals, guardsFocus, identityFilter, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, measureGeneratedText, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, modalLayer } = visibility;
+  const { visuallyHidden, clippedAway, opacityOf, settleOpacity, openModals, guardsFocus, identityFilter, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, measureGeneratedText, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, modalLayer } = visibility;
   const roots = options?.scope && visibility.scopeRoots(options.scope);
   const inReportScope = (el: Element): boolean => {
     if (!roots) return true;
@@ -344,16 +344,19 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const columnNumbers = new Map<Element, Map<number, boolean>>();
   const inNumericColumn = (cell: Element) => {
     const body = cell.closest('tbody, thead, tfoot, table');
-    if (!(cell instanceof HTMLTableCellElement) || !(body instanceof HTMLTableSectionElement)) return true;
+    // A script can add rows to a table without a body.
+    if (!(cell instanceof HTMLTableCellElement) || !(body instanceof HTMLTableSectionElement || body instanceof HTMLTableElement)) return true;
     let columns = columnNumbers.get(body);
     if (!columns) columnNumbers.set(body, columns = new Map());
     let numeric = columns.get(cell.cellIndex);
     if (numeric === undefined) {
-      const values = [...body.rows].flatMap(row => row.cells[cell.cellIndex]?.textContent?.trim() ?? []).filter(text => /[\p{L}\p{N}]/u.test(text) && !/^(?:n\/?a|tbd)$/i.test(text));
+      // A table without a head can have its column names in the first row.
+      const table = body instanceof HTMLTableElement ? body : body.parentElement, top = table instanceof HTMLTableElement ? table.tHead?.rows[0] ?? table.rows[0] : null;
+      const names = top && (top.parentElement?.matches('thead') || [...top.cells].every(item => item.matches('th'))) ? top : null, name = names?.cells[cell.cellIndex]?.textContent?.trim() ?? '';
+      const values = [...body.rows].filter(row => row !== names).flatMap(row => row.cells[cell.cellIndex]?.textContent?.trim() ?? []).filter(text => /[\p{L}\p{N}]/u.test(text) && !/^(?:n\/?a|tbd)$/i.test(text));
       // The numbers of the rows and years are not amounts.
       const counter = values.length > (cell.cellIndex ? 3 : 1) && values.every((text, index) => /^\d+$/.test(text) && Number(text) === Number(values[0]) + index);
       const years = values.length > 1 && values.every(text => /^(?:19|20)\d\d$/.test(text));
-      const name = body.parentElement instanceof HTMLTableElement ? body.parentElement.tHead?.rows[0]?.cells[cell.cellIndex]?.textContent?.trim() ?? '' : '';
       columns.set(cell.cellIndex, numeric = !identifierColumn.test(name) && !counter && !years && values.filter(isNumber).length * 2 > values.length);
     }
     return numeric;
@@ -1265,9 +1268,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const box = el.getBoundingClientRect();
     const vertical = edge === 'top' || edge === 'bottom';
     // The page cannot scroll toward its start, and it cannot scroll a fixed box. A grid can move its empty edge there.
-    if (edge === scrollEdge && styleOf(el).position !== 'fixed' || box.bottom <= viewport.top || box.top >= viewport.bottom || !vertical && (box.right <= viewport.left || box.left >= viewport.right) || !paintsNothing(el)) return false;
+    if (edge === scrollEdge && styleOf(el).position !== 'fixed' || (vertical ? box.bottom <= viewport.top || box.top >= viewport.bottom : box.right <= viewport.left || box.left >= viewport.right) || !paintsNothing(el)) return false;
     const crosses = (rect: Bounds) => edge === 'top' ? rect.top < viewport.top - 1 : edge === 'bottom' ? rect.bottom > viewport.bottom + 1 : edge === 'left' ? rect.left < viewport.left - 1 : rect.right > viewport.right + 1;
-    return (vertical || !!el.textContent?.trim()) && !descendants(el).some(node => visible(node) && (!paintsNothing(node) && crosses(node.getBoundingClientRect()) || textRects(node).some(crosses)));
+    // An empty row in the page flow shows nothing. An empty box with its own position can be a component without its content.
+    return (vertical || !!el.textContent?.trim() || ['static', 'relative'].includes(styleOf(el).position)) && !descendants(el).some(node => visible(node) && (!paintsNothing(node) && crosses(node.getBoundingClientRect()) || textRects(node).some(crosses)));
   };
   // A round corner button can have extra space on the side that leaves the window. Its text and icons stay in view.
   const extraSpaceOutside = (el: Element, edge: string, overflow: number) => {
@@ -1279,6 +1283,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const before = Math.min(...content.map(rect => rect.top)) - box.top, after = box.bottom - Math.max(...content.map(rect => rect.bottom));
     const [near, far] = edge === 'bottom' ? [before, after] : [after, before];
     return near >= 0 && far >= overflow && far - near >= .75 * overflow;
+  };
+  // A tooltip that is open beside its trigger on another part of the page comes into view together with the trigger.
+  const besideFarTrigger = (el: Element) => {
+    const tip = closest(el, '[role="tooltip"][id], [data-ui-overlay][id]');
+    const triggers = tip ? elements.filter(node => node.getRootNode() === tip.getRootNode() && ['aria-describedby', 'data-ui-tooltip'].some(name => node.getAttribute(name)?.split(/\s+/).includes(tip.id))) : [];
+    return triggers.length > 0 && triggers.every(trigger => { const { top, bottom } = trigger.getBoundingClientRect(); return bottom <= viewport.top || top >= viewport.bottom; });
   };
   const emptyOutside = (el: Element) => {
     const { left, right, bottom } = el.getBoundingClientRect();
@@ -1339,10 +1349,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // A box that leaves the viewport takes its content with it. Report the box, and a child only when the child goes further.
   // A box that is fully outside covers its content at any distance.
   const outsideEdges = new Map<Element, Map<string, number>>();
-  // The page scrolls toward the end of its text direction.
-  const scrollEdge = styleOf(document.documentElement).direction === 'rtl' ? 'left' : 'right';
+  // The page scrolls toward the end of its text direction. The browser takes this direction from the body, if the body has a box.
+  const scrollEdge = styleOf(document.body && styleOf(document.body).display !== 'contents' ? document.body : document.documentElement).direction === 'rtl' ? 'left' : 'right';
   let reportedOverflow = 0;
   const reportedCuts = new Map<Element, { container: Element; cuts: Map<string, number> }>();
+  // A script can move text into view and out of view, such as a headline that changes. A cut does not stay when the text moves in its container.
+  const placeIn = (el: Element, container: Element) => { const box = el.getBoundingClientRect(), outer = container.getBoundingClientRect(); return { x: box.left - outer.left, y: box.top - outer.top }; };
+  const slid: { finding: typeof findings[number]; el: Element; container: Element; x: number; y: number }[] = [];
   // A box can grow to show its text letter by letter. It does not have its final size, so it cannot prove that the text is cut.
   const growing = new Set(document.getAnimations().flatMap(({ effect, playState }) => playState === 'running' && effect instanceof KeyframeEffect && effect.target && !effect.pseudoElement &&
     effect.getKeyframes().some(frame => ['width', 'height', 'maxWidth', 'maxHeight', 'inlineSize', 'blockSize', 'maxInlineSize', 'maxBlockSize'].some(name => name in frame)) ? [effect.target] : []));
@@ -1365,11 +1378,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (generated === null && checkClipping && !counterFits(el, context))
       add('content-clipping', el, 'generated text geometry could not be measured', 'text lines inside the clipping area', 'Review the generated text and its clipping area.', undefined, { status: 'unresolved' });
     const rects = [...textRects(el), ...(generated ?? [])];
-    const escaped = new Map<string, number>();
+    const escaped = new Map<string, number>(), farTooltip = context.overlay && besideFarTrigger(el);
     for (const [rect, scrollX, scrollY, isTextRect] of ([[el.getBoundingClientRect(), context.boxScrollX, context.boxScrollY, false], ...rects.map(rect => [rect, context.textScrollX, context.textScrollY, true])] as [DOMRect, boolean, boolean, boolean][])) {
       const painted = clippedRect(rect, context.clips, el, isTextRect);
       if (painted.left >= painted.right || painted.top >= painted.bottom) continue;
-      for (const [edge, distance] of outside(viewport, painted, !scrollX, context.overlay && !scrollY))
+      for (const [edge, distance] of outside(viewport, painted, !scrollX, context.overlay && !scrollY && !farTooltip))
         if (isTextRect || !emptyEdge(el, edge) && !extraSpaceOutside(el, edge, -distance)) escaped.set(edge, Math.max(escaped.get(edge) ?? 0, -distance));
     }
     for (const ancestor of context.ancestors) if (ancestor !== el) for (const [edge, amount] of outsideEdges.get(ancestor) ?? [])
@@ -1441,7 +1454,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip) || closedSection(clip) || growsOnFocus(clip) || wheelRow(el, clip))) {
       const before = findings.length;
       add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
-      if (findings.length > before) reportedCuts.set(el, { container: tightest.element, cuts });
+      if (findings.length > before) {
+        reportedCuts.set(el, { container: tightest.element, cuts });
+        const { element: container } = tightest;
+        if (context.ancestors.some(node => node !== container && composedContains(container, node) && node instanceof HTMLElement && ['transform', 'translate', 'left', 'top', 'marginLeft', 'marginTop'].some(name => node.style[name as 'left']))) slid.push({ finding: findings[findings.length - 1], el, container, ...placeIn(el, container) });
+      }
     }
   }
   const checked = new Set(elements);
@@ -1475,6 +1492,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const own = URL.canParse(el.currentSrc) && new URL(el.currentSrc).origin === location.origin && /\.(?:avif|jpe?g|png|svg|webp)$/i.test(new URL(el.currentSrc).pathname) && !['width', 'height'].some(side => { const size = sizes.get(side); return size instanceof CSSUnitValue && size.value <= 2; });
     return !!holder && visible(holder) && (own || ['width', 'height'].some(side => { const size = sizes.get(side); return size instanceof CSSUnitValue && (size.unit === 'px' ? size.value >= 12 : size.unit === 'percent' && size.value > 0); }));
   };
+  for (let look = 0; look < 2 && slid.length; look++) {
+    await new Promise(resolve => setTimeout(resolve, 80));
+    for (const { finding, el, container, x, y } of slid) {
+      const now = placeIn(el, container), at = findings.indexOf(finding);
+      if (at >= 0 && (!el.isConnected || Math.abs(now.x - x) > .5 || Math.abs(now.y - y) > .5)) findings.splice(at, 1);
+    }
+  }
   // An image without a source, or a lazy image that has not started, is not a failed image.
   const failedImages = await Promise.all([...elements.filter(el => el instanceof HTMLImageElement && Math.max(el.offsetWidth, el.offsetHeight) > 2), ...allElements.filter(lostPicture)].filter((el): el is HTMLImageElement => el instanceof HTMLImageElement && el.complete && !el.naturalWidth && !!el.currentSrc && !visuallyHidden(el))
     .map(async el => { try { await el.decode(); return null; } catch { return el; } }));
@@ -1521,16 +1545,33 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // The browser applies the overflow of the root, or of the body, to the window. The box itself can have no height, such as with a fixed body.
   // axe then takes all text for clipped text and skips it. Give axe the area of the page as the place of this box.
   const clipping = styleOf(root).overflowX !== 'visible' || styleOf(root).overflowY !== 'visible' ? root : document.body;
-  const measure = async (context: Parameters<typeof contrast.run>[0]) => {
-    const { left, top, right, bottom } = clipping.getBoundingClientRect(), x = Math.min(left, -scrollX), y = Math.min(top, -scrollY);
-    const area = new DOMRect(x, y, Math.max(right, root.scrollWidth - scrollX, innerWidth) - x, Math.max(bottom, root.scrollHeight - scrollY, innerHeight) - y);
-    if (styleOf(clipping).overflowX !== 'visible' || styleOf(clipping).overflowY !== 'visible') Object.defineProperties(clipping, { getBoundingClientRect: { configurable: true, value: () => area }, getClientRects: { configurable: true, value: () => [area] } });
+  // One box around all boxes.
+  const union = (boxes: DOMRect[]) => {
+    const left = Math.min(...boxes.map(box => box.left)), top = Math.min(...boxes.map(box => box.top));
+    return new DOMRect(left, top, Math.max(...boxes.map(box => box.right)) - left, Math.max(...boxes.map(box => box.bottom)) - top);
+  };
+  // The boxes that are partly transparent when the engine reads the colors.
+  const faint = new Map<Element, number>();
+  const measure = async (context: Parameters<typeof contrast.run>[0], extended = new Map<Element, DOMRect>()) => {
+    for (const el of elements) { const opacity = parseFloat(getComputedStyle(el).opacity); if (opacity < 1) faint.set(el, opacity); else faint.delete(el); }
+    const places = new Map(extended);
+    if (styleOf(clipping).overflowX !== 'visible' || styleOf(clipping).overflowY !== 'visible')
+      places.set(clipping, union([extended.get(clipping) ?? clipping.getBoundingClientRect(), new DOMRect(-scrollX, -scrollY, Math.max(root.scrollWidth, innerWidth + scrollX), Math.max(root.scrollHeight, innerHeight + scrollY))]));
+    // axe takes a word that is narrower than its separate letters for the name of an icon, and skips it. Then it skips all text with the same font.
+    // Letters that join, such as in Arabic, have the same effect. The name of an icon has only ASCII letters. axe does not do this test on text with a private-use character.
+    const text = Object.getOwnPropertyDescriptor(Node.prototype, 'nodeValue')!;
+    const words = elements.flatMap(el => [...el.childNodes]).filter(node => node instanceof Text && /[^\P{L}\x00-\x7F]/u.test(node.data));
+    for (const node of words) Object.defineProperty(node, 'nodeValue', { configurable: true, get() { return `${text.get!.call(this)}\uE000`; }, set(value: string | null) { text.set!.call(this, value); } });
+    for (const [box, place] of places) Object.defineProperties(box, { getBoundingClientRect: { configurable: true, value: () => place }, getClientRects: { configurable: true, value: () => [place] } });
     try {
       return await contrast.run(context, {
         runOnly: ['color-contrast'], iframes: false, elementRef: true,
         resultTypes: ['violations', 'incomplete'],
       });
-    } finally { for (const name of ['getBoundingClientRect', 'getClientRects']) Reflect.deleteProperty(clipping, name); }
+    } finally {
+      for (const node of words) Reflect.deleteProperty(node, 'nodeValue');
+      for (const box of places.keys()) for (const name of ['getBoundingClientRect', 'getClientRects']) Reflect.deleteProperty(box, name);
+    }
   };
   // Text that never stops fading has a different color at each moment. Hold it at its faintest visible moment, so each check gives the same result.
   const held: { animation: Animation; target: Element; time: CSSNumberish; rate: number }[] = [], faintest = new Map<string, number | null>();
@@ -1554,17 +1595,57 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   let contrastResult: Awaited<ReturnType<typeof measure>>;
   try { contrastResult = await measure(document); }
   finally { for (const { animation, time, rate } of held) { animation.playbackRate = rate; animation.currentTime = time; } }
+  // A card with hidden overflow can contain a panel that scrolls. axe skips the text that is outside the card, but a user can scroll this text into the card.
+  // Measure this text with the card as large as the content of the panel.
+  const cards = new Map<Element, DOMRect>(), beyond = new Set<Element>(), words = document.createRange();
+  for (const el of elements) {
+    if (!(el instanceof HTMLElement)) continue;
+    // The box of a table cell can start in the card when its text does not.
+    const lines = [...el.childNodes].filter(node => node instanceof Text && node.data.trim()).flatMap(node => { words.selectNodeContents(node); return [...words.getClientRects()]; }).filter(line => line.width >= 1 && line.height >= 1);
+    if (!lines.length) continue;
+    const box = union(lines), outer: { card: Element; panels: Element[] }[] = [];
+    let across: Element | null = null, down: Element | null = null;
+    for (const node of contextFor(el).ancestors) {
+      const { overflowX, overflowY } = styleOf(node), place = node.getBoundingClientRect();
+      if (scrolls(node, 'X') && node.scrollWidth > node.clientWidth + 1) across = node;
+      if (scrolls(node, 'Y') && node.scrollHeight > node.clientHeight + 1) down = node;
+      const besides = overflowX !== 'visible' && (box.left >= place.right || box.right <= place.left), below = overflowY !== 'visible' && (box.top >= place.bottom || box.bottom <= place.top);
+      // No panel can scroll this text into view.
+      if (besides && !across || below && !down) { outer.length = 0; break; }
+      if ((besides || below) && node !== across && node !== down) outer.push({ card: node, panels: [across, down].filter(panel => panel !== null) });
+    }
+    for (const { card, panels } of outer) {
+      const place = cards.get(card) ?? card.getBoundingClientRect(), areas = panels.map(panel => {
+        const view = panel.getBoundingClientRect();
+        return new DOMRect(view.left - panel.scrollLeft, view.top - panel.scrollTop, panel.scrollWidth, panel.scrollHeight);
+      });
+      cards.set(card, union([place, ...areas]));
+      beyond.add(el);
+    }
+  }
+  if (beyond.size) {
+    const reported = new Set([...contrastResult.violations, ...contrastResult.incomplete].flatMap(result => result.nodes.map(node => node.element)));
+    const more = await measure({ include: [...beyond] }, cards);
+    for (const result of [...more.violations, ...more.incomplete]) result.nodes = result.nodes.filter(node => beyond.has(node.element) && !reported.has(node.element));
+    contrastResult.violations.push(...more.violations); contrastResult.incomplete.push(...more.incomplete);
+  }
   // Text that is not readable at its faintest moment has no fixed color.
   const unsteady = new Set(contrastResult.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => held.some(({ target }) => composedContains(target, el))));
   // The page can replace elements while the engine runs. Measure the new elements, because their colors can be different.
-  for (let attempt = 0, checked = elements; attempt < 3; attempt++) {
-    const fades = await settleOpacity(contrastResult.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => el.isConnected && !unsteady.has(el)));
+  for (let attempt = 0, checked = elements; attempt < 4; attempt++) {
+    const failed = contrastResult.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => el.isConnected && !unsteady.has(el)), before = new Map(faint);
+    const fades = await settleOpacity(failed);
     for (const [el, moving] of fades) if (moving) unsteady.add(el);
-    const include = [...new Set([...checked.filter(el => !el.isConnected).map(current), ...fades.keys()])].filter(el => el !== null).filter(el => !unsteady.has(el));
+    // A fade in or out can also end after the engine reads the colors and before this wait starts.
+    for (const el of failed) if (!fades.has(el) && [...before].some(([box, opacity]) => box.isConnected && composedContains(box, el) && Math.abs(parseFloat(getComputedStyle(box).opacity) - opacity) > .004)) fades.set(el, false);
+    if (attempt === 3) { for (const el of fades.keys()) unsteady.add(el); break; }
+    // The page can replace a text that fades. The result of the removed element then shows a moment of the fade.
+    const gone = [...contrastResult.violations, ...contrastResult.incomplete].flatMap(result => result.nodes.map(node => node.element)).filter(el => !el.isConnected);
+    const include = [...new Set([...[...checked.filter(el => !el.isConnected), ...gone].map(current), ...fades.keys()])].filter(el => el !== null).filter(el => el.isConnected && !unsteady.has(el)); // The page can remove an element while it fades.
     if (!include.length) break;
     setPlaces([...include.map(parent).filter(el => el !== null), ...include.flatMap(el => [el, ...descendants(el)])]);
     const again = await measure({ include });
-    for (const result of [...contrastResult.violations, ...contrastResult.incomplete]) result.nodes = result.nodes.filter(node => !include.some(el => composedContains(el, node.element)));
+    for (const result of [...contrastResult.violations, ...contrastResult.incomplete]) result.nodes = result.nodes.filter(node => node.element.isConnected && !include.some(el => composedContains(el, node.element)));
     contrastResult.violations.push(...again.violations); contrastResult.incomplete.push(...again.incomplete);
     checked = include;
   }
@@ -1577,7 +1658,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const size = parseFloat(style.fontSize) * ((el as Element & { currentCSSZoom?: number }).currentCSSZoom ?? 1);
     return size >= 24 || (parseFloat(style.fontWeight) >= 700 && size >= 56 / 3) ? 3 : 4.5;
   };
-  const reportContrast = (el: Element, status: 'failed' | 'unresolved', data: ContrastData, reason?: string, pseudo?: string) => {
+  // A script can fade text while the check calculates its color. Keep these results until the fade ends.
+  const fadedText: { el: Element; data: ContrastData; reason?: string; pseudo?: string; opacity: number }[] = [];
+  const reportContrast = (el: Element, status: 'failed' | 'unresolved', data: ContrastData, reason?: string, pseudo?: string, steady = false) => {
+    const opacity = status === 'failed' && !steady ? opacityOf(el) : 1;
+    if (opacity < 1) { fadedText.push({ el, data, reason, pseudo, opacity }); return; }
     const required = parseFloat(data.expectedContrastRatio ?? '');
     const paint = getComputedStyle(el, pseudo);
     const textColor = data.textColor ?? (el instanceof SVGElement ? paint.fill : paint.webkitTextFillColor || paint.color);
@@ -2281,7 +2366,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       } catch (error) { reportContrast(el, 'unresolved', data, `boxless text calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
     // axe does not check text that pseudo-elements paint.
-    const fadedText: { el: Element; pseudo: string; data: ContrastData; failure: ContrastData }[] = [];
     for (const el of present.filter(el => !visuallyHidden(el) && !(el instanceof SVGElement) && !el.closest(':disabled, [aria-disabled="true"]'))) {
       const style = styleOf(el);
       const ownColor = style.webkitTextFillColor || style.color;
@@ -2351,15 +2435,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
           const ratio = color.getContrast(background, blended);
           if (!Number.isFinite(ratio)) { reportContrast(el, 'unresolved', data, 'pseudo-element text color could not be parsed', pseudo); continue; }
           const failure = { ...data, contrastRatio: Math.floor(ratio * 100) / 100, fgColor: blended.toHexString(), bgColor: background.toHexString() };
-          if (ratio < required && faded) fadedText.push({ el, pseudo, data, failure });
-          else if (ratio < required) reportContrast(el, 'failed', failure, undefined, pseudo);
+          if (ratio < required) reportContrast(el, 'failed', failure, undefined, pseudo);
         } catch (error) { reportContrast(el, 'unresolved', data, `pseudo-element contrast calculation failed: ${error instanceof Error ? error.message : String(error)}`, pseudo); }
       }
     }
-    const fades = await settleOpacity(fadedText.map(item => item.el));
-    for (const { el, pseudo, data, failure } of fadedText)
-      if (fades.has(el)) reportContrast(el, 'unresolved', data, 'the opacity of the text changed during the check', pseudo);
-      else reportContrast(el, 'failed', failure, undefined, pseudo);
     // A mask can fade the ends of a scrolling row. A user can scroll the field to the part that the mask does not fade.
     const fadedEnds = (node: Element, style: CSSStyleDeclaration) => (scrolls(node, 'X') || scrolls(node, 'Y')) && /^linear-gradient\((?!.*gradient\()/.test(style.maskImage) &&
       (style.maskImage.match(/rgb\(/g) ?? []).length > 1;
@@ -2411,6 +2490,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         if (!Number.isFinite(ratio)) { reportContrast(el, 'unresolved', data, 'placeholder color could not be parsed'); continue; }
         if (ratio < required) reportContrast(el, 'failed', { ...data, contrastRatio: Math.floor(ratio * 100) / 100, fgColor: blended.toHexString(), bgColor: background.toHexString() });
       } catch (error) { reportContrast(el, 'unresolved', data, `placeholder calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
+    }
+    const fades = await settleOpacity(fadedText.map(item => item.el));
+    for (const { el, data, reason, pseudo, opacity } of fadedText) {
+      const shown = current(el);
+      if (!shown) continue;
+      if (shown === el && !fades.has(el) && Math.abs(opacityOf(el) - opacity) <= .004) reportContrast(el, 'failed', data, reason, pseudo, true);
+      // Text that the page hides at the end of a fade does not need a color.
+      else if (opacityOf(shown) > .004) reportContrast(shown, 'unresolved', { expectedContrastRatio: data.expectedContrastRatio }, 'the opacity of the text changed during the check', pseudo);
     }
   } finally { contrast.teardown(); }
   readLooseCells();

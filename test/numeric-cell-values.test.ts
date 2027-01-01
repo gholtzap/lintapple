@@ -11,6 +11,9 @@ test('numeric-alignment ignores dates, versions, addresses, and phone numbers', 
 
 const column = (values: string[]) => html('table{width:320px}td{font-variant-numeric:tabular-nums}', `<table><tbody>${values.map(value => `<tr><td>Name</td><td>${value}</td></tr>`).join('')}</tbody></table>`);
 const titled = (name: string) => column(['1.5', '1.1']).replace('<tbody>', `<thead><tr><th>Name</th><th>${name}</th></tr></thead><tbody>`);
+const topped = (name: string, values: string[]) => column(values).replace('<tbody>', `<tbody><tr><th>Name</th><th>${name}</th></tr>`);
+// The parser adds a table body. A script does not.
+const scripted = (page: string) => `${page}<script>document.querySelector('table').replaceChildren(...document.querySelectorAll('tr'))</script>`;
 test('numeric-alignment uses the column to separate versions from numbers', () => auditCases('numeric-columns', 'numeric-alignment', [
   { name: 'version column with one short version', html: column(['1.2.3', 'v2.0.1', '1.2']), expected: [] },
   { name: 'amounts with empty and missing values', html: column(['12', '', 'N/A', '-', '40']), expected: ['failed', 'failed'] },
@@ -21,6 +24,11 @@ test('numeric-alignment uses the column to separate versions from numbers', () =
   { name: 'row counter in a later column', html: column(['0', '1', '2', '3']), expected: [] },
   ...['Release', 'Version', 'file_id', 'row_id_value', 'Scope code', 'Default', 'Section changed'].map(name => ({ name: `${name} column`, html: titled(name), expected: [] })),
   { name: 'column with an amount', html: titled('Total'), expected: ['failed' as const, 'failed' as const] },
+  { name: 'identifiers below a name in the first row', html: topped('Id', ['1001', '1005', '1007']), expected: [] },
+  { name: 'amounts below a name in the first row', html: topped('Total', ['1001', '1005', '1007']), expected: ['failed', 'failed', 'failed'] },
+  { name: 'identifiers in a table without a body', html: scripted(topped('Id', ['1001', '1005', '1007'])), expected: [] },
+  { name: 'row counter in a table without a body', html: scripted(topped('Row', ['11', '12', '13', '14'])), expected: [] },
+  { name: 'amounts in a table without a body', html: scripted(topped('Total', ['1001', '1005', '1007'])), expected: ['failed', 'failed', 'failed'] },
   { name: 'years', html: column(['2018', '2017', '2017']), expected: [] },
   { name: 'amounts near a year', html: column(['2018', '2017', '950']), expected: ['failed', 'failed', 'failed'] },
   { name: 'amounts with one note', html: column(['12', '40', 'about 3']), expected: ['failed', 'failed'] },
