@@ -56,7 +56,7 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
           const matrix = el.getScreenCTM();
           const size = parseFloat(style.fontSize) * (matrix ? Math.min(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d)) : 1);
           let reason: string | null = null;
-          if (!/^(rgb|hsl|color\(|#[\da-f]|[a-z]+$)/i.test(style.fill) || style.fill.startsWith('url(') || style.fill === 'none' || style.stroke !== 'none') reason = 'SVG text needs a solid fill without a stroke';
+          if (!/^(rgb|hsl|color\(|#[\da-f]|[a-z]+$)/i.test(style.fill) || style.fill.startsWith('url(') || style.fill === 'none' || style.stroke !== 'none' && !(style.stroke === style.fill && style.strokeOpacity === style.fillOpacity)) reason = 'SVG text needs a solid fill without a stroke';
           for (let node: Element | null = el; node; node = parent(node)) {
             const effect = getComputedStyle(node);
             // The opacity of the text itself only changes its color.
@@ -66,7 +66,7 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
           const rgba = [...context.getImageData(0, 0, 1, 1).data];
           const alpha = rgba[3] / 255 * parseFloat(style.fillOpacity) * parseFloat(style.opacity);
           const declarations = Array.from(el.style, property => ({ property, value: el.style.getPropertyValue(property), priority: el.style.getPropertyPriority(property) }));
-          return { el, selector: selector(el), originalStyle: el.getAttribute('style'), declarations, painted: false, // Pixels cannot show the color of text this small. The font-size rule reports its size.
+          return { el, selector: selector(el), originalStyle: el.getAttribute('style'), declarations, painted: false, stroked: style.stroke !== 'none', // Pixels cannot show the color of text this small. The font-size rule reports its size.
             shared: size < 5 || sharesPaint(el), reason,
             rgba: [...rgba.slice(0, 3), alpha], rect: { x: bounds.x + scrollX, y: bounds.y + scrollY, width: bounds.width, height: bounds.height },
             required: size >= 24 || size >= 56 / 3 && parseFloat(style.fontWeight) >= 700 ? 3 : 4.5 };
@@ -100,6 +100,8 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
                 text.el.style.setProperty('opacity', paint === 'hidden' ? '0' : '1', 'important');
                 text.el.style.setProperty('fill', paint === 'black' ? '#000' : '#fff', 'important');
                 text.el.style.setProperty('fill-opacity', '1', 'important');
+                // A stroke in the color of the fill only makes the letters thicker.
+                if (text.stroked) text.el.style.setProperty('stroke', 'none', 'important');
               }
             }, paint);
             images.push((await screenshotPage.screenshot({ clip, fullPage: !childFrame })).toString('base64'));
@@ -167,7 +169,7 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
       } finally {
         await snapshot.evaluate(value => { for (const text of value.texts) {
           if (!text.painted) continue;
-          for (const property of ['opacity', 'fill', 'fill-opacity']) {
+          for (const property of ['opacity', 'fill', 'fill-opacity', ...text.stroked ? ['stroke'] : []]) {
             const original = text.declarations.find(declaration => declaration.property === property);
             if (original) text.el.style.setProperty(property, original.value, original.priority);
             else text.el.style.removeProperty(property);
