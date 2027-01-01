@@ -10,6 +10,10 @@ export async function waitForPageLayout(page: Page | Frame, timeout: number, tim
     const settled = await page.waitForFunction(async () => {
       await document.fonts.ready;
       await new Promise<number>(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      // A box can still slide to its place, such as a notification that a script adds after the load. Skip a long or endless movement.
+      const slides = document.getAnimations().filter(({ playState, playbackRate, timeline, effect, currentTime }) => playState === 'running' && playbackRate === 1 && timeline === document.timeline && effect instanceof KeyframeEffect &&
+        effect.getKeyframes().some(frame => ['transform', 'translate', 'left', 'right', 'top', 'bottom', 'marginLeft', 'marginRight', 'marginTop', 'marginBottom'].some(name => name in frame)) && Number(effect.getComputedTiming().endTime) - Number(currentTime) <= 1000);
+      if (slides.length) await Promise.race([Promise.allSettled(slides.map(slide => slide.finished)), new Promise(resolve => setTimeout(resolve, 1000))]);
       return true;
     }, undefined, { timeout });
     await settled.dispose();

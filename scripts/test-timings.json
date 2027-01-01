@@ -101,6 +101,7 @@
     "regression-generated-font-family.test.js": 2006,
     "regression-hidden-layout-children.test.js": 428,
     "regression-hidden-placeholders.test.js": 2383,
+    "regression-hidden-parts.test.js": 9000,
     "regression-image-controls.test.js": 1797,
     "regression-inline-client-box.test.js": 228,
     "regression-label-alternatives.test.js": 2369,
