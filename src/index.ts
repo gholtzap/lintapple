@@ -179,16 +179,18 @@ async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckO
     // The captures can take some seconds. A script can add a box that slides to its place in that time.
     await waitForSlides(page);
     fades = await page.evaluateHandle(tools => tools.createVisibility().holdFades(), tools);
+    const started = performance.now();
     const result = await page.evaluate(async ({ fades, tools, ...input }) => {
       try { return await tools.audit({ ...input, contrast: tools.contrast, accessibility: tools.accessibility, format: tools.format, visibility: tools.createVisibility(), fades: fades.targets }); }
       finally { fades.release(false); }
     },
       { tools, fades, policy, svgContrast, textOverlaps, options });
+    const auditTime = performance.now() - started;
     reusable = true;
     // Text on other text has no single background, also in the captured pixels. The overlap is the problem to fix.
     const overlapping = new Set(result.findings.filter(item => item.rule === 'text-overlap').flatMap(item => [item.selector, item.relatedSelector]));
     result.findings = result.findings.filter(item => item.rule !== 'text-contrast' || item.status !== 'unresolved' || !overlapping.has(item.selector));
-    result.findings = await measureTextContrast(page, result.findings, deadline);
+    result.findings = await measureTextContrast(page, result.findings, deadline, auditTime);
     const descendants = (parent: Frame): Frame[] => parent.childFrames().flatMap(child => [child, ...descendants(child)]);
     const path = (frame: Frame): string => {
       const parent = frame.parentFrame();

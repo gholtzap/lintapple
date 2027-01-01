@@ -142,11 +142,19 @@ export function createVisibility() {
     const width = document.documentElement.clientWidth, height = innerHeight;
     const corners = [[1, 1], [width - 2, 1], [1, height - 2], [width - 2, height - 2]].map(([x, y]) => document.elementFromPoint(x, y));
     const still = getComputedStyle(document.documentElement).overflowY === 'hidden' || document.documentElement.scrollHeight <= height;
+    const alphaOf = (style: CSSStyleDeclaration) => parseFloat(/^rgba\(.*, ([\d.]+)\)$/.exec(style.backgroundColor)?.[1] ?? '1') * parseFloat(style.opacity);
+    // The layer of the dialog can be clear, with an empty box directly below it that dims the page.
+    const dimsBelow = (layer: Element) => {
+      const below = document.elementsFromPoint(1, 1).find(other => !layer.contains(other)), box = below?.getBoundingClientRect();
+      if (!below || !box || below.contains(layer) || below.textContent?.trim() || box.left > 0 || box.top > 0 || box.right < width || box.bottom < height) return false;
+      const style = getComputedStyle(below), alpha = alphaOf(style);
+      return style.position === 'fixed' && alpha > 0 && alpha < 1;
+    };
     let dims = false;
     for (let node = corners[0]; node && !node.matches('html, body'); node = node.parentElement) {
       const box = node.getBoundingClientRect(), style = getComputedStyle(node);
       if (box.left > 0 || box.top > 0 || box.right < width || box.bottom < height) return null;
-      const alpha = parseFloat(/^rgba\(.*, ([\d.]+)\)$/.exec(style.backgroundColor)?.[1] ?? '1') * parseFloat(style.opacity);
+      const alpha = alphaOf(style);
       dims ||= alpha > 0 && alpha < 1 || style.backdropFilter !== 'none';
       if (!node.querySelector('button, a[href], [role="button"], input, select')) {
         // The layer that blurs the page and the window with its controls can be beside each other.
@@ -157,7 +165,7 @@ export function createVisibility() {
         if (panel) return panel;
         continue;
       }
-      return dims && (style.position === 'fixed' || style.position === 'absolute' && still) && corners.every(corner => node!.contains(corner)) ? node : null;
+      return (dims || dimsBelow(node)) && (style.position === 'fixed' || style.position === 'absolute' && still) && corners.every(corner => node!.contains(corner)) ? node : null;
     }
     return null;
   };

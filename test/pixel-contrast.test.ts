@@ -196,6 +196,13 @@ test('text-contrast measures text on a page that a filter changes', () => auditC
   { name: 'see-through text', html: toned('contrast(1.2)', 'color:rgba(0,0,0,.8)'), expected: ['unresolved'] },
 ]));
 
+// A close button can fade its symbol and show it on hover.
+const faint = (opacity: number, color = '#000') => html(`body{background:#fff}button{border:0;padding:0;background:none;color:${color};font:700 21px/1 system-ui;opacity:${opacity}}`, '<button aria-label="Close"><span aria-hidden="true">×</span></button>');
+test('text-contrast measures a faint symbol of a button', () => auditCases('faint-symbol', 'text-contrast', [
+  { name: 'opacity of 20%', html: faint(.2), expected: ['failed'] },
+  { name: 'opacity of 10%', html: faint(.1), expected: ['unresolved'] },
+]));
+
 // The shadows cut a gap in the underline beside each letter.
 const underlined = (color: string, size = 1.7) => html(`body{background:#fff}a{font-size:17px;color:${color};text-decoration:none;text-shadow:${[size, -size, size * 1.5, -size * 1.5].map(x => `#fff ${x}px 0 0`).join()};background:linear-gradient(${color},${color}) 0 92%/100% 1px no-repeat}`, '<p><a href="/guide">Project guide</a></p>');
 test('text-contrast measures a link with a gap in its underline', () => auditCases('underline-gap', 'text-contrast', [

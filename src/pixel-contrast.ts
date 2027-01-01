@@ -8,7 +8,7 @@ const bandPixels = 8_640_000, maximumBands = 8;
 // The time for a capture does not depend on its size. An empty area up to this limit costs less time than another capture. The browser cannot capture more than 16384 pixels in one direction.
 const emptyPixels = 2_160_000, longestSide = 16_000;
 // Slow pages keep the remaining findings unresolved instead of exceeding the page-check timeout.
-// A slow page gets more time for its captures. The page check needs the last part of its time to finish the report.
+// A slow page gets more time for its captures. The page check needs the last part of its time to finish the report. A page with more content needs a longer part.
 const timeLimit = 8000, lastPart = 1500;
 // A layer or a faded group changes the painted text color. A capture at the larger scale shows the solid part of small glyphs.
 const closeScale = 3, solidScale = 8, solidPixels = 2_160_000;
@@ -36,11 +36,11 @@ async function before<Value>(time: number, work: Promise<Value>): Promise<Value 
 const elementOf = ({ selector }: Finding) => selector.replace(/::(?:before|after)$/, '');
 
 // Measure text whose background has no computed color, such as gradients, images, and overlapping layers.
-export async function measureTextContrast(page: Page | Frame, findings: Finding[], deadline = Infinity): Promise<Finding[]> {
+export async function measureTextContrast(page: Page | Frame, findings: Finding[], deadline = Infinity, auditTime = 0): Promise<Finding[]> {
   const pending = findings.filter(item => item.rule === 'text-contrast' && item.status === 'unresolved' && item.requiredContrastRatio && !/::(?!before$|after$)/.test(item.selector));
   // Frames have no screenshot API.
   if (!pending.length || !('screenshot' in page)) return findings;
-  const last = deadline - lastPart, until = Math.min(performance.now() + timeLimit, last);
+  const last = deadline - Math.max(lastPart, auditTime / 2), until = Math.min(performance.now() + timeLimit, last);
   const results = await withTextCapture(page, async (tools, take) => {
     const reported = findings.filter(item => item.rule === 'text-contrast').map(({ selector, status, contrastRatio = 0, foreground = '', background = '' }) => ({ selector, failed: status === 'failed', ratio: contrastRatio, foreground: String(foreground), background: String(background) }));
     const first = await measureSteady(tools, take, pending, reported, { until, last }), behind = first.filter(result => result.status === 'behind').map(result => result.index);
@@ -286,7 +286,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         if (effect.display !== 'contents' && parseFloat(effect.opacity) !== 1) {
           opacity *= parseFloat(effect.opacity);
           exact ||= ownBackground;
-          if (opacity < .3) plain = false;
+          if (opacity < .18) plain = false;
         }
         if (effect.textDecorationLine.includes('line-through')) plain = false;
         else if (effect.display !== 'contents' && !identityFilter(filter) && keepsEnds(filter)) { filters.push(filter); plain &&= effect.mixBlendMode === 'normal' && effect.maskImage === 'none'; }

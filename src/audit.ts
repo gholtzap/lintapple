@@ -1595,9 +1595,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const glyphs = context.clips.some(clip => clip.y && rects.some(rect => outside(clip.bounds, rect, false, true).length)) ? [...textGlyphRects(el), ...(generated ?? [])] : rects;
     // A large negative indent hides the text of an icon button or an image link on purpose.
     const indented = parseFloat(styleOf(el).textIndent) <= -900 || iconLabel(el);
+    // A box with a picture, such as a logo, can also push its text out with its padding.
+    const pictured = context.clips.some(({ element }) => styleOf(element).backgroundImage.includes('url(') && element.textContent?.trim() === el.textContent?.trim()) &&
+      glyphs.every(rect => { const painted = clippedRect(rect, context.clips, el, true); return painted.left >= painted.right || painted.top >= painted.bottom; });
     const shown = glyphs.filter(rect => {
       const painted = clippedRect(rect, context.clips, el, true);
-      return !(indented && painted.left >= painted.right) && !context.clips.some(clip => otherState(clip, rect));
+      return !(indented && painted.left >= painted.right) && !pictured && !context.clips.some(clip => otherState(clip, rect));
     });
     // A list hides the separator at the start of each line on purpose, when the separator is completely outside.
     const marks = (generated ?? []).length > 0 && generatedTextStyles(el).every(({ text }) => /^[\s|\/·•,;:‐-―›»→>]+$/.test(text)) ? new Set(generated) : null;

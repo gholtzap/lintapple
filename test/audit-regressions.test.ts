@@ -24,6 +24,8 @@ test('display contents text receives font, contrast, and clipping checks without
   await page.setContent(shell('<p style="display:contents">Project ready</p>'));
   assert.deepEqual((await checkPage(page)).findings, []);
   await page.setContent(shell('<div style="opacity:.2"><p style="display:contents">Faint text</p></div>'));
+  assert.ok((await checkPage(page)).findings.some(f => f.rule === 'text-contrast' && f.status === 'failed'));
+  await page.setContent(shell('<div style="opacity:.1"><p style="display:contents">Faint text</p></div>'));
   assert.ok((await checkPage(page)).findings.some(f => f.rule === 'text-contrast' && f.status === 'unresolved'));
   await page.setContent(shell('<p style="display:contents;-webkit-text-fill-color:#aaa">Pale text</p>'));
   assert.ok((await checkPage(page)).findings.some(f => f.rule === 'text-contrast' && f.status === 'failed'));
