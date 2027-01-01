@@ -2,7 +2,7 @@ import type { Page, Frame, JSHandle } from 'playwright';
 import type { Policy, PageReport, InteractionPlan, InteractionReport, CheckOptions, PageCheckOptions, UrlReport, PageTools, Finding, SuppressedFinding } from './types.js';
 import policyDefaults from '../ui-policy.json' with { type: 'json' };
 export type * from './types.js';
-import { launchBrowser, openPage, waitForPageLayout } from './browser.js';
+import { launchBrowser, openPage, waitForPageLayout, waitForSlides } from './browser.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { audit } from './audit.js';
@@ -176,6 +176,8 @@ async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckO
   const tools = await takeTools(page, frame);
   let reusable = false;
   try {
+    // The captures can take some seconds. A script can add a box that slides to its place in that time.
+    await waitForSlides(page);
     const result = await page.evaluate(({ tools, ...input }) => tools.audit({ ...input, contrast: tools.contrast, accessibility: tools.accessibility, format: tools.format, visibility: tools.createVisibility() }),
       { tools, policy, svgContrast, textOverlaps, options });
     reusable = true;

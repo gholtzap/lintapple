@@ -94,6 +94,14 @@ test('text-contrast measures SVG text with a stroke in its own color', () => aud
 ]));
 
 const crossed = (css: string) => html(`p{margin:0;width:max-content}.under{color:#cbcfd7}.over{margin-top:-20px;color:#111}${css}`, '<div style="background:#f8fafc;padding:20px;font-size:16px;line-height:24px"><p class="under">Image processing</p><p class="over">Downsample</p></div>');
+const late = (end: string) => html('ul{display:flex;gap:8px;margin:0;padding:0;list-style:none;font-size:12px;line-height:14px;overflow:hidden}li{overflow:hidden;animation:fact .95s linear both}@keyframes fact{0%,95%{transform:translateY(100%)}to{transform:' + end + '}}', `<svg width="200" height="40" role="img" aria-label="Chart"><text x="4" y="24" fill="#111">Total</text></svg><div id="facts"></div><script>
+  new MutationObserver((_, observer) => { observer.disconnect(); document.querySelector('#facts').innerHTML = '<ul><li>39 stars</li><li>5 forks</li></ul>'; }).observe(document.querySelector('text'), { attributes: true });
+</script>`);
+test('content-clipping waits for a line that slides in during the SVG captures', () => auditCases('late-slide', 'content-clipping', [
+  { name: 'ends in its place', html: late('none'), expected: [] },
+  { name: 'ends below its box', html: late('translateY(60%)'), expected: ['failed', 'failed'] },
+]));
+
 test('the measurement of SVG text puts its stroke back', async () => {
   const browser = await chromium.launch();
   try {
