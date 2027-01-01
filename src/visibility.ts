@@ -130,7 +130,15 @@ export function createVisibility() {
       if (box.left > 0 || box.top > 0 || box.right < width || box.bottom < height) return null;
       const alpha = parseFloat(/^rgba\(.*, ([\d.]+)\)$/.exec(style.backgroundColor)?.[1] ?? '1') * parseFloat(style.opacity);
       dims ||= alpha > 0 && alpha < 1 || style.backdropFilter !== 'none';
-      if (!node.querySelector('button, a[href], [role="button"], input, select')) continue;
+      if (!node.querySelector('button, a[href], [role="button"], input, select')) {
+        // The layer that blurs the page and the window with its controls can be beside each other.
+        const layer = node, panel = dims && style.position === 'fixed' && [...node.parentElement?.children ?? []].find(other => {
+          const place = other.getBoundingClientRect();
+          return other !== layer && corners.every(corner => layer.contains(corner) || other.contains(corner)) && getComputedStyle(other).position === 'fixed' && !!other.querySelector('button, a[href], [role="button"], input, select') && other.contains(document.elementFromPoint((place.left + place.right) / 2, (place.top + place.bottom) / 2));
+        });
+        if (panel) return panel;
+        continue;
+      }
       return dims && (style.position === 'fixed' || style.position === 'absolute' && still) && corners.every(corner => node!.contains(corner)) ? node : null;
     }
     return null;

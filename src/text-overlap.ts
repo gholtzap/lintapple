@@ -121,7 +121,7 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
   }, maximumPairs);
   const overlaps: TextOverlap[] = [];
   let moved = false;
-  const likely: { group: number; images: string[]; seen: number; pairs: number[] }[] = [];
+  const likely: { group: number; images: string[]; seen: number; pairs: number[]; at: string[] }[] = [];
   try {
     const groups = await pairs.evaluate((value, { groupPixels, longestSide }) => {
       type Group = { clip: Clip; pairs: number[] };
@@ -156,13 +156,16 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
     // Return the number of pixels where the two texts of each pair touch, and which of the texts show.
     const measure = (group: number, indexes: number[], images: string[]) => pairs.evaluate(async (value, { area, indexes, images, tools }) => {
       const { width, height, pixels } = await tools.painter.decode(images), scale = width / area.width;
-      const [shown, withoutA, withoutB, again] = pixels;
+      // Six pictures are two complete groups from two moments.
+      const [shown, withoutA, withoutB] = pixels, again = pixels.length === 4 ? pixels[3] : null, later = pixels.length === 6 ? pixels.slice(3) : null;
       const differs = (x: Uint8ClampedArray, y: Uint8ClampedArray, i: number, limit: number) => Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2])) > limit;
       return indexes.map(index => {
         const { clip } = value[index];
         const left = Math.max(0, Math.round((clip.x - area.x) * scale)), top = Math.max(0, Math.round((clip.y - area.y) * scale));
         const right = Math.min(width, Math.round((clip.x + clip.width - area.x) * scale)), bottom = Math.min(height, Math.round((clip.y + clip.height - area.y) * scale));
-        const hasB = (x: number, y: number) => x >= left && y >= top && x < right && y < bottom && differs(shown, withoutB, (y * width + x) * 4, limitB);
+        // Letters keep their color from the first moment to the second. A background that changes does not.
+        const steady = (i: number, hidden: 1 | 2, limit: number) => !later || !differs(shown, later[0], i, 8) && differs(later[0], later[hidden], i, limit);
+        const hasB = (x: number, y: number) => x >= left && y >= top && x < right && y < bottom && differs(shown, withoutB, (y * width + x) * 4, limitB) && steady((y * width + x) * 4, 2, limitB);
         // Small text in a pale color is there to be read, but it changes the picture only a little. Large pale text, such as a word behind a title, is often decoration.
         const limitOf = (side: 'a' | 'b', without: Uint8ClampedArray) => {
           if (parseFloat(getComputedStyle(value[index][side].el).fontSize) >= 24) return 48;
@@ -171,22 +174,32 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
           return Math.min(48, Math.max(24, most / 2));
         };
         const limitA = limitOf('a', withoutA), limitB = limitOf('b', withoutB);
-        let touching = 0, changed = 0, showsA = false, showsB = false;
+        let touching = 0, changed = 0, inked = 0, showsA = false, showsB = false;
         for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
           const i = (y * width + x) * 4;
-          const inkA = differs(shown, withoutA, i, limitA);
+          const inkA = differs(shown, withoutA, i, limitA) && steady(i, 1, limitA);
           // The browser can paint an edge near the texts again in another shade. Only the pixels of the two texts show movement, and large changes beside them.
           if (again && differs(shown, again, i, inkA || differs(shown, withoutB, i, limitB) ? 8 : 48)) changed++;
           showsB ||= hasB(x, y);
+          if (inkA || hasB(x, y)) inked++;
           if (!inkA) continue;
           showsA = true;
           if ([-1, 0, 1].some(dy => [-1, 0, 1].some(dx => hasB(x + dx, y + dy)))) touching++;
         }
         // Moving content cannot prove a collision. But the browser can paint a few edge pixels of the same text again in another shade, and on Linux the difference can be large.
         // Movement and fades change many more pixels.
-        return { pixels: changed * 20 > touching ? 0 : touching / devicePixelRatio ** 2, showsA, showsB };
+        // Letters cover only a part of their place. A whole background that changes its color looks like text everywhere.
+        const everywhere = !!later && inked > (right - left) * (bottom - top) * .7;
+        return { pixels: everywhere || changed * 20 > touching ? 0 : touching / devicePixelRatio ** 2, showsA, showsB, busy: changed * 20 > touching && touching >= 8 * devicePixelRatio ** 2 };
       });
     }, { area: groups[group].clip, indexes, images, tools });
+    // The place and the opacity of the two texts of each pair.
+    const places = (indexes: number[]) => pairs.evaluate((value, { indexes, tools }) => indexes.map(index => JSON.stringify((['a', 'b'] as const).map(side => {
+      const { node, el } = value[index][side], range = document.createRange();
+      range.selectNodeContents(node);
+      const { left, top, width } = range.getBoundingClientRect();
+      return [...[left, top, width].map(Math.round), Math.round(tools.visibility.opacityOf(el) * 100), getComputedStyle(el).color];
+    }))), { indexes, tools });
     const uncovered = (indexes: number[], covered: { index: number; side: 'a' | 'b' }[]) => pairs.evaluate((value, { indexes, covered }) => indexes.filter(index => {
       const { a, b, clip } = value[index];
       return !covered.some(({ index: known, side }) => {
@@ -206,15 +219,20 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
         if (!results[position].showsA) covered.push({ index, side: 'a' });
         if (!results[position].showsB) covered.push({ index, side: 'b' });
       }
-      if (touched.length) likely.push({ group, images, seen: performance.now(), pairs: touched });
+      if (touched.length) likely.push({ group, images, seen: performance.now(), pairs: touched, at: await places(touched) });
     }
     // Transitions and carousels can cross for a moment. A second look must show the same pixels. One wait is sufficient for all pairs.
     const proven: { index: number; pixels: number }[] = [];
-    for (const { group, images, seen, pairs: indexes } of likely) {
+    for (const { group, images, seen, pairs: indexes, at } of likely) {
       const wait = seen + 400 - performance.now();
       if (wait > 0) await page.waitForTimeout(wait);
       const results = await measure(group, indexes, [...images, await take(group, null)]);
       proven.push(...indexes.map((index, position) => ({ index, pixels: results[position].pixels })).filter(({ pixels }) => pixels >= 8));
+      // A picture behind the texts can move while the texts stay in their places. The collision is then proven when the same pixels show it at two moments.
+      const busy = indexes.filter((_, position) => results[position].busy);
+      if (!busy.length || performance.now() - start > limit) continue;
+      const later = await measure(group, busy, [...images, await take(group, null), await take(group, 'a'), await take(group, 'b')]), now = await places(busy);
+      proven.push(...busy.map((index, position) => ({ index, pixels: now[position] === at[indexes.indexOf(index)] ? later[position].pixels : 0 })).filter(({ pixels }) => pixels >= 8));
     }
     moved = await pairs.evaluate(value => {
       const range = document.createRange();

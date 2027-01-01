@@ -1190,11 +1190,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   };
   // An icon button can keep its label outside its box, where no letter shows. The icon is then the content that people see.
   const iconLabel = (el: Element) => {
-    const button = closest(el, 'button, a[href], [role="button"]');
+    const button = closest(el, 'button, a[href], [role="button"], summary');
     if (!button || !['hidden', 'clip'].includes(styleOf(button).overflowX)) return false;
     const box = clientBounds(button), rects = textRects(el), width = box.right - box.left;
     const beside = (rect: Bounds) => rect.left >= box.right - 1 || rect.right <= box.left + 1 || rect.top >= box.bottom - 1 || rect.bottom <= box.top + 1;
     if (!rects.length || width > (box.bottom - box.top) * 1.5 || !rects.every(beside)) return false;
+    // A summary can show only its triangle.
+    if (button instanceof HTMLElement && button.matches('summary') && styleOf(button).display === 'list-item' && styleOf(button).listStyleType !== 'none' && !['none', '""'].includes(getComputedStyle(button, '::marker').content)) return true;
     return ['::before', '::after'].some(pseudo => {
       const style = getComputedStyle(button, pseudo);
       return !['none', 'normal'].includes(style.content) && style.display !== 'none' && style.visibility === 'visible' && parseFloat(style.opacity) > 0 && parseFloat(style.width) >= 8 && parseFloat(style.height) >= 8 && (style.maskImage !== 'none' || style.backgroundImage !== 'none');
@@ -1253,19 +1255,25 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // A closed drawer waits outside the viewport. A transform moves it by its own size, or a CSS rule for its open state moves it back.
   const movedByRule = (el: Element) => openedByRule(el, style => /translate|matrix/.test(style.transform) || ['translate', 'left', 'right', 'top', 'bottom', 'inset-inline-start', 'inset-inline-end'].some(name => style.getPropertyValue(name)));
   // A short box can fade its last row and show a control for the other rows. The user reads this row after the box opens.
-  const fadesOut = (el: Element) => {
+  const fadesOut = (el: Element, faded = false) => {
     const lines = textRects(el), last = lines.at(-1);
     if (!last) return false;
     for (let box = parent(el); box && box !== document.body; box = parent(box)) {
       if (!/hidden|clip/.test(styleOf(box).overflowY)) continue;
       const { left, right, top, bottom } = box.getBoundingClientRect();
-      if (last.bottom <= bottom + 1 || last.top >= bottom || !parent(box)) return false;
+      if (!faded && last.bottom <= bottom + 1 || !parent(box)) return false;
       const near = [...box.children, ...parent(box)!.children].filter(node => node !== box && !node.contains(el));
       const fade = near.find(node => {
         const area = node.getBoundingClientRect(), { backgroundImage, position } = styleOf(node);
         return position !== 'static' && /^linear-gradient\((?!.*gradient\()(?=.*rgba\(.*, 0\)).*rgb\(/.test(backgroundImage) && area.top > top && area.top < bottom && area.bottom >= bottom - 1 && area.left <= Math.max(left, last.left) + 1 && area.right >= Math.min(right, last.right) - 1;
       });
-      return !!fade && near.some(node => [node, ...descendants(node)].some(item => visible(item) && !!item.textContent?.trim() && (item.matches('a, button, summary, label, [role="button"]') || styleOf(item).cursor === 'pointer') && Math.abs(item.getBoundingClientRect().top - bottom) < 80));
+      if (!fade || faded && last.bottom <= fade.getBoundingClientRect().top) return false;
+      return near.some(node => [node, ...descendants(node)].some(item => {
+        if (!visible(item) || !item.matches('a, button, summary, label, [role="button"]') && styleOf(item).cursor !== 'pointer') return false;
+        const place = item.getBoundingClientRect();
+        // A control without text, such as an arrow, belongs to the box when it is a wide row directly below.
+        return item.textContent?.trim() ? Math.abs(place.top - bottom) < 80 : !!item.querySelector('svg, img') && Math.abs(place.top - bottom) < 8 && place.width > (right - left) / 2;
+      }));
     }
     return false;
   };
@@ -1782,7 +1790,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const reportContrast = (el: Element, status: 'failed' | 'unresolved', data: ContrastData, reason?: string, pseudo?: string, steady = false) => {
     const opacity = status === 'failed' && !steady ? opacityOf(el) : 1;
     if (opacity < 1) { fadedText.push({ el, data, reason, pseudo, opacity }); return; }
-    if (!pseudo && fadesOut(el)) return;
+    if (!pseudo && (fadesOut(el) || fadesOut(el, true))) return;
     const required = parseFloat(data.expectedContrastRatio ?? '');
     const paint = getComputedStyle(el, pseudo);
     const textColor = data.textColor ?? (el instanceof SVGElement ? paint.fill : paint.webkitTextFillColor || paint.color);
@@ -2513,7 +2521,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const pseudos = [
         // Private-use characters are icon font glyphs, not text.
         ...generatedTextStyles(el).filter(({ text }) => !/^[\s\uE000-\uF8FF\u{F0000}-\u{10FFFD}]*$/u.test(text) && (!symbols(text) || namesSymbol(el))).map(({ pseudo, style, text }) => ({ pseudo, style, symbol: symbols(text) })),
-        ...(hasTextMarker(el, style) ? [{ pseudo: '::marker', style: getComputedStyle(el, '::marker'), symbol: false }] : []),
+        // A marker without a letter or a number, such as an asterisk, is a bullet.
+        ...(hasTextMarker(el, style) && !/^"[^"\p{L}\p{N}\\]*"$/u.test(getComputedStyle(el, '::marker').content) ? [{ pseudo: '::marker', style: getComputedStyle(el, '::marker'), symbol: false }] : []),
         ...(['block', 'list-item', 'inline-block', 'flow-root', 'table-cell', 'table-caption'].includes(style.display) && textRects(el).length ? ['::first-letter', '::first-line'] : [])
           .map(pseudo => ({ pseudo, style: getComputedStyle(el, pseudo), symbol: false }))
           .filter(({ style }) => (style.webkitTextFillColor || style.color) !== ownColor),

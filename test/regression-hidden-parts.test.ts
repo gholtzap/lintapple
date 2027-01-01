@@ -122,6 +122,56 @@ test('the measurement on a dark page leaves its style sheets and background', as
   } finally { await browser.close(); }
 });
 
+const fold = (button: string) => html('.code{position:relative;width:300px;background:#f6f6f7;margin:0 0 60px}pre{height:72px;overflow:hidden;margin:0;font-size:16px;line-height:24px;color:#222}.mask{position:absolute;left:0;right:0;top:36px;height:36px;background:linear-gradient(-180deg,rgba(0,0,0,0) 0%,#f6f6f7 100%)}.open{position:absolute;left:0;top:72px;height:36px}svg{display:block;margin:auto}', `<div class="code"><pre><span>first row</span>\n<span>second row</span>\n<span>third row</span>\n<span>fourth row</span>\n<span>fifth row</span></pre><div class="mask"></div>${button}</div>`);
+const arrow16 = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m2 5 6 6 6-6" fill="none" stroke="#111"/></svg>';
+test('a folded code block with an arrow below it has no cut text', () => auditCases('fold', 'content-clipping', [
+  { name: 'arrow row', html: fold(`<div class="open" style="width:300px;cursor:pointer">${arrow16}</div>`), expected: [] },
+  { name: 'no control', html: fold(''), expected: ['failed', 'failed'] },
+  { name: 'small icon beside the box', html: fold(`<div class="open" style="width:16px;cursor:pointer">${arrow16}</div>`), expected: ['failed', 'failed'] },
+]));
+test('text-contrast skips the faded rows of a folded code block', () => auditCases('fold-contrast', 'text-contrast', [
+  { name: 'arrow row', html: fold(`<div class="open" style="width:300px;cursor:pointer">${arrow16}</div>`), expected: [] },
+  { name: 'pale first row', html: fold(`<div class="open" style="width:300px;cursor:pointer">${arrow16}</div>`).replace('<span>first', '<span style="color:#bbb">first'), expected: ['failed'] },
+]));
+
+const summary = (css: string) => html(`summary{width:16px;height:24px;overflow:hidden;white-space:nowrap;line-height:24px;${css}}`, '<details><summary>Details of this item</summary><p>More</p></details>');
+test('a summary can show only its triangle', () => auditCases('triangle', 'content-clipping', [
+  { name: 'triangle only', html: summary(''), expected: [] },
+  { name: 'a part of the text', html: summary('width:60px'), expected: ['failed'] },
+  { name: 'no triangle', html: summary('list-style:none'), expected: ['failed'] },
+]));
+
+const bullets = (type: string) => html(`ul,ol{padding-left:40px}li::marker{color:#ccc${type}}`, '<ul><li>Apples</li></ul>');
+test('text-contrast does not read a bullet as text', () => auditCases('bullets', 'text-contrast', [
+  { name: 'asterisk', html: bullets(';content:"\u2217 "'), expected: [] },
+  { name: 'path', html: bullets(';content:"./"'), expected: [] },
+  { name: 'word', html: bullets(';content:"Step "'), expected: ['failed'] },
+  { name: 'number', html: bullets('').replaceAll('ul>', 'ol>'), expected: ['failed'] },
+]));
+
+const consent = (color: string, text = '#111') => html(`body{min-height:1200px}p{color:${color}}.layer{position:fixed;inset:0;background:rgba(255,255,255,.7);backdrop-filter:blur(4px)}aside{position:fixed;left:0;right:0;bottom:0;padding:20px;background:#fff;color:${text}}button{color:#111;margin:8px}header{position:sticky;top:0;background:rgba(255,255,255,.7);backdrop-filter:blur(8px)}`, '<header><p>Product news</p></header><div><div class="layer"></div><aside>We use cookies. <button>Accept</button></aside></div>');
+test('text-contrast reads the page behind a cookie window as it looks without the window', () => auditCases('consent', 'text-contrast', [
+  { name: 'dark page text', html: consent('#555'), expected: [] },
+  { name: 'pale page text', html: consent('#bbb'), expected: ['failed'] },
+  { name: 'pale text in the window', html: consent('#555', '#bbb'), expected: ['failed'] },
+]));
+
+test('the measurement behind a window does not start the animation of the window again', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const style = '@keyframes rise{from{opacity:0;transform:translateY(100%)}}p{color:#555}header{position:sticky;top:0;background:rgba(255,255,255,.7);backdrop-filter:blur(8px)}.layer{position:fixed;inset:0;background:rgba(255,255,255,.7);backdrop-filter:blur(4px);transition:opacity 9s}.window{position:fixed;left:0;right:0;bottom:0;padding:20px;background:#fff;color:#111;animation:rise .2s both;transition:opacity 9s}';
+    for (const [name, role] of [['cookie window', ''], ['dialog', 'role="dialog" aria-modal="true" aria-label="Cookies"']]) {
+      await page.setContent(html(style, `<header><p>Product news</p></header><div><div class="layer"></div><div class="window" ${role}>We use cookies. <button>Accept</button></div></div>`));
+      // A restarted animation and a new transition are new objects.
+      const known = await page.evaluateHandle(async () => { await Promise.all(document.getAnimations().map(animation => animation.finished)); return document.getAnimations(); });
+      const contrast = (await checkPage(page)).findings.filter(item => item.rule === 'text-contrast');
+      assert.deepEqual(contrast, [], name);
+      assert.deepEqual(await known.evaluate(before => { const now = document.getAnimations(); return [before.length, now.length, now.every(animation => before.includes(animation))]; }), [1, 1, true], name);
+    }
+  } finally { await browser.close(); }
+});
+
 test('the measurement of SVG text puts its stroke back', async () => {
   const browser = await chromium.launch();
   try {
