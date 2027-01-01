@@ -239,7 +239,7 @@ The first rule that matches a group supplies its alignment and item selectors. N
 
 ## Text contrast of symbols and empty fields
 
-A symbol, such as `☆` or `✓`, must have a contrast of at least 3:1 when it is the only content of a control, or when it has a `title`, an `aria-label`, or `role="img"`. Other symbols are decoration, such as a separator or an arrow beside text. The check skips them and emoji. An empty field is checked with its text color. A transparent field is skipped.
+A symbol, such as `☆` or `✓`, must have a contrast of at least 3:1 when it is the only content of a control, or when it has a `title`, an `aria-label`, or `role="img"`. An icon font can draw an icon for a private character, or for a word such as `help`. The check measures such an icon in the same way. Other symbols are decoration, such as a separator or an arrow beside text. The check skips them and emoji. An empty field is checked with its text color. A transparent field is skipped.
 
 The `control-state` check fails an `aria-label` on an empty element without a role, because a screen reader can skip it. It ignores the attribute when the element has text, because a screen reader reads this text.
 
@@ -291,7 +291,7 @@ A text shadow with an opacity of 30% or less is measured as a part of the backgr
 
 A script can fade text in. When text with low contrast is partly transparent, the check waits up to 1.5 seconds for the end of the fade and measures the text again. Text can also fade in and out without end. The check then measures the text at its faintest visible moment. The text passes when it is readable at this moment. If not, it stays `unresolved`.
 
-The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, backgrounds that move fast, images that do not load, covered text, struck-through text, text with exactly the color of its background, other text shadows, strokes, other filters, other blend modes, and opacity below 18%. Text in child frames also stays `unresolved`. On slow pages, the measurement stops after about eight seconds, or shortly before the time limit of the page (earlier on a page with much content), and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. For fields, a temporary style sheet changes the text color. The measurement does not change elements or layout. It changes the `loading` attribute of a lazy image behind the text for a short time.
+The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, backgrounds that move fast, images that do not load, covered text, struck-through text, text with exactly the color of its background, other text shadows, strokes, other filters, other blend modes, and opacity below 18%. Text in child frames also stays `unresolved`. On slow pages, the measurement stops after about eight seconds, or shortly before the time limit of the page (earlier on a page with slow captures), and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. For fields, a temporary style sheet changes the text color. The measurement does not change elements or layout. It changes the `loading` attribute of a lazy image behind the text for a short time.
 
 ## Text painted on other text
 

@@ -1960,6 +1960,15 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // The background behind one part of an element, when no other box paints there.
   const boxBackground = (el: Element, bounds: Bounds, inside = false) =>
     someNear(paintedNear([bounds]), node => meets(boxOf(node), bounds) && !node.contains(el) && (inside || !el.contains(node))) ? null : layeredBackground(el, [bounds]);
+  // A faded element can be on a box beside it, such as a card below the link in its corner.
+  const besideBackground = (behind: Element, bounds: Bounds, faded: Element) => {
+    const near = [...paintedNear([bounds])].filter(node => meets(boxOf(node), bounds) && !node.contains(behind) && !faded.contains(node));
+    if (!near.length) return layeredBackground(behind, [bounds]);
+    const [card] = near;
+    if (near.length > 1 || !behind.contains(card) || outside(boxOf(card), bounds, true, true).length || !(card.compareDocumentPosition(faded) & Node.DOCUMENT_POSITION_FOLLOWING)) return null;
+    for (let node: Element | null = card; node && node !== behind; node = parent(node)) if (styleOf(node).zIndex !== 'auto') return null;
+    return layeredBackground(card, [bounds]);
+  };
   // The place of a positioned label, such as the language name in the corner of a code block.
   const generatedBox = (el: Element, style: CSSStyleDeclaration): Bounds | null => {
     const { a, b, c, d } = transformFor(el);
@@ -2355,9 +2364,28 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   };
   // A separator or an arrow beside text is decoration. A symbol that is the only content of a control, or that has a name, must reach 3:1.
   const symbols = (text: string) => !!text.trim() && !/[\p{L}\p{N}*]/u.test(text);
+  // An icon font can draw one icon for a word, such as "help". The icon is as wide as one letter of the font.
+  const iconWords = new Map<string, boolean>();
+  let letterContext: CanvasRenderingContext2D | null = null;
+  const iconWord = (el: Element) => {
+    const word = ownText(el).trim();
+    if (!/^[a-z][a-z0-9_]+$/.test(word) || el.matches('input, textarea, select')) return false;
+    const { fontFamily, fontWeight, fontVariantLigatures } = styleOf(el), key = `${fontWeight} ${fontFamily} ${word}`;
+    if (fontVariantLigatures === 'none') return false;
+    let icon = iconWords.get(key);
+    if (icon === undefined) {
+      letterContext ??= document.createElement('canvas').getContext('2d')!;
+      letterContext.font = `${fontWeight} 30px ${fontFamily}`;
+      const width = letterContext.measureText(word).width, letters = [...word].reduce((sum, letter) => sum + letterContext!.measureText(letter).width, 0);
+      icon = width > 0 && width <= 45 && (letters === 0 || width < letters * .7);
+      iconWords.set(key, icon);
+    }
+    return icon;
+  };
   const namesSymbol = (el: Element) => {
     const control = closest(el, 'a[href], button, summary, [role="button"], [role="link"], [role="tab"], [role^="menuitem"]');
-    return el.matches('[title], [aria-label], [role="img"]') || !!control && !/[\p{L}\p{N}*]/u.test(control.textContent ?? '');
+    const words = control?.textContent?.trim() ?? '';
+    return el.matches('[title], [aria-label], [role="img"]') || !!control && (!/[\p{L}\p{N}*]/u.test(words) || words === ownText(el).trim() && iconWord(el));
   };
   // axe skips symbols and empty fields. Their colors are measurable.
   const deferred: { el: Element; required: number }[] = [];
@@ -2476,6 +2504,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       }
       reportContrast(el, status, layered ? { expectedContrastRatio: `${required}:1` } : data, layered ? 'fixed and scrolling boxes share the place of the text' : unsteady.has(el) ? 'the opacity of the text keeps changing' : check?.message ?? node.failureSummary);
     }
+  }
+  // axe skips the words of an icon font.
+  for (const el of present) {
+    if (axeReported.has(el) || !(el instanceof HTMLElement) || !iconWord(el)) continue;
+    axeReported.add(el);
+    if (textRects(el).length && visible(el) && !visuallyHidden(el) && !el.closest(':disabled, [aria-disabled="true"]') && !cutAway(el) && namesSymbol(el)) deferred.push({ el, required: 3 });
   }
   // axe measures text colors before filters and blend modes repaint them.
   for (const el of present) {
@@ -2604,8 +2638,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const style = styleOf(el);
       const ownColor = style.webkitTextFillColor || style.color;
       const pseudos = [
-        // Private-use characters are icon font glyphs, not text.
-        ...generatedTextStyles(el).filter(({ text }) => !/^[\s\uE000-\uF8FF\u{F0000}-\u{10FFFD}]*$/u.test(text) && (!symbols(text) || namesSymbol(el))).map(({ pseudo, style, text }) => ({ pseudo, style, symbol: symbols(text) })),
+        ...generatedTextStyles(el).filter(({ text }) => !!text.trim() && (!symbols(text) || namesSymbol(el))).map(({ pseudo, style, text }) => ({ pseudo, style, symbol: symbols(text) })),
         // A marker without a letter or a number, such as an asterisk, is a bullet.
         ...(hasTextMarker(el, style) && !/^"[^"\p{L}\p{N}\\]*"$/u.test(getComputedStyle(el, '::marker').content) ? [{ pseudo: '::marker', style: getComputedStyle(el, '::marker'), symbol: false }] : []),
         ...(['block', 'list-item', 'inline-block', 'flow-root', 'table-cell', 'table-caption'].includes(style.display) && textRects(el).length ? ['::first-letter', '::first-line'] : [])
@@ -2653,7 +2686,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
             const behind = faded ? parent(faded) : box;
             if (!base && !positioned && box && behind) {
               const { left, right, top, bottom } = box.getBoundingClientRect(), marker = pseudo === '::marker' ? 2 * parseFloat(style.fontSize) : 0;
-              if (right > left && bottom > top) base = boxBackground(behind, { left: left - marker, right: right + marker, top, bottom });
+              const place = { left: left - marker, right: right + marker, top, bottom };
+              if (right > left && bottom > top) base = faded ? besideBackground(behind, place, faded) : boxBackground(behind, place);
             }
             if (!base && !faded && box === document.body && styleOf(document.documentElement).backgroundImage === 'none') {
               base = new color.Color().parseString(styleOf(document.documentElement).backgroundColor);
