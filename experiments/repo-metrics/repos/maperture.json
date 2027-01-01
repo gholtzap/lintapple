@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/stamen/maperture",
+ "commit": "fb6ce2692ceb1c7a799b7198c7c7bbf80b1a88cf",
+ "site": "maperture",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/"
+ ]
+}

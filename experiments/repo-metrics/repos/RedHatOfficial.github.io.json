@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/RedHatOfficial/RedHatOfficial.github.io",
+ "commit": "4b08ad16805eb85584c9a5fd0a2fcc56fa9d8219",
+ "site": "RedHatOfficial.github.io",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

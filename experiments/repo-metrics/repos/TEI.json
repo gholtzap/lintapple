@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/TEIC/TEI",
+ "commit": "347c64fac3fa1a64ade0d8d1842813d4b8f7acec",
+ "site": "TEI",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/examples-org.html",
+  "/ref-msItem.html",
+  "/ref-model.specDescLike.html",
+  "/ref-when.html",
+  "/examples-space.html"
+ ]
+}

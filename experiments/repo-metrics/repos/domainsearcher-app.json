@@ -1,0 +1,15 @@
+{
+ "url": "https://github.com/vasilytrofimchuk/domainsearcher-app",
+ "commit": "5ab4562f68547b58fbd43c794c52fc249008ba05",
+ "site": "domainsearcher-app",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/terms.html",
+  "/guide.html",
+  "/privacy.html"
+ ]
+}

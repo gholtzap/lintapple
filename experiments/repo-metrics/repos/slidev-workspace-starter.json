@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/leochiu-a/slidev-workspace-starter",
+ "commit": "f3a61b34a454ad922ba909e80ffeeb00a10b6bf1",
+ "site": "slidev-workspace-starter",
+ "base": "/slidev-workspace-starter",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/slidev-workspace-starter/",
+  "/slidev-workspace-starter/slidev-starter-1/",
+  "/slidev-workspace-starter/slidev-starter-2/"
+ ]
+}

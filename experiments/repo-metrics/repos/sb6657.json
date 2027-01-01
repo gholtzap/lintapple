@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/sb6657-cn/sb6657",
+ "commit": "e693ce3c9d06168ee87c41bf457840aa3058ce1b",
+ "site": "sb6657",
+ "base": "/sb6657",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/sb6657/"
+ ]
+}

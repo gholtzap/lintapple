@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/imjuni/ctix",
+ "commit": "a9696a204b5a8eed66bbf33780edcb4b3b55f9fd",
+ "site": "ctix",
+ "base": "/ctix",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/ctix/",
+  "/ctix/usage/remove-command.html",
+  "/ctix/api/modules.html",
+  "/ctix/usage/create-command.html",
+  "/ctix/usage/single-command.html",
+  "/ctix/extra/migration-guilde.html"
+ ]
+}

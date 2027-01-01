@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/Furry-Xiyi/WinUIonWeb",
+ "commit": "d933e455d61c408e91f0fa2de89be05c12318978",
+ "site": "WinUIonWeb",
+ "base": "/WinUIonWeb",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/WinUIonWeb/"
+ ]
+}

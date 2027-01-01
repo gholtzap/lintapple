@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/hovinhthanh7893/portfolio",
+ "commit": "0283601ad9e7cc90ac1cee6a1e6ab0235a486d50",
+ "site": "portfolio",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}
