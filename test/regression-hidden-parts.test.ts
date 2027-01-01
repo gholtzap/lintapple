@@ -77,6 +77,8 @@ test('text-contrast leaves a skip link that waits above a fixed bar', () => audi
 const rates = (values: string[], css = '') => html(`table{border-collapse:collapse;font-variant-numeric:tabular-nums}td{padding:4px}${css}`, `<table><tbody>${values.map(value => `<tr><td>${value}</td><td>Liquid</td></tr>`).join('')}</tbody></table>`);
 test('numeric-alignment accepts numbers that all fill their column', () => auditCases('even-column', 'numeric-alignment', [
   { name: 'same width', html: rates(['286.95', '288.15', '292.25']), expected: [] },
+  { name: 'line number of a code block', html: html('td{padding:0}', '<table><tbody><tr><td><pre>1</pre></td><td><pre><code>mail from: user</code></pre></td></tr></tbody></table>'), expected: [] },
+  { name: 'number in a pre beside text', html: html('td{padding:0}', '<table><tbody><tr><td><pre>1</pre></td><td>Liquid</td></tr></tbody></table>'), expected: ['failed'] },
   { name: 'one short number', html: rates(['286.95', '288.15', '92.25']), expected: ['failed', 'failed', 'failed'] },
   { name: 'space after the numbers', html: rates(['286.95', '288.15', '292.25'], 'td{width:200px}'), expected: ['failed', 'failed', 'failed'] },
 ]));
@@ -101,6 +103,24 @@ test('content-clipping waits for a line that slides in during the SVG captures',
   { name: 'ends in its place', html: late('none'), expected: [] },
   { name: 'ends below its box', html: late('translateY(60%)'), expected: ['failed', 'failed'] },
 ]));
+
+const unsetPage = (css: string, scheme = 'dark') => `<!doctype html><html lang="en"><head><title>Unset page</title><style>html{color-scheme:${scheme};font:16px/24px system-ui}${css}</style></head><body><p>Return to top</p></body></html>`;
+test('text-contrast uses the dark page that the browser paints without a background', () => auditCases('dark-canvas', 'text-contrast', [
+  { name: 'pale text', html: unsetPage('p{color:#ebebf5}'), expected: [] },
+  { name: 'dark text', html: unsetPage('p{color:#444}'), expected: ['failed'] },
+  { name: 'pale text on a white page', html: unsetPage('p{color:#ebebf5}', 'light'), expected: ['failed'] },
+  { name: 'pale text on its own white background', html: unsetPage('body{background:#fff}p{color:#ebebf5}'), expected: ['failed'] },
+  { name: 'text on a part of a panel', html: unsetPage('p{color:#ebebf5;position:relative}p::before{content:"";position:absolute;z-index:-1;inset:0 50% 0 0;background:#222}'), expected: [] },
+]));
+test('the measurement on a dark page leaves its style sheets and background', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(unsetPage('p{color:#444}'));
+    await checkPage(page);
+    assert.deepEqual(await page.evaluate(() => [document.adoptedStyleSheets.length, getComputedStyle(document.documentElement).backgroundColor]), [0, 'rgba(0, 0, 0, 0)']);
+  } finally { await browser.close(); }
+});
 
 test('the measurement of SVG text puts its stroke back', async () => {
   const browser = await chromium.launch();
