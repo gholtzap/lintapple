@@ -44,6 +44,18 @@ export function createTextPainter() {
   const name = 'lintapple-text';
   const sheets = new Map<Document | ShadowRoot, CSSStyleSheet>();
   let hidden: CSSStyleSheet | undefined;
+  // Decoration that never stops moving gives other colors in each capture, and the browser must draw it again for each one. Hold it at its start.
+  // A rate of zero keeps the control of the page over the animation. A call to pause() does not.
+  const held: { animation: Animation; time: CSSNumberish; rate: number }[] = [];
+  for (const animation of document.getAnimations()) {
+    const { effect, currentTime: time, playbackRate: rate } = animation, target = effect instanceof KeyframeEffect ? effect.target : null;
+    if (!effect || !target || time === null || rate === 0 || animation.playState !== 'running' || animation.timeline !== document.timeline || effect.getTiming().iterations !== Infinity) continue;
+    const pseudo = effect instanceof KeyframeEffect ? effect.pseudoElement : null;
+    if (pseudo ? getComputedStyle(target, pseudo).content !== '""' : target.textContent?.trim() || target.shadowRoot || target.matches('input, textarea, select, img, video, canvas, svg, iframe, :has(input, textarea, select, img, video, canvas, svg, iframe)')) continue;
+    animation.playbackRate = 0;
+    animation.currentTime = Math.max(0, effect.getTiming().delay ?? 0);
+    held.push({ animation, time, rate });
+  }
   return {
     supported: 'highlights' in CSS,
     // Show the page behind an open dialog without a change to the elements or the layout.
@@ -77,6 +89,7 @@ export function createTextPainter() {
     // The paint of a field also changes its computed color. Read the color of the page without it.
     clear: () => { for (const sheet of sheets.values()) sheet.replaceSync(''); },
     restore: () => {
+      for (const { animation, time, rate } of held.splice(0)) { animation.playbackRate = rate; animation.currentTime = time; }
       CSS.highlights?.delete(name);
       if (hidden) document.adoptedStyleSheets = document.adoptedStyleSheets.filter(item => item !== hidden);
       for (const [root, sheet] of sheets) root.adoptedStyleSheets = root.adoptedStyleSheets.filter(item => item !== sheet);

@@ -20,6 +20,18 @@ interface Reported { selector: string; failed: boolean; ratio: number; foregroun
 interface Limits { until: number; last: number }
 interface Result { index: number; status: 'passed' | 'failed' | 'thin' | 'moving' | 'behind'; ratio: number; foreground: string; background: string }
 
+// The result of the work, or null when the work is not ready in time.
+async function before<Value>(time: number, work: Promise<Value>): Promise<Value | null> {
+  if (time === Infinity) return work;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try { return await Promise.race([work, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), Math.max(0, time - performance.now())); })]); }
+  finally {
+    clearTimeout(timer);
+    // The page can close before a late capture ends.
+    work.catch(() => {});
+  }
+}
+
 // The element that paints the text, also for generated text.
 const elementOf = ({ selector }: Finding) => selector.replace(/::(?:before|after)$/, '');
 
@@ -400,9 +412,12 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       const images: string[] = [];
       for (const paint of ['transparent', 'black', 'white', 'transparent']) {
         await state.evaluate((value, { band, paint }) => value.painter.paint(value.bands[band].targets.flatMap(value.refresh), paint, value.bands[band].targets.flatMap(({ root, field, soft }) => field || soft ? { root, selector: field || soft, glows: !!soft } : [])), { band, paint });
-        images.push(await take(clip, scale));
+        // A page with large blurred layers can need seconds for one capture. Do not wait for a capture that is too late.
         // Without these results, the text stays unresolved. The other results of the page are kept.
-        if (performance.now() > last) return [];
+        const started = performance.now(), image = await before(last, take(clip, scale));
+        if (image === null) return [];
+        images.push(image);
+        if (images.length < 4 && 2 * performance.now() - started > last) return [];
       }
       return state.evaluate(async (value, { band, images, scale }) => {
         const { targets, clip } = value.bands[band];
