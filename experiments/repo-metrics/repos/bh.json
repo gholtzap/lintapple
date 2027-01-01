@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/claudiob/bh",
+ "commit": "1077d07f996bb55043fd49ff2c322682cb4e688e",
+ "site": "bh",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/guestbook/"
+ ]
+}

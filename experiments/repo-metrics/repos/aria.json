@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/w3c/aria",
+ "commit": "bef9f53ac02dc5c09fdab63e5836a6c9b22c71e4",
+ "site": "aria",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/dpub-aam/",
+  "/validator-tests/roledescription-prohibited.html",
+  "/validator-tests/option-owned-by-listbox.html",
+  "/graphics-aria/img/figure-graphics-doc.html",
+  "/core-aam/"
+ ]
+}

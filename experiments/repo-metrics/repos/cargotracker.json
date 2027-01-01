@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/eclipse-ee4j/cargotracker",
+ "commit": "be18722acbf872fa15d5ef96e91959cf6003591c",
+ "site": "cargotracker",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

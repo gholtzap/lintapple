@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/jason5ng32/EasyHomePage",
+ "commit": "97ef11d39efebc556039bf1111da79258eb6120d",
+ "site": "EasyHomePage",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/"
+ ]
+}

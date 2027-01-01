@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/shgopher/GOFamily",
+ "commit": "c1b06fe73608a39093e4419594ac4c4a1585b24b",
+ "site": "GOFamily",
+ "base": "/GOFamily",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/GOFamily/",
+  "/GOFamily/\u5de5\u7a0b/\u8bfb\u5199\u6a21\u578b/",
+  "/GOFamily/\u57fa\u7840/\u51fd\u6570\u65b9\u6cd5/7.html",
+  "/GOFamily/\u5de5\u7a0b/go\u9762\u8bd5\u9898/\u4e2d\u9ad8\u7ea7go\u9762\u8bd5\u9898\u4e00.html",
+  "/GOFamily/\u5de5\u7a0b/go\u9762\u8bd5\u9898/senior.html",
+  "/GOFamily/\u7f16\u8bd1\u5668/\u5b9e\u73b0\u4e00\u4e2a\u7f16\u7a0b\u8bed\u8a00/"
+ ]
+}

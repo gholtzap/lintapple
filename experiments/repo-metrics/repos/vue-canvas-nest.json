@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/ZYSzys/vue-canvas-nest",
+ "commit": "d453f2de7e662b6ded9f1a6c2a77f94c6d020813",
+ "site": "vue-canvas-nest",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}
