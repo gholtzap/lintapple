@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/jquery/jquery-mousewheel",
+ "commit": "3c9adedfae55ea95de4957da372d2a659ab6de6c",
+ "site": "jquery-mousewheel",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/test/",
+  "/test/scroll.html"
+ ]
+}

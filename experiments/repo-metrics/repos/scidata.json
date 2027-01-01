@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/stuchalk/scidata",
+ "commit": "4a53fc685071f51d9f9dd45f267a5739a079bb63",
+ "site": "scidata",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/examples/ddb/SFT_C3.html",
+  "/examples/"
+ ]
+}

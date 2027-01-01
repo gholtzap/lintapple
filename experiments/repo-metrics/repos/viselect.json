@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/simonwep/viselect",
+ "commit": "366c5050ace564b115e490c75fad6085052f6339",
+ "site": "viselect",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

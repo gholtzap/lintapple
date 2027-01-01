@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/daroczig/logger",
+ "commit": "05f5557f182d4c8e288c0b9a3968f224674ffcc6",
+ "site": "logger",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/reference/appender_void.html",
+  "/reference/log_tictoc.html",
+  "/reference/log_threshold.html",
+  "/reference/fallback_namespace.html",
+  "/reference/appender_syslognet.html"
+ ]
+}

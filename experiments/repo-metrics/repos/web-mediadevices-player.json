@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/canwdev/web-mediadevices-player",
+ "commit": "03f5b157d1a51786ea4fecb9d4dfd0f3604e2d48",
+ "site": "web-mediadevices-player",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

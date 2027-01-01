@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/sehmaschine/django-grappelli",
+ "commit": "83ec7a13716b9d9f63d26339a9ca09e452f5980f",
+ "site": "django-grappelli",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

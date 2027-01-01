@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/typegoose/mongodb-memory-server",
+ "commit": "d1ddcc70192932b0f7361a3fd31783ada5357543",
+ "site": "mongodb-memory-server",
+ "base": "/mongodb-memory-server",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/mongodb-memory-server/",
+  "/mongodb-memory-server/versions/beta/docs/api/interfaces/mongo-memory-dispose-opts/",
+  "/mongodb-memory-server/versions/10.x/docs/api/interfaces/mongo-memory-server-opts/",
+  "/mongodb-memory-server/versions/9.x/docs/api/",
+  "/mongodb-memory-server/versions/beta/typedoc/interfaces/MongoMemoryServer.MongoMemoryServerGetStartOptions.html",
+  "/mongodb-memory-server/versions/9.x/docs/api/classes/mongo-binary/"
+ ]
+}

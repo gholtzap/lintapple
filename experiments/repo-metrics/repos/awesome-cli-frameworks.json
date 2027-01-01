@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/shadawck/awesome-cli-frameworks",
+ "commit": "8c96fb6a8ac7d28aaa57d7c098689dabedfe30c1",
+ "site": "awesome-cli-frameworks",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/print.html"
+ ]
+}
