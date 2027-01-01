@@ -166,17 +166,16 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
         let touching = 0, changed = 0, showsA = false, showsB = false;
         for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
           const i = (y * width + x) * 4;
-          // Moving content cannot prove a collision.
-          if (again && differs(shown, again, i, 48)) return { pixels: 0, showsA: true, showsB: true };
           const inkA = differs(shown, withoutA, i, 48);
-          // The browser can paint an edge near the texts again in another shade. Only the pixels of the two texts show movement.
-          if (again && differs(shown, again, i, 8) && (inkA || differs(shown, withoutB, i, 48))) changed++;
+          // The browser can paint an edge near the texts again in another shade. Only the pixels of the two texts show movement, and large changes beside them.
+          if (again && differs(shown, again, i, inkA || differs(shown, withoutB, i, 48) ? 8 : 48)) changed++;
           showsB ||= hasB(x, y);
           if (!inkA) continue;
           showsA = true;
           if ([-1, 0, 1].some(dy => [-1, 0, 1].some(dx => hasB(x + dx, y + dy)))) touching++;
         }
-        // The browser can paint a few edge pixels of the same text again in a slightly different shade. Movement and fades change much more.
+        // Moving content cannot prove a collision. But the browser can paint a few edge pixels of the same text again in another shade, and on Linux the difference can be large.
+        // Movement and fades change many more pixels.
         return { pixels: changed * 20 > touching ? 0 : touching / devicePixelRatio ** 2, showsA, showsB };
       });
     }, { area: groups[group].clip, indexes, images, tools });
