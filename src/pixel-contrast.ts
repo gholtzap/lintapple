@@ -18,7 +18,7 @@ interface Reported { selector: string; failed: boolean; ratio: number; foregroun
 
 // No capture starts after `until`. After `last`, the measurement stops.
 interface Limits { until: number; last: number }
-interface Result { index: number; status: 'passed' | 'failed' | 'thin' | 'moving' | 'behind'; ratio: number; foreground: string; background: string }
+interface Result { index: number; status: 'passed' | 'failed' | 'thin' | 'moving' | 'behind' | 'absent'; ratio: number; foreground: string; background: string }
 
 // The result of the work, or null when the work is not ready in time.
 async function before<Value>(time: number, work: Promise<Value>): Promise<Value | null> {
@@ -416,18 +416,19 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
   }, { selectors: pending.map(item => item.selector), required: pending.map(item => item.requiredContrastRatio!), reported, bandPixels, maximumBands, emptyPixels, longestSide });
   const results: Result[] = [];
   try {
-    const measureBand = async (band: number, clip: Clip, scale: number): Promise<Result[]> => {
+    const measureBand = async (band: number, clip: Clip, scale: number, late = false): Promise<Result[]> => {
       const images: string[] = [];
       for (const paint of ['transparent', 'black', 'white', 'transparent']) {
         await state.evaluate((value, { band, paint }) => value.painter.paint(value.bands[band].targets.flatMap(value.refresh), paint, value.bands[band].targets.flatMap(({ root, field, soft }) => field || soft ? { root, selector: field || soft, glows: !!soft } : [])), { band, paint });
         // A page with large blurred layers can need seconds for one capture. Do not wait for a capture that is too late.
         // Without these results, the text stays unresolved. The other results of the page are kept.
+        if (late) await state.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
         const started = performance.now(), image = await before(last, take(clip, scale));
         if (image === null) return [];
         images.push(image);
         if (images.length < 4 && 2 * performance.now() - started > last) return [];
       }
-      return state.evaluate(async (value, { band, images, scale }) => {
+      return state.evaluate(async (value, { band, images, scale, late }) => {
         const { targets, clip } = value.bands[band];
         const { width, height, pixels } = await value.painter.decode(images);
         const [hidden, black, white, again] = pixels;
@@ -540,6 +541,8 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           };
           if (moved > seen / 20) return onEachShade();
           const unmeasured = (status: 'thin' | 'passed'): Result[] => [{ index: target.index, status, ratio: 0, foreground: '', background: '' }];
+          // The browser can draw the part outside the window one frame late. The captures then show no glyph of a text that is there.
+          if (!strongest && scale === 1 && !late) return [{ index: target.index, status: 'absent', ratio: 0, foreground: '', background: '' }];
           // Less than 5% of the paint of the text is not visible.
           if (target.buried && scale === 1) return target.rects.every(rect => {
             const endX = Math.min(width, Math.ceil((rect.right - clip.x) * scaleX)), endY = Math.min(height, Math.ceil((rect.bottom - clip.y) * scaleY));
@@ -607,13 +610,15 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           target.unclear = true;
           return scale === 1 ? unmeasured('thin') : [];
         });
-      }, { band, images, scale });
+      }, { band, images, scale, late });
     };
     results.push(...(await state.evaluate(value => value.behind)).map((index): Result => ({ index, status: 'behind', ratio: 0, foreground: '', background: '' })));
     const clips = await state.evaluate(value => value.bands.map(band => band.clip));
     for (const [band, clip] of clips.entries()) {
       if (performance.now() > until) break;
-      results.push(...await measureBand(band, clip, 1));
+      const measured = await measureBand(band, clip, 1), absent = new Set(measured.filter(result => result.status === 'absent').map(result => result.index));
+      results.push(...measured.filter(result => !absent.has(result.index)));
+      if (absent.size && performance.now() <= until) results.push(...(await measureBand(band, clip, 1, true)).filter(result => absent.has(result.index)));
     }
     // Text that shares its place with other text needs its own capture. That capture can only show that the text is readable or not visible.
     const crowded = await state.evaluate(value => value.crowded);

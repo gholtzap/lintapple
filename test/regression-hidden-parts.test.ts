@@ -172,6 +172,57 @@ test('the measurement behind a window does not start the animation of the window
   } finally { await browser.close(); }
 });
 
+const tabs = (start: string, end: string) => html('.tabs{position:relative;width:160px;padding:0 20px;box-sizing:border-box;overflow:hidden}.view{overflow:hidden}.row{display:inline-flex;gap:24px;white-space:nowrap}.tabs>span{position:absolute;top:0;width:20px;height:24px}', `<div class="tabs"><span style="left:0;${start}"></span><span style="right:0;${end}"></span><div class="view"><div class="row" role="tablist" style="transform:translateX(0)"><div role="tab" aria-selected="true" tabindex="0">Connection</div><div role="tab" aria-selected="false" tabindex="-1">Advanced</div></div></div></div>`);
+test('tabs between two arrows are not cut when the first arrow is off', () => auditCases('tab-arrows', 'content-clipping', [
+  { name: 'first arrow is off', html: tabs('cursor:not-allowed', 'cursor:pointer'), expected: [] },
+  { name: 'both arrows are off', html: tabs('cursor:not-allowed', 'cursor:not-allowed'), expected: ['failed'] },
+  { name: 'no arrow at the end', html: tabs('cursor:pointer', 'display:none'), expected: ['failed'] },
+]));
+
+const sheet = (rows: string, width = 600) => html(`.table{width:300px}.head,.rows{overflow:hidden}.scroll{overflow:auto}.line{display:flex;width:600px}.line>*{width:200px;flex:none}.scroll .line{width:${width}px}.scroll .line>*{width:${width / 3}px}`, `<div class="table"><div class="head"><div class="line"><b>Name</b><b>Status and owner</b><b>Progress</b></div></div><div class="rows">${rows}</div></div>`);
+const line = '<div class="line"><span>Report</span><span>Ready</span><span>Done</span></div>';
+test('a table header follows rows that scroll inside a box', () => auditCases('header-rows', 'content-clipping', [
+  { name: 'scroll area inside the box', html: sheet(`<div class="scroll" tabindex="0" role="region" aria-label="Rows">${line}</div>`), expected: [] },
+  { name: 'rows without a scroll area', html: sheet('<p>No rows yet</p>'), expected: ['failed', 'failed'] },
+  { name: 'rows with another width', html: sheet(`<div class="scroll" tabindex="0" role="region" aria-label="Rows">${line}</div>`, 420), expected: ['failed', 'failed'] },
+]));
+
+const search = (icon: string, css = '') => html(`label{display:block;width:40px;height:40px;overflow:hidden;position:relative;text-indent:60px;white-space:nowrap;line-height:40px${css}}label::before{content:"";position:absolute;left:0;top:0;width:40px;height:40px;${icon}}`, '<label for="q">Search</label><input id="q">');
+test('a label can show an icon and keep its name outside its box', () => auditCases('search-label', 'content-clipping', [
+  { name: 'icon', html: search(`background:${arrow} center no-repeat`), expected: [] },
+  { name: 'no icon', html: search(''), expected: ['failed'] },
+  { name: 'a part of the name shows', html: search(`background:${arrow} center no-repeat`, ';text-indent:20px'), expected: ['failed'] },
+]));
+
+// The browser can return an old picture of the part outside the window. This session does it for the first captures of each area.
+test('text-contrast looks again when the first pictures show no letters', async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const [color, expected] of [['#ccc', ['failed']], ['#444', []]] as const) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } }), context = page.context(), open = context.newCDPSession.bind(context);
+      let old = 0;
+      context.newCDPSession = async target => {
+        const session = await open(target), send = session.send.bind(session), first = new Map<string, { count: number; picture: unknown }>();
+        session.send = (async (method: Parameters<typeof send>[0], options: Parameters<typeof send>[1]) => {
+          const picture = await send(method, options);
+          if (method !== 'Page.captureScreenshot') return picture;
+          const area = JSON.stringify(options), known = first.get(area) ?? { count: 0, picture };
+          first.set(area, known);
+          if (known.count++ >= 4) return picture;
+          old++;
+          return known.picture;
+        }) as typeof session.send;
+        return session;
+      };
+      await page.setContent(html(`pre{position:relative;margin:1000px 0 0;padding:0 8px;background:#f8f8f8;color:#222}code{display:block;padding:40px 0 20px;background:#f8f8f8}pre::after{content:"shell";position:absolute;top:0;right:0;padding:5px 10px;color:${color};font-size:14px}`, '<pre><code>npm run build</code></pre>'));
+      const contrast = (await checkPage(page)).findings.filter(item => item.rule === 'text-contrast');
+      assert.ok(old >= 4, 'The session returned old pictures.');
+      assert.deepEqual(contrast.map(item => item.status), expected, color);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
 test('the measurement of SVG text puts its stroke back', async () => {
   const browser = await chromium.launch();
   try {
