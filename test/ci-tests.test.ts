@@ -44,6 +44,21 @@ test('CI tests start the slowest files first, run every file once, and retain fa
       seen.push(...(await readFile(join(root, 'visited'), 'utf8')).trim().split(' '));
     }
     assert.deepEqual(seen.sort(), ['a', 'b', 'c', 'd', 'new']);
+    // Two processes divide a long file. Each test runs once, and a failure in either half fails the run.
+    const long = (failing = 0) => write('b', [1, 2, 3, 4, 5].map(n => `\ntest('long ${n}', () => { appendFileSync('halves', '${n}:' + process.pid + ' '); ${n === failing ? `throw new Error('Half failed');` : ''} });`).join(''));
+    await writeFile(join(root, 'scripts/test-timings.json'), JSON.stringify({ durationsMs: { 'a.test.js': 20, 'b.test.js': 30000, 'c.test.js': 40, 'd.test.js': 10 } }));
+    await long();
+    const halved = start('--concurrency=1');
+    assert.equal(halved.status, 0, halved.stdout + halved.stderr);
+    const runs = (await readFile(join(root, 'halves'), 'utf8')).trim().split(' ').map(entry => entry.split(':'));
+    assert.deepEqual(runs.map(([n]) => n).sort(), ['1', '2', '3', '4', '5']);
+    assert.equal(new Set(runs.map(([, pid]) => pid)).size, 2);
+    assert.match(halved.stdout, /"b\.test\.js":/);
+    for (const failing of [2, 3]) {
+      await long(failing);
+      assert.notEqual(start('--concurrency=1').status, 0, `Test ${failing} fails`);
+    }
+    await long();
     // A process cannot raise its own priority, so a local run that starts below the usual priority keeps its own.
     await write('a', `import {getPriority} from 'node:os'; test('a', () => { if (getPriority() < 15) throw new Error('The priority changed'); });`);
     const { CI: _, ...local } = env;

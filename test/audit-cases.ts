@@ -43,15 +43,23 @@ async function closePages(): Promise<void> {
 }
 after(closePages);
 
+// Wait for all the work, also after a failure, so that nothing still uses a page when the next test starts.
+async function together<T>(work: Promise<T>[]): Promise<T[]> {
+  const results = await Promise.allSettled(work);
+  return results.map(result => {
+    if (result.status === 'rejected') throw result.reason;
+    return result.value;
+  });
+}
+
 // Check a page that does not load anything at the two default sizes. This costs much less than a URL check, which opens a new page for each size.
 export async function checkSizes(html: string, policy: Partial<Policy> = {}): Promise<PageReport[]> {
-  const runs: PageReport[] = [];
-  for (const { width } of defaultPolicy.viewports) {
+  // The sizes use different pages, so they do not wait for each other.
+  return together(defaultPolicy.viewports.map(async ({ width }) => {
     const page = await casePage(width, 'light');
     await showCase(page, html);
-    runs.push(await checkPage(page, policy));
-  }
-  return runs;
+    return checkPage(page, policy);
+  }));
 }
 
 // Scan the same content from a file, and compare the findings with those from checkSizes.
@@ -65,10 +73,11 @@ export async function auditCases(id: string, rule: RuleId, cases: { name: string
   const reports: { name: string; width: number; colorScheme: string; report: PageReport }[] = [];
   await mkdir('test-results', { recursive: true });
   try {
-    for (const width of [390, 1440]) for (const colorScheme of ['light', 'dark'] as const) {
+    // Each size and color scheme has its own page, so the groups do not wait for each other.
+    await together([390, 1440].flatMap(width => (['light', 'dark'] as const).map(async colorScheme => {
       // A page that does not refer to a color scheme renders the same in both.
       const selected = colorScheme === 'light' ? cases : cases.filter(entry => usesColorScheme.test(entry.html));
-      if (!selected.length) continue;
+      if (!selected.length) return;
       const page = await casePage(width, colorScheme);
       for (const entry of selected) {
         await showCase(page, entry.html);
@@ -76,7 +85,7 @@ export async function auditCases(id: string, rule: RuleId, cases: { name: string
         reports.push({ name: entry.name, width, colorScheme, report });
         assert.deepEqual(report.findings.filter(f => f.rule === rule).map(f => f.status ?? 'failed'), entry.expected, `${id}: ${entry.name}, ${width}px, ${colorScheme}: ${JSON.stringify(report.findings)}`);
       }
-    }
+    })));
   } catch (error) {
     // A failed check can leave a page in an unknown state. The next test starts with new pages.
     await closePages();

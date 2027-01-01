@@ -30,7 +30,7 @@
     "test": "npm run build && npm run test:built",
     "check": "npm run build && node dist/bin/lintapple.js",
     "demo": "npm run build && node dist/demo/server.js",
-    "demo:check": "npm run build && node --test dist/test/demo.test.js",
+    "demo:check": "npm run build && node --test dist/test/demo.test.js dist/test/demo-navigation.test.js",
     "demo:record": "npm run build && node dist/scripts/record-demo.js",
     "release:build": "npm run build && node dist/scripts/build-release.js",
     "test:playwright": "npm run build && npm run test:playwright:built",
