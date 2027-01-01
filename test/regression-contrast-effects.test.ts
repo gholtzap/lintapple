@@ -4,7 +4,8 @@ import { auditCases, html } from './audit-cases.js';
 const icon = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect width="16" height="16" fill="#111"/></svg>';
 test('Text contrast does not pass text that filters or blend modes repaint', () => auditCases('contrast-effects', 'text-contrast', [
   { name: 'ancestor opacity filter', html: html('', '<div style="filter:opacity(0.2)"><p>Filtered pale text</p></div>'), expected: ['unresolved'] },
-  { name: 'own brightness filter', html: html('', '<p style="filter:brightness(4)">Filtered text</p>'), expected: ['unresolved'] },
+  { name: 'own brightness filter', html: html('', '<p style="filter:brightness(4)">Filtered text</p>'), expected: [] },
+  { name: 'filter that changes black and white', html: html('', '<div style="filter:brightness(.5)"><p>Filtered text</p></div>'), expected: ['unresolved'] },
   { name: 'text blend mode', html: html('', '<div style="background:#808080"><p style="color:#000;mix-blend-mode:difference">Blended text</p></div>'), expected: ['unresolved'] },
   { name: 'ancestor blend mode', html: html('', '<div style="mix-blend-mode:multiply;background:#fff"><p>Blended text</p></div>'), expected: ['unresolved'] },
   { name: 'backdrop filter behind transparent text box', html: html('', '<div style="background:#fff"><div style="backdrop-filter:invert(1)"><p>Overlay text</p></div></div>'), expected: ['failed'] },

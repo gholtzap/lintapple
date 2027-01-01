@@ -10,6 +10,16 @@ test('content-clipping reports a cut element once', () => auditCases('one-clippi
 ]));
 
 const section = (css: string, attributes = '') => html(`.body{height:0;overflow:hidden}${css}`, `<div class="card"><h2>Delivery</h2><div class="body" ${attributes}><p>Orders arrive in two days.</p></div></div>`);
+// The box shows an icon. Its text comes into view while the pointer is on the box.
+const feed = (rule: string, css = 'max-width:16px') => html(`div{width:300px}a{display:flex;gap:4px;overflow:hidden;white-space:nowrap;color:#234;${css}}i{flex:none;width:16px;height:16px;background:#c50}span{flex:none}${rule}`, '<div><a href="/feed"><i></i><span>Subscribe to comments</span></a></div>');
+test('content-clipping skips text that a box shows while the pointer is on it', () => auditCases('hover-text', 'content-clipping', [
+  { name: 'box that opens', html: feed('a:hover{max-width:100%}'), expected: [] },
+  { name: 'box in an area with the pointer', html: feed('div:hover a{max-width:none}'), expected: [] },
+  { name: 'box that stays closed', html: feed('a:hover{color:#000}'), expected: ['failed'] },
+  { name: 'box that opens too little', html: feed('a:hover{max-width:60px}'), expected: ['failed'] },
+  { name: 'box in an area that is too small', html: feed('div{width:90px}a:hover{max-width:100%}'), expected: ['failed'] },
+  { name: 'box that cuts a part of the text', html: feed('a:hover{max-width:100%}', 'max-width:80px'), expected: ['failed'] },
+]));
 test('content-clipping skips a closed section', () => auditCases('closed-section', 'content-clipping', [
   { name: 'rule for the open state', html: section('.card.open .body{height:auto}'), expected: [] },
   { name: 'size transition', html: section('.body{transition:height .2s}'), expected: [] },

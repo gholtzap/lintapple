@@ -427,3 +427,12 @@ test('text-contrast measures the text of a closed select', () => auditCases('sel
   { name: 'dark text', html: choice('#222'), expected: [] },
   { name: 'pale text', html: choice('#bbb'), expected: ['failed'] },
 ]));
+
+// The code scrolls to the side in its box. The box is in a panel that also scrolls, and it is below the part of the panel that shows.
+const codePanel = (color: string, back = '#f6f8fa') => html(`body{margin:0}.editor{position:relative;height:160px;background:#fff}.panel{position:absolute;inset:0 0 0 50%;overflow:auto}.panel p{height:300px;margin:0}pre{position:relative;margin:0;padding:12px;background:${back}}code{display:block;overflow:auto;white-space:pre;font:14px/20px monospace;color:${color}}`,
+  `<div class="editor"><div class="panel" tabindex="0"><p></p><pre><code tabindex="0">const columns = createColumns(10, { <span>className</span> }, createRows(20, { <span>rowName</span> }), createCells(30))</code></pre><p></p></div></div><main>${'<p>Orders for this month and the next month in each of the regions</p>'.repeat(30)}</main>`);
+test('text-contrast measures code in a scroll region inside another scroll region', () => auditCases('nested-scroll', 'text-contrast', [
+  { name: 'readable code', html: codePanel('#234'), expected: [] },
+  { name: 'pale code', html: codePanel('#aaa'), expected: ['failed', 'failed', 'failed'] },
+  { name: 'readable code on a dark box', html: codePanel('#eee', '#222'), expected: [] },
+]));
