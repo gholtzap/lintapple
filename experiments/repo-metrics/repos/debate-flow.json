@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/Ashwagandhae/debate-flow",
+ "commit": "e89eb52c38e4042e0bd94e62190a839dea20bee2",
+ "site": "debate-flow",
+ "base": "/debate-flow",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/debate-flow/"
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/opentoms/opentoms",
+ "commit": "2dc4b8182d07f836b17fd1553aad6d43567490ef",
+ "site": "opentoms",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/docs/video-software-interface.html"
+ ]
+}

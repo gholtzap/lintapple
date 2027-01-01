@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/dongchengjie/meta-json-schema",
+ "commit": "4658f1465b6d8ce62eb404ab134f027a1df6c8dc",
+ "site": "meta-json-schema",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

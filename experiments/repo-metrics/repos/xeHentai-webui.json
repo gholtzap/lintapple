@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/fffonion/xeHentai-webui",
+ "commit": "46542836bebc67b29be0b16f4d8a05f988448fbd",
+ "site": "xeHentai-webui",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

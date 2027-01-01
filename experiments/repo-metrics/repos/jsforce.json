@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/jsforce/jsforce",
+ "commit": "662a519caa6214721a09bf239e0f378708ba5ea7",
+ "site": "jsforce",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/types/api_metadata_schema.ChatterExtension.html",
+  "/types/api_soap_schema.DescribeLayoutFeedFilter.html",
+  "/types/api_soap_schema.DescribeAvailableQuickActionResult.html",
+  "/types/types_schema.ChildRelationshipNames.html",
+  "/types/api_metadata_schema.DocumentFolder.html"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/getwud/wud",
+ "commit": "b6edfdab24f9392e1db489d53c185ad91df39988",
+ "site": "wud",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/docs/configuration/server/",
+  "/docs/next/quickstart/",
+  "/docs/next/configuration/watchers/swarm/",
+  "/docs/configuration/triggers/rocketchat/",
+  "/docs/configuration/registries/harbor/"
+ ]
+}

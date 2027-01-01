@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/GreatWizard/lan-play-status",
+ "commit": "c06995787af4d22902f3df4f2ce9f1a5db198d01",
+ "site": "lan-play-status",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/"
+ ]
+}

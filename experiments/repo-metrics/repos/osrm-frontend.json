@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/Project-OSRM/osrm-frontend",
+ "commit": "a8c5636a07f6da8b98a335389b4ca81cf1f42449",
+ "site": "osrm-frontend",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/debug/"
+ ]
+}

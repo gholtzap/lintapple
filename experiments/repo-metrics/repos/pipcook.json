@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/alibaba/pipcook",
+ "commit": "e3755b9ab0d188ff82fe3207542858b6688386bd",
+ "site": "pipcook",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/typedoc/runtime/interfaces/scriptentries.html",
+  "/typedoc/script/enums/tasktype.html",
+  "/typedoc/runtime/interfaces/pipelineworkspace.html",
+  "/typedoc/script/interfaces/runtime.html",
+  "/typedoc/runtime/interfaces/costaoption.html"
+ ]
+}

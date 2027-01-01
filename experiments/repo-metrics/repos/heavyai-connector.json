@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/heavyai/heavyai-connector",
+ "commit": "eb5064b52ef676f37d58ff55c1cab01e59cd0539",
+ "site": "heavyai-connector",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/docs/",
+  "/examples/browser.html"
+ ]
+}
