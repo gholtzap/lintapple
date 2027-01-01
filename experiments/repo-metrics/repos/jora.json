@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/discoveryjs/jora",
+ "commit": "834a10b02f26b239a984333050827d74610205c9",
+ "site": "jora",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/SciML/sciml.ai",
+ "commit": "7fd4cf4eae895891e82876d4563cee44461eee73",
+ "site": "sciml.ai",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/tag/home/",
+  "/news/2017/05/17/Filling_in/",
+  "/news/2025/06/26/state_of_sciml/",
+  "/news/2025/05/23/gsoc_2025/",
+  "/roadmap/"
+ ]
+}

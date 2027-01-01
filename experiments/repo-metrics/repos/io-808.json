@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/vincentriemer/io-808",
+ "commit": "505c140e89b286a89c6bb08547e0bfd1af787c0b",
+ "site": "io-808",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/tutorial.html"
+ ]
+}

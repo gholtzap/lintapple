@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/scroll-into-view/scroll-into-view-if-needed",
+ "commit": "753e994d0e4f07e208a1c379762fadec8fc37a72",
+ "site": "scroll-into-view-if-needed",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

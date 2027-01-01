@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/LuteOrg/lute-manual",
+ "commit": "a902082a760a1f6f76c5e3305d77f42e6334d916",
+ "site": "lute-manual",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/usage/terms/edit-using-term-listing.html",
+  "/intro.html",
+  "/usage/reading/bookmarks.html",
+  "/usage/reading-on-mobile.html",
+  "/usage/updating.html"
+ ]
+}

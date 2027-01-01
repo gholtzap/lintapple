@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/izhichao/vitepress-theme-minimalism",
+ "commit": "5044c8c315e0250e457276ffa01f119e179ddb19",
+ "site": "vitepress-theme-minimalism",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/tags/\u89c2\u5bdf.html",
+  "/essays/2f010d.html",
+  "/tags/\u56db\u5b63.html",
+  "/tags/\u4e00\u6b21\u96be\u5fd8\u7684\u5348\u9910.html",
+  "/tags/\u77ed\u6682\u7684\u5b81\u9759.html"
+ ]
+}

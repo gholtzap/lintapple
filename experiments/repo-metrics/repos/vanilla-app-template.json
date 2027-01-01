@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/goitacademy/vanilla-app-template",
+ "commit": "5fd86ee7501eaa7654e78b0b6d70af6d10387dd5",
+ "site": "vanilla-app-template",
+ "base": "/vanilla-app-template",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/vanilla-app-template/",
+  "/vanilla-app-template/page-2.html",
+  "/vanilla-app-template/page-3.html"
+ ]
+}

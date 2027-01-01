@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/dbverse-org/dbverse",
+ "commit": "ca2031d538f1067b3457e4ee63aec53de25e7a6b",
+ "site": "dbverse",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/conduct/",
+  "/packages/",
+  "/contribute/",
+  "/about/",
+  "/overview/"
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/ethereum/beacon-APIs",
+ "commit": "5fe46f625f50255816f38d3a2befa6d05b6484a9",
+ "site": "beacon-APIs",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

@@ -1,0 +1,16 @@
+{
+ "url": "https://github.com/avehtari/BDA_R_demos",
+ "commit": "996626898413a86ee831bf40eeef562bcaca8065",
+ "site": "BDA_R_demos",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/demos_rstan/brms_demo.html",
+  "/demos_ch11/demo11_5.html",
+  "/demos_ch5/demo5_2.html",
+  "/demos_rstan/rstanarm_demo.html",
+  "/demos_ch5/demo5_1.html"
+ ]
+}
