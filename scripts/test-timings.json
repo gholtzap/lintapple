@@ -133,6 +133,7 @@
     "regression-rotated-scroll-size.test.js": 11287,
     "regression-scaled-numeric-alignment.test.js": 1978,
     "regression-screen-reader-text.test.js": 5160,
+    "regression-script-contrast.test.js": 5000,
     "regression-scroll-insets.test.js": 1331,
     "regression-scrollable-control-size.test.js": 5984,
     "regression-scrolled-card-contrast.test.js": 5000,

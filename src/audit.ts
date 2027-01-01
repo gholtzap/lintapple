@@ -1537,13 +1537,21 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const places = new Map(extended);
     if (styleOf(clipping).overflowX !== 'visible' || styleOf(clipping).overflowY !== 'visible')
       places.set(clipping, union([extended.get(clipping) ?? clipping.getBoundingClientRect(), new DOMRect(-scrollX, -scrollY, Math.max(root.scrollWidth, innerWidth + scrollX), Math.max(root.scrollHeight, innerHeight + scrollY))]));
+    // axe takes a word that is narrower than its separate letters for the name of an icon, and skips it. Then it skips all text with the same font.
+    // Letters that join, such as in Arabic, have the same effect. The name of an icon has only ASCII letters. axe does not do this test on text with a private-use character.
+    const text = Object.getOwnPropertyDescriptor(Node.prototype, 'nodeValue')!;
+    const words = elements.flatMap(el => [...el.childNodes]).filter(node => node instanceof Text && /[^\P{L}\x00-\x7F]/u.test(node.data));
+    for (const node of words) Object.defineProperty(node, 'nodeValue', { configurable: true, get() { return `${text.get!.call(this)}\uE000`; }, set(value) { text.set!.call(this, value); } });
     for (const [box, place] of places) Object.defineProperties(box, { getBoundingClientRect: { configurable: true, value: () => place }, getClientRects: { configurable: true, value: () => [place] } });
     try {
       return await contrast.run(context, {
         runOnly: ['color-contrast'], iframes: false, elementRef: true,
         resultTypes: ['violations', 'incomplete'],
       });
-    } finally { for (const box of places.keys()) for (const name of ['getBoundingClientRect', 'getClientRects']) Reflect.deleteProperty(box, name); }
+    } finally {
+      for (const node of words) Reflect.deleteProperty(node, 'nodeValue');
+      for (const box of places.keys()) for (const name of ['getBoundingClientRect', 'getClientRects']) Reflect.deleteProperty(box, name);
+    }
   };
   // Text that never stops fading has a different color at each moment. Hold it at its faintest visible moment, so each check gives the same result.
   const held: { animation: Animation; target: Element; time: CSSNumberish; rate: number }[] = [], faintest = new Map<string, number | null>();
