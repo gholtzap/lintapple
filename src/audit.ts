@@ -15,6 +15,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.after);
   }
   const { visuallyHidden, clippedAway, opacityOf, settleOpacity, openModals, guardsFocus, identityFilter, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, measureGeneratedText, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, modalLayer } = visibility;
+  const ownText = (el: Element) => [...el.childNodes].map(node => node.nodeType === Node.TEXT_NODE ? node.textContent : '').join('');
   const roots = options?.scope && visibility.scopeRoots(options.scope);
   const inReportScope = (el: Element): boolean => {
     if (!roots) return true;
@@ -1391,6 +1392,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     // An empty fixed bar can wait directly above or below the window. It does not make the page larger, so the user does not see it.
     if (styleOf(el).position === 'fixed' && left <= viewport.left + 1 && right >= viewport.right - 1 && (Math.abs(bottom - viewport.top) <= 1 || Math.abs(top - viewport.bottom) <= 1) && !el.textContent?.trim() &&
       ![el, ...descendants(el)].some(node => node.matches('a[href], button, input, select, textarea, img, svg, video, canvas, iframe, [tabindex]') || (generatedTextRects(node) ?? []).length)) return true;
+    // A chart library can keep a drawing with one small mark before the start of the page, to measure its text there.
+    if (el instanceof SVGSVGElement && bottom <= viewport.top && (scrollEdge === 'right' ? right <= viewport.left : left >= viewport.right) && !el.textContent?.trim() && !el.querySelector('a, image, use, foreignObject, [tabindex]')) { const { width, height } = el.getBBox(); if (width <= 2 && height <= 2) return true; }
     return (bottom <= viewport.top || (scrollEdge === 'right' ? right <= viewport.left : left >= viewport.right)) && !el.childElementCount && !el.textContent?.trim() && !el.matches('a[href], button, [tabindex]') && paintsNothing(el);
   };
   const closedDrawer = (el: Element) => {
@@ -1628,8 +1631,26 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const overflow = Math.max(root.scrollWidth, cutsOverflow ? 0 : document.body?.scrollWidth ?? 0) - root.clientWidth;
   // An element finding that explains the full overflow already names the cause.
   if (overflow > reportedOverflow + 1) add('horizontal-overflow', root, `${overflow}px of overflow`, 'no page-level horizontal overflow', 'Fix the element that is wider than the page. Use a local scroll region for wide content.');
+  // A page can name only fonts of the computer as a stand-in for its own font. Such a font has no file, and no computer has all of them.
+  // Another font then shows the letters. No other font shows the characters of an icon font.
+  const plainFamily = (family: string) => family.replace(/^["']|["']$/g, '');
+  const localFamilies = new Map<string, boolean>();
+  const readFonts = (rules: CSSRuleList): void => {
+    for (const rule of rules) {
+      if (rule instanceof CSSFontFaceRule) {
+        const family = plainFamily(rule.style.getPropertyValue('font-family')), source = rule.style.getPropertyValue('src');
+        localFamilies.set(family, localFamilies.get(family) !== false && /\blocal\(/.test(source) && !/\burl\(/.test(source));
+      } else if (rule instanceof CSSImportRule) { try { if (rule.styleSheet) readFonts(rule.styleSheet.cssRules); } catch { /* The page cannot read this style sheet. */ } }
+      else if ('cssRules' in rule) readFonts(rule.cssRules as CSSRuleList);
+    }
+  };
+  const failedFonts = new Set([...document.fonts].filter(font => font.status === 'error').map(font => font.family));
+  if (failedFonts.size) for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) try { readFonts(sheet.cssRules); } catch { /* The page cannot read this style sheet. */ }
   // A family can have a file for each weight and language. Report the family once.
-  for (const family of new Set([...document.fonts].filter(font => font.status === 'error').map(font => font.family))) {
+  for (const family of failedFonts) {
+    const name = plainFamily(family), iconText = /[\uE000-\uF8FF]/;
+    const uses = (style: CSSStyleDeclaration) => style.fontFamily.split(',').some(item => plainFamily(item.trim()) === name);
+    if (localFamilies.get(name) && !allElements.some(el => iconText.test(ownText(el)) && uses(getComputedStyle(el)) || generatedTextStyles(el).some(({ text, style }) => iconText.test(text) && uses(style)))) continue;
     add('font-loading', root, `failed font ${family}`, 'all requested font files to load', 'Fix the font URL or font file.');
   }
   // The browser gives a failed image with an empty alt an empty box and shows no icon. A block or a flex item keeps the size from its CSS. A tracking image is only 1px.
@@ -1748,7 +1769,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const contrastResult = await measure(document);
   // A card with hidden overflow can contain a panel that scrolls. axe skips the text that is outside the card, but a user can scroll this text into the card.
   // Measure this text with the card as large as the content of the panel.
-  const cards = new Map<Element, DOMRect>(), beyond = new Set<Element>(), words = document.createRange();
+  const cards = new Map<Element, DOMRect>(), beyond = new Set<Element>(), words = document.createRange(), outerBoxes = new Map<Element, DOMRect>();
   for (const el of elements) {
     if (!(el instanceof HTMLElement)) continue;
     // The box of a table cell can start in the card when its text does not.
@@ -1757,7 +1778,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const box = union(lines), outer: { card: Element; panels: Element[] }[] = [];
     let across: Element | null = null, down: Element | null = null;
     for (const node of contextFor(el).ancestors) {
-      const { overflowX, overflowY } = styleOf(node), place = node.getBoundingClientRect();
+      const { overflowX, overflowY } = styleOf(node), place = outerBoxes.get(node) ?? node.getBoundingClientRect();
+      outerBoxes.set(node, place);
       if (scrolls(node, 'X') && node.scrollWidth > node.clientWidth + 1) across = node;
       if (scrolls(node, 'Y') && node.scrollHeight > node.clientHeight + 1) down = node;
       const besides = overflowX !== 'visible' && (box.left >= place.right || box.right <= place.left), below = overflowY !== 'visible' && (box.top >= place.bottom || box.bottom <= place.top);
@@ -1985,6 +2007,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     return layeredBackground(el, rects);
   };
   const boxes = new Map<Element, DOMRect>();
+  let openLayers: Element[] | undefined;
+  const behindModal = (node: Element, el: Element) => modalLayer(node, el, openLayers ??= openModals());
   const boxOf = (el: Element) => { let box = boxes.get(el); if (!box) boxes.set(el, box = el.getBoundingClientRect()); return box; };
   // A long page has many elements. Compare a text only with the elements at the same height of the page.
   const rowIndex = (list: () => Element[]) => {
@@ -2079,7 +2103,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       return cover;
     };
     for (const { node } of others) {
-      if (node.contains(el) || el.contains(node) || solid() && !solid()!.contains(node) || modalLayer(node, el)) continue;
+      if (node.contains(el) || el.contains(node) || solid() && !solid()!.contains(node) || behindModal(node, el)) continue;
       const { place, below } = bar ? { place: boxOf(node) as Bounds, below: null } : placeOf(node, el);
       if (!rects.some(rect => meets(place, rect))) continue;
       // The page scrolls the text away from a fixed box above it.
@@ -2094,7 +2118,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (node.contains(el) || el.contains(node) || !rects.some(rect => meets(boxOf(node), rect))) return false;
       let region = parent(node);
       while (region && !region.contains(el) && !scrolls(region, 'X') && !scrolls(region, 'Y')) region = parent(region);
-      if (!region || region.contains(el) || !rects.some(rect => meets(boxOf(region!), rect)) || solid() && !solid()!.contains(node) || modalLayer(node, el)) return false;
+      if (!region || region.contains(el) || !rects.some(rect => meets(boxOf(region!), rect)) || solid() && !solid()!.contains(node) || behindModal(node, el)) return false;
       const order = layerOf(node, el) - layerOf(el, node);
       return order < 0 || order === 0 && !!(el.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_PRECEDING);
     });
@@ -2229,7 +2253,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (style.textShadow !== 'none' && !shadows.length || shadows.some(({ alpha }) => alpha > .3) || parseFloat(style.webkitTextStrokeWidth) > 0 || style.backgroundClip.includes('text')) return null;
     // Only a box that paints can change the background. A box outside the scroll region matters only where the region shows the text.
     const shown = area ? rects.map(rect => ({ left: Math.max(rect.left, area.left), right: Math.min(rect.right, area.right), top: Math.max(rect.top, area.top), bottom: Math.min(rect.bottom, area.bottom) })) : rects;
-    if (someNear(presentNear([...rects, ...shown]), node => !node.contains(el) && (scroller?.contains(node) ? rects : shown).some(rect => meets(boxOf(node), rect)) && paints(node) && !(wheel?.contains(node) && !rows?.contains(node)) && !behindCard(node, el, rects) && !scrollsAway(node, el, rects) && !separated(node, el, rects) && !modalLayer(node, el))) return null;
+    if (someNear(presentNear([...rects, ...shown]), node => !node.contains(el) && (scroller?.contains(node) ? rects : shown).some(rect => meets(boxOf(node), rect)) && paints(node) && !(wheel?.contains(node) && !rows?.contains(node)) && !behindCard(node, el, rects) && !scrollsAway(node, el, rects) && !separated(node, el, rects) && !behindModal(node, el))) return null;
     const text = new color.Color().parseString(style.webkitTextFillColor || style.color);
     const backgrounds = layeredBackgrounds(el, rects);
     const results = backgrounds?.map(background => {
@@ -2244,7 +2268,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const draws = (node: Element) => paints(node) || !!ownText(node).trim();
   // axe can report another box for text that starts with a line break, when no box is there.
   const alone = (el: Element) => { const rects: Bounds[] = el instanceof HTMLSelectElement ? [optionBounds(el)] : cutTextRects(el); return rects.length > 0 && !someNear(presentNear(rects), node => rects.some(rect => meets(boxOf(node), rect)) && !node.contains(el) && !el.contains(node) && (paints(node) || !!ownText(node).trim() && textRects(node).some(line => rects.some(rect => meets(line, rect)))) &&
-    !modalLayer(node, el) && !behindCard(node, el, rects) && !scrollsAway(node, el, rects) && !separated(node, el, rects)); };
+    !behindModal(node, el) && !behindCard(node, el, rects) && !scrollsAway(node, el, rects) && !separated(node, el, rects)); };
   const panelText = (el: Element, required: number) => {
     const color = contrast.commons.color, style = styleOf(el), rects: Bounds[] = el instanceof HTMLSelectElement ? [optionBounds(el)] : textRects(el);
     if (!(el instanceof HTMLElement) || !rects.length || style.textShadow !== 'none' || parseFloat(style.webkitTextStrokeWidth) > 0 || style.backgroundClip.includes('text')) return null;
@@ -2300,7 +2324,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   };
   // A separator or an arrow beside text is decoration. A symbol that is the only content of a control, or that has a name, must reach 3:1.
   const symbols = (text: string) => !!text.trim() && !/[\p{L}\p{N}*]/u.test(text);
-  const ownText = (el: Element) => [...el.childNodes].map(node => node.nodeType === Node.TEXT_NODE ? node.textContent : '').join('');
   const namesSymbol = (el: Element) => {
     const control = closest(el, 'a[href], button, summary, [role="button"], [role="link"], [role="tab"], [role^="menuitem"]');
     return el.matches('[title], [aria-label], [role="img"]') || !!control && !/[\p{L}\p{N}*]/u.test(control.textContent ?? '');
@@ -2353,6 +2376,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const rects: Bounds[] = textRects(el), related = [...node.any, ...node.all, ...node.none].flatMap(check => check.id === 'color-contrast' ? check.relatedNodes ?? [] : []).flatMap(({ element }) => element ? [element] : []);
     return rects.length > 0 && related.length > 0 && related.every(box => !composedContains(box, el) && !composedContains(el, box) && !rects.some(rect => meets(boxOf(box), rect)));
   };
+  // Text that is reported as cut can show less than 4 pixels of itself. No person can read it, so its contrast has no meaning.
+  const cutAway = (el: Element) => [el, ...contextFor(el).ancestors].some(node => reportedCuts.has(node)) && textRects(el).every(rect => { const shown = clippedRect(rect, contextFor(el).clips, el, true); return Math.min(shown.right - shown.left, shown.bottom - shown.top) < 4; });
   for (const [group, results] of [['failed', contrastResult.violations], ['unresolved', contrastResult.incomplete]] as const) {
     for (const result of results) for (const node of result.nodes) {
       const el = node.element, layered = apart(el, textRects(el)), misplaced = group === 'failed' && elsewhere(el, node), status = unsteady.has(el) || layered || misplaced ? 'unresolved' : group;
@@ -2403,8 +2428,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         data.expectedContrastRatio = `${required}:1`;
       }
       if (status === 'unresolved' && !(el instanceof SVGElement) && (coveredBeside(el) || iconLabel(el))) continue;
-      // Text that is reported as cut can show less than 4 pixels of itself. No person can read it, so its contrast has no meaning.
-      if (status === 'unresolved' && [el, ...contextFor(el).ancestors].some(node => reportedCuts.has(node)) && textRects(el).every(rect => { const shown = clippedRect(rect, contextFor(el).clips, el, true); return Math.min(shown.right - shown.left, shown.bottom - shown.top) < 4; })) continue;
+      if (status === 'unresolved' && cutAway(el)) continue;
       if (status === 'unresolved' && !unsteady.has(el)) {
         // axe does not measure text that shares its place with another box, also when that box is transparent.
         let known: ReturnType<typeof layeredColors> = null;
@@ -2429,7 +2453,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const nodeStyle = styleOf(node);
       if (nodeStyle.mixBlendMode !== 'normal') repainted = true;
       if (nodeStyle.display !== 'contents' && !covered && nodeStyle.backgroundImage === 'none') {
-        const box = node.getBoundingClientRect();
+        const box = boxOf(node);
         try {
           covered = new contrast.commons.color.Color().parseString(nodeStyle.backgroundColor).alpha === 1 &&
             rects.every(rect => !outside(box, rect, true, true).length);
@@ -2440,7 +2464,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     // A fixed layer is behind each part of the page in turn. The first screen shows if it changes the result of text that passed.
     const layered = !repainted && rects.some(rect => rect.top < innerHeight) && !waitingSkipLink(el) && apart(el, rects);
-    if (!repainted && !layered) continue;
+    if (!repainted && !layered || cutAway(el)) continue;
     axeReported.add(el);
     const symbol = symbols(ownText(el)) && !el.matches('input, textarea, select');
     if (symbol && (!namesSymbol(el) || /\p{Emoji_Presentation}|\uFE0F/u.test(ownText(el)))) continue;

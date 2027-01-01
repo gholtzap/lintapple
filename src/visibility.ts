@@ -133,6 +133,9 @@ export function createVisibility() {
     return rects;
   };
   const textRects = (el: Element) => textNodeRects(el.childNodes);
+  // A link in a web component can show its text through a slot. This text is then a part of the line of the link.
+  const ownTextNodes = (el: Element) => [...el.childNodes].flatMap(node => node instanceof HTMLSlotElement ? node.assignedNodes({ flatten: true }) : [node]).filter(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
+  const ownTextRects = (el: Element) => textNodeRects(ownTextNodes(el));
   // An open modal dialog covers the page until a user closes it. Its backdrop can be the dialog, a parent, or a separate fixed box.
   // A page can open a dialog without dialog attributes. Its layer covers the window, dims the page, and has a control.
   const dimmedLayer = () => {
@@ -167,6 +170,17 @@ export function createVisibility() {
     const guards = box && box !== document.body ? [...box.children].filter(node => node.getAttribute('tabindex') === '0' && !node.childNodes.length) : [];
     return guards.length > 1 && !!(guards[0].compareDocumentPosition(guards.at(-1)!) & Node.DOCUMENT_POSITION_FOLLOWING) && guards[0].nextElementSibling !== guards.at(-1);
   });
+  // A see-through button can stay at one place of the window while the page scrolls. It covers the text of the page only until the user scrolls.
+  const floatingLayer = (node: Element, el: Element): Element | null => {
+    const style = getComputedStyle(node), alpha = parseFloat(/^rgba\(.*, ([\d.]+)\)$/.exec(style.backgroundColor)?.[1] ?? '1');
+    if (!alpha || alpha === 1 && style.opacity === '1' || document.documentElement.scrollHeight < innerHeight * 1.25) return null;
+    let layer: Element | null = node;
+    while (layer && getComputedStyle(layer).position !== 'fixed') layer = parent(layer);
+    if (!layer || composedContains(layer, el) || layer.getBoundingClientRect().height > innerHeight / 4) return null;
+    for (let box: Element | null = el; box; box = parent(box)) if (/^(?:fixed|sticky)$/.test(getComputedStyle(box).position)) return null;
+    return layer;
+  };
+  const linePoints = (line: DOMRect) => [.05, .2, .35, .5, .65, .8, .95].map(part => document.elementsFromPoint(line.left + (line.right - line.left) * part, (line.top + line.bottom) / 2));
   const modalLayer = (node: Element, el: Element, modals = openModals()) => {
     if (!modals.length || modals.some(modal => modal.contains(el)) || node.contains(el)) return false;
     if (modals.some(modal => modal.contains(node))) return true;
@@ -308,5 +322,5 @@ export function createVisibility() {
     }
     return { targets: held.filter(({ shown }) => !shown).map(({ target }) => target), release: (all: boolean) => { for (const entry of held.splice(0)) { if (entry.shown && !all) { held.push(entry); continue; } entry.animation.playbackRate = entry.rate; entry.animation.currentTime = entry.time; } } };
   };
-  return { holdFades, visuallyHidden, clippedAway, opacityOf, settleOpacity, copies, openModals, guardsFocus, identityFilter, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, measureGeneratedText, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots, modalLayer };
+  return { holdFades, visuallyHidden, clippedAway, opacityOf, settleOpacity, copies, openModals, guardsFocus, identityFilter, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, ownTextNodes, ownTextRects, renderedTextRects, measureGeneratedText, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots, modalLayer, floatingLayer, linePoints };
 }

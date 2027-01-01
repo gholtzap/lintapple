@@ -92,16 +92,28 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
             rgba: [...rgba.slice(0, 3), alpha], rect: { x: bounds.x + scrollX, y: bounds.y + scrollY, width: bounds.width, height: bounds.height },
             required: size >= 24 || size >= 56 / 3 && parseFloat(style.fontWeight) >= 700 ? 3 : 4.5 };
         });
-        const boxes = svgs.map(svg => svg.getBoundingClientRect());
-        const left = Math.min(...boxes.map(box => box.left)), top = Math.min(...boxes.map(box => box.top));
-        const right = Math.max(...boxes.map(box => box.right)), bottom = Math.max(...boxes.map(box => box.bottom));
-        const x = Math.floor(left), y = Math.floor(top);
-        const viewportClip = { x, y, width: Math.ceil(right) - x, height: Math.ceil(bottom) - y };
-        // Keep the sample rectangle in the same document coordinates as the text boxes.
-        const clip = inChildFrame
-          ? { ...viewportClip, x: x + scrollX, y: y + scrollY }
-          : { x: Math.max(0, Math.floor(left + scrollX)), y: Math.max(0, Math.floor(top + scrollY)), width: Math.ceil(right - left), height: Math.ceil(bottom - top) };
-        return { texts, clip, viewportClip, inChildFrame };
+        const placeOf = (el: Element) => { const { x, y, width, height } = el.getBoundingClientRect(); return { x: x + scrollX, y: y + scrollY, width, height }; };
+        const layout = () => {
+          const boxes = svgs.map(svg => svg.getBoundingClientRect());
+          const left = Math.min(...boxes.map(box => box.left)), top = Math.min(...boxes.map(box => box.top));
+          const right = Math.max(...boxes.map(box => box.right)), bottom = Math.max(...boxes.map(box => box.bottom));
+          const x = Math.floor(left), y = Math.floor(top);
+          const viewportClip = { x, y, width: Math.ceil(right) - x, height: Math.ceil(bottom) - y };
+          // Keep the sample rectangle in the same document coordinates as the text boxes.
+          const clip = inChildFrame
+            ? { ...viewportClip, x: x + scrollX, y: y + scrollY }
+            : { x: Math.max(0, Math.floor(left + scrollX)), y: Math.max(0, Math.floor(top + scrollY)), width: Math.ceil(right - left), height: Math.ceil(bottom - top) };
+          return { clip, viewportClip };
+        };
+        // A capture of the full page can load images that wait for the user to scroll. The drawing then has a new place.
+        const value = { texts, ...layout(), inChildFrame, moved: () => {
+          const rects = texts.map(text => placeOf(text.el));
+          if (!texts.some(({ el, rect }, index) => el.isConnected && Math.hypot(rects[index].x - rect.x, rects[index].y - rect.y) > 1)) return false;
+          texts.forEach((text, index) => { text.rect = rects[index]; });
+          Object.assign(value, layout());
+          return true;
+        } };
+        return value;
       }, { svgs, targets: group.map(index => targets[index]), visibility, inChildFrame: childFrame !== null });
       try {
         const info = await snapshot.evaluate(value => ({ clip: value.clip, viewportClip: value.viewportClip, count: value.texts.length, reviewed: value.texts.every(text => text.reason || text.shared) }));
@@ -111,10 +123,10 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
           results.push(...await snapshot.evaluate(value => value.texts.map((text): SvgContrast => text.shared ? { selector: text.selector, required: text.required, status: 'passed' } : { selector: text.selector, required: text.required, status: 'unresolved', reason: text.reason! })));
           continue;
         }
-        if (info.clip.width * info.clip.height > largestCapture || !info.clip.width || !info.clip.height) throw new Error('SVG capture size needs review');
-        const clip = childFrame ? await projectFrameClip(childFrame, info.viewportClip) : info.clip;
-        if (!clip) throw new Error('SVG frame geometry needs review');
-        const measure = async () => {
+        const measure = async ({ clip: area, viewportClip }: { clip: Clip; viewportClip: Clip }) => {
+          if (area.width * area.height > largestCapture || !area.width || !area.height) throw new Error('SVG capture size needs review');
+          const clip = childFrame ? await projectFrameClip(childFrame, viewportClip) : area;
+          if (!clip) throw new Error('SVG frame geometry needs review');
           const images: string[] = [];
           for (const paint of ['hidden', 'black', 'white', 'hidden']) {
             await snapshot.evaluate((value, paint) => {
@@ -180,11 +192,14 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
             });
           }, { images, changedReason });
         };
-        let measured = await measure();
+        let measured = await measure(info);
         // A capture can send a resize event, and a chart can then repeat its entry animation. Let it finish.
-        for (let retry = 0; retry < 2 && measured.some(item => item.reason === changedReason); retry++) {
-          await new Promise(resolve => setTimeout(resolve, 500));
-          measured = await measure();
+        for (let retry = 0; retry < 2; retry++) {
+          const moved = await snapshot.evaluate(value => value.moved() ? { clip: value.clip, viewportClip: value.viewportClip } : null);
+          if (!moved && !measured.some(item => item.reason === changedReason)) break;
+          if (!moved) await new Promise(resolve => setTimeout(resolve, 500));
+          measured = await measure(moved ?? info);
+          if (moved) Object.assign(info, moved);
         }
         results.push(...measured);
       } catch (error) {

@@ -63,6 +63,7 @@
     "layout-bounds.test.js": 5622,
     "layout-separation.test.js": 1669,
     "lazy-tooltip-plan.test.js": 34289,
+    "measured-places.test.js": 9000,
     "numeric-cell-values.test.js": 7606,
     "one-clipping-cause.test.js": 10301,
     "outside-viewport.test.js": 5911,
