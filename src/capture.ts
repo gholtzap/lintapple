@@ -43,7 +43,7 @@ export async function withTextCapture<Result>(page: Page, measure: (tools: JSHan
 export function createTextPainter() {
   const name = 'lintapple-text';
   const sheets = new Map<Document | ShadowRoot, CSSStyleSheet>();
-  let hidden: CSSStyleSheet | undefined;
+  let hidden: { sheet: CSSStyleSheet; all: string } | undefined;
   // Decoration that never stops moving gives other colors in each capture, and the browser must draw it again for each one. Hold it at its start.
   // A rate of zero keeps the control of the page over the animation. A call to pause() does not.
   const held: { animation: Animation; time: CSSNumberish; rate: number }[] = [];
@@ -60,9 +60,10 @@ export function createTextPainter() {
     supported: 'highlights' in CSS,
     // Show the page behind an open dialog without a change to the elements or the layout.
     hide: (selectors: string[]) => {
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(`${selectors.flatMap(item => [item, `${item} *`]).join(', ')} { opacity: 0 !important; pointer-events: none !important; transition: none !important; animation: none !important; }\n${selectors.map(item => `${item}::backdrop`).join(', ')} { opacity: 0 !important; }`);
-      hidden = sheet;
+      const sheet = new CSSStyleSheet(), all = selectors.flatMap(item => [item, `${item} *`, `${item}::backdrop`]).join(', ');
+      // An important opacity is stronger than an animation. Do not stop the animation, because it then starts again after the measurement.
+      sheet.replaceSync(`${all} { opacity: 0 !important; pointer-events: none !important; transition: none !important; }`);
+      hidden = { sheet, all };
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     },
     // A highlight cannot reach the text of a field. A field selector, such as #name::placeholder, repaints it. A highlight also cannot remove the glow of a text.
@@ -91,7 +92,13 @@ export function createTextPainter() {
     restore: () => {
       for (const { animation, time, rate } of held.splice(0)) { animation.playbackRate = rate; animation.currentTime = time; }
       CSS.highlights?.delete(name);
-      if (hidden) document.adoptedStyleSheets = document.adoptedStyleSheets.filter(item => item !== hidden);
+      if (hidden) {
+        // Show the layers again before their transitions return. They would fade in if both changed together.
+        const { sheet, all } = hidden;
+        sheet.replaceSync(`${all} { transition: none !important; }`);
+        void document.documentElement.offsetWidth;
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter(item => item !== sheet);
+      }
       for (const [root, sheet] of sheets) root.adoptedStyleSheets = root.adoptedStyleSheets.filter(item => item !== sheet);
       sheets.clear();
     },

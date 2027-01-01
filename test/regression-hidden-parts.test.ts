@@ -156,6 +156,22 @@ test('text-contrast reads the page behind a cookie window as it looks without th
   { name: 'pale text in the window', html: consent('#555', '#bbb'), expected: ['failed'] },
 ]));
 
+test('the measurement behind a window does not start the animation of the window again', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const style = '@keyframes rise{from{opacity:0;transform:translateY(100%)}}p{color:#555}header{position:sticky;top:0;background:rgba(255,255,255,.7);backdrop-filter:blur(8px)}.layer{position:fixed;inset:0;background:rgba(255,255,255,.7);backdrop-filter:blur(4px);transition:opacity 9s}.window{position:fixed;left:0;right:0;bottom:0;padding:20px;background:#fff;color:#111;animation:rise .2s both;transition:opacity 9s}';
+    for (const [name, role] of [['cookie window', ''], ['dialog', 'role="dialog" aria-modal="true" aria-label="Cookies"']]) {
+      await page.setContent(html(style, `<header><p>Product news</p></header><div><div class="layer"></div><div class="window" ${role}>We use cookies. <button>Accept</button></div></div>`));
+      // A restarted animation and a new transition are new objects.
+      const known = await page.evaluateHandle(async () => { await Promise.all(document.getAnimations().map(animation => animation.finished)); return document.getAnimations(); });
+      const contrast = (await checkPage(page)).findings.filter(item => item.rule === 'text-contrast');
+      assert.deepEqual(contrast, [], name);
+      assert.deepEqual(await known.evaluate(before => { const now = document.getAnimations(); return [before.length, now.length, now.every(animation => before.includes(animation))]; }), [1, 1, true], name);
+    }
+  } finally { await browser.close(); }
+});
+
 test('the measurement of SVG text puts its stroke back', async () => {
   const browser = await chromium.launch();
   try {
