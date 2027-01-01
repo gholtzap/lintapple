@@ -902,6 +902,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const box = control.getBoundingClientRect(), style = styleOf(control);
     const paintsBox = paintsEdge(style, 'Top') || paintsEdge(style, 'Bottom');
     if (!box.width || !box.height || !paintsBox) continue;
+    // A container can cut off the full control. The clipping check reports this.
+    if (contextFor(control).clips.some(({ bounds, x, y }) => x && (box.left >= bounds.right || box.right <= bounds.left || bounds.right <= bounds.left) || y && (box.top >= bounds.bottom || box.bottom <= bounds.top || bounds.bottom <= bounds.top))) continue;
     const spill = { top: 0, bottom: 0 };
     for (const node of [control, ...descendants(control)]) {
       if (visuallyHidden(node) || !hasRenderedText(node, { includeWhitespace: false })) continue;
@@ -1231,6 +1233,23 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   };
   // A closed drawer waits outside the viewport. A transform moves it by its own size, or a CSS rule for its open state moves it back.
   const movedByRule = (el: Element) => openedByRule(el, style => /translate|matrix/.test(style.transform) || ['translate', 'left', 'right', 'top', 'bottom', 'inset-inline-start', 'inset-inline-end'].some(name => style.getPropertyValue(name)));
+  // A short box can fade its last row and show a control for the other rows. The user reads this row after the box opens.
+  const fadesOut = (el: Element) => {
+    const lines = textRects(el), last = lines.at(-1);
+    if (!last) return false;
+    for (let box = parent(el); box && box !== document.body; box = parent(box)) {
+      if (!/hidden|clip/.test(styleOf(box).overflowY)) continue;
+      const { left, right, top, bottom } = box.getBoundingClientRect();
+      if (last.bottom <= bottom + 1 || last.top >= bottom || !parent(box)) return false;
+      const near = [...box.children, ...parent(box)!.children].filter(node => node !== box && !node.contains(el));
+      const fade = near.find(node => {
+        const area = node.getBoundingClientRect(), { backgroundImage, position } = styleOf(node);
+        return position !== 'static' && /^linear-gradient\((?!.*gradient\()(?=.*rgba\(.*, 0\)).*rgb\(/.test(backgroundImage) && area.top > top && area.top < bottom && area.bottom >= bottom - 1 && area.left <= Math.max(left, last.left) + 1 && area.right >= Math.min(right, last.right) - 1;
+      });
+      return !!fade && near.some(node => [node, ...descendants(node)].some(item => visible(item) && !!item.textContent?.trim() && (item.matches('a, button, summary, label, [role="button"]') || styleOf(item).cursor === 'pointer') && Math.abs(item.getBoundingClientRect().top - bottom) < 80));
+    }
+    return false;
+  };
   // A closed section has no height or width. A CSS rule for its open state, or a transition, gives it a size.
   const closedSections = new Map<Element, boolean>();
   const closedSection = ({ element, bounds }: ReturnType<typeof contextFor>['clips'][number]) => {
@@ -1463,12 +1482,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const painted = clippedRect(rect, context.clips, el, true);
       return painted.left < painted.right;
     });
+    // A list hides the separator at the start of each line on purpose, when the separator is completely outside.
+    const marks = (generated ?? []).length > 0 && generatedTextStyles(el).every(({ text }) => /^[\s|\/·•,;:‐-―›»→>]+$/.test(text)) ? new Set(generated) : null;
     // Nested containers can cut the same text. Report it once, with the container that cuts the most.
     const cuts = new Map<string, number>();
     let tightest: { element: Element; amount: number } | undefined;
     for (const clip of context.clips) {
       if (growing.has(clip.element) || !inReportScope(el) && !inReportScope(clip.element)) continue;
-      for (const rect of shown) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X') && !drawnScrollbar(clip, 'X', context.clips) && !draggable(el, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y') && !drawnScrollbar(clip, 'Y', context.clips) && !draggable(el, clip, 'Y'))) {
+      for (const rect of shown) if (!marks?.has(rect as DOMRect) || rect.right > clip.bounds.left + .5 && rect.left < clip.bounds.right - .5) for (const [edge, distance] of outside(clip.bounds, rect, clip.x && !scrollsWithin(context.ancestors, clip, 'X') && !drawnScrollbar(clip, 'X', context.clips) && !draggable(el, clip, 'X'), clip.y && !scrollsWithin(context.ancestors, clip, 'Y') && !drawnScrollbar(clip, 'Y', context.clips) && !draggable(el, clip, 'Y'))) {
         cuts.set(edge, Math.max(cuts.get(edge) ?? 0, -distance));
         if (!tightest || -distance > tightest.amount) tightest = { element: clip.element, amount: -distance };
       }
@@ -1480,7 +1501,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const outer = ancestor !== el && reportedCuts.get(ancestor);
       return !!outer && outer.container === tightest!.element && [...cuts].every(([edge, amount]) => outer.cuts.has(edge) && (inline || amount <= outer.cuts.get(edge)! + 1));
     });
-    if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip) || closedSection(clip) || growsOnFocus(clip) || wheelRow(el, clip))) {
+    if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip) || closedSection(clip) || growsOnFocus(clip) || wheelRow(el, clip)) && !(cuts.size === 1 && cuts.has('bottom') && fadesOut(el))) {
       const before = findings.length;
       add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
       if (findings.length > before) {
@@ -1692,6 +1713,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const reportContrast = (el: Element, status: 'failed' | 'unresolved', data: ContrastData, reason?: string, pseudo?: string, steady = false) => {
     const opacity = status === 'failed' && !steady ? opacityOf(el) : 1;
     if (opacity < 1) { fadedText.push({ el, data, reason, pseudo, opacity }); return; }
+    if (!pseudo && fadesOut(el)) return;
     const required = parseFloat(data.expectedContrastRatio ?? '');
     const paint = getComputedStyle(el, pseudo);
     const textColor = data.textColor ?? (el instanceof SVGElement ? paint.fill : paint.webkitTextFillColor || paint.color);
