@@ -1536,7 +1536,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const left = Math.min(...boxes.map(box => box.left)), top = Math.min(...boxes.map(box => box.top));
     return new DOMRect(left, top, Math.max(...boxes.map(box => box.right)) - left, Math.max(...boxes.map(box => box.bottom)) - top);
   };
+  // The boxes that are partly transparent when the engine reads the colors.
+  const faint = new Map<Element, number>();
   const measure = async (context: Parameters<typeof contrast.run>[0], extended = new Map<Element, DOMRect>()) => {
+    for (const el of elements) { const opacity = parseFloat(getComputedStyle(el).opacity); if (opacity < 1) faint.set(el, opacity); else faint.delete(el); }
     const places = new Map(extended);
     if (styleOf(clipping).overflowX !== 'visible' || styleOf(clipping).overflowY !== 'visible')
       places.set(clipping, union([extended.get(clipping) ?? clipping.getBoundingClientRect(), new DOMRect(-scrollX, -scrollY, Math.max(root.scrollWidth, innerWidth + scrollX), Math.max(root.scrollHeight, innerHeight + scrollY))]));
@@ -1615,9 +1618,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // Text that is not readable at its faintest moment has no fixed color.
   const unsteady = new Set(contrastResult.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => held.some(({ target }) => composedContains(target, el))));
   // The page can replace elements while the engine runs. Measure the new elements, because their colors can be different.
-  for (let attempt = 0, checked = elements; attempt < 3; attempt++) {
-    const fades = await settleOpacity(contrastResult.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => el.isConnected && !unsteady.has(el)));
+  for (let attempt = 0, checked = elements; attempt < 4; attempt++) {
+    const failed = contrastResult.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => el.isConnected && !unsteady.has(el)), before = new Map(faint);
+    const fades = await settleOpacity(failed);
     for (const [el, moving] of fades) if (moving) unsteady.add(el);
+    // A fade can also end after the engine reads the colors and before this wait starts.
+    for (const el of failed) if (!fades.has(el) && [...before].some(([box, opacity]) => box.isConnected && composedContains(box, el) && parseFloat(getComputedStyle(box).opacity) > opacity + .004)) fades.set(el, false);
+    if (attempt === 3) { for (const el of fades.keys()) unsteady.add(el); break; }
     const include = [...new Set([...checked.filter(el => !el.isConnected).map(current), ...fades.keys()])].filter(el => el !== null).filter(el => el.isConnected && !unsteady.has(el)); // The page can remove an element while it fades.
     if (!include.length) break;
     setPlaces([...include.map(parent).filter(el => el !== null), ...include.flatMap(el => [el, ...descendants(el)])]);
