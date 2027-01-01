@@ -235,6 +235,13 @@ test('charts near each other share their captures, and only crossing labels need
     await page.setContent(charts(''));
     assert.equal(await failed(), 4);
     assert.equal(captures, 4);
+    // The line boxes of some fonts are higher than the letters, so two lines cross more.
+    for (const font of ['Arial', 'Verdana', 'DejaVu Sans', 'monospace']) {
+      captures = 0;
+      await page.setContent(charts('').replace('16px system-ui', `16px ${font}`));
+      assert.equal(await failed(), 4, font);
+      assert.equal(captures, 4, font);
+    }
     captures = 0;
     await page.setContent(charts('<text x="12" y="46" fill="#222">Peak</text>'));
     await failed();

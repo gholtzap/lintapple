@@ -42,8 +42,9 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
     const boxes = await Promise.all(targets.map((target, index) => selected[index] ? target.boundingBox() : null));
     const overlaps = (a: number, b: number) => {
       const x = boxes[a], y = boxes[b];
-      // The line boxes of two lines can touch where they have no letters.
-      return !!x && !!y && Math.min(x.x + x.width, y.x + y.width) - Math.max(x.x, y.x) > 2 && Math.min(x.y + x.height, y.y + y.height) - Math.max(x.y, y.y) > 2;
+      // The line boxes of two lines can cross a little where they have no letters. The height of this space depends on the font.
+      return !!x && !!y && Math.min(x.x + x.width, y.x + y.width) - Math.max(x.x, y.x) > 2 &&
+        Math.min(x.y + x.height, y.y + y.height) - Math.max(x.y, y.y) > Math.min(x.height, y.height) / 5;
     };
     const groups: number[][] = [];
     for (let index = 0; index < targets.length; index++) {
