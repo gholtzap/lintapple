@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/empress/ember-cli-showdown",
+ "commit": "e5baa7b8f875b657acf1bd4c8cda7f0a7628f510",
+ "site": "ember-cli-showdown",
+ "base": "/ember-cli-showdown",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/ember-cli-showdown/",
+  "/ember-cli-showdown/lint-to-the-future/"
+ ]
+}

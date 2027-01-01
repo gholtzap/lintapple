@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/javisperez/tailwindcolorshades",
+ "commit": "c8952517ca6e71f8bcac2daa97e6dde39d17a88e",
+ "site": "tailwindcolorshades",
+ "base": "/tailwindcolorshades",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/tailwindcolorshades/"
+ ]
+}

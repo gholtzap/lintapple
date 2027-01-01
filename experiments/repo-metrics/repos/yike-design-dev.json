@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/ecaps1038/yike-design-dev",
+ "commit": "b155434bf9a63d793abc8399fe02df0c59242d7c",
+ "site": "yike-design-dev",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/"
+ ]
+}

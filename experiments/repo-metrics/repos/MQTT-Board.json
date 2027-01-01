@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/flespi-software/MQTT-Board",
+ "commit": "de5f3cef06a667c94470e1be7f5c8c05a193074e",
+ "site": "MQTT-Board",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

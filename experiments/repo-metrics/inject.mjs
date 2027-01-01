@@ -35,6 +35,8 @@ await pool(kinds, 3, async kind => {
         if (kind === 'spill') { S('width', '44px'); S('height', '18px'); S('white-space', 'normal'); S('word-break', 'break-all'); S('border', '1px solid #888'); }
         return true; }, { i, kind, bg: inkBefore.bg ?? [255, 255, 255], big: pre.big });
       await p.waitForTimeout(kind === 'image' ? 200 : 40);
+      // A URL check waits until short animations end. Wait here too, because this check starts on an open page.
+      await p.evaluate(() => Promise.race([Promise.allSettled(document.getAnimations().filter(a => Number(a.effect?.getComputedTiming().endTime) < 2000).map(a => a.finished)), new Promise(r => setTimeout(r, 2000))]).then(() => {}));
       // Confirm that the break is really visible, without using the checker.
       const z = await p.evaluate(i => { const e = targets[i], q = e.getBoundingClientRect(), g = document.createRange(); g.selectNodeContents(e); const t = g.getBoundingClientRect(); return { box: { x: q.left, y: q.top, w: q.width, h: q.height }, text: { bottom: t.bottom, right: t.right }, loaded: e.naturalWidth, name: null, path: (() => { const a = []; for (let n = e; n.parentElement; n = n.parentElement) a.unshift(`${n.localName}:nth-of-type(${[...n.parentElement.children].filter(c => c.localName === n.localName).indexOf(n) + 1})`); return ['html', ...a].join(' > '); })() }; }, i);
       let real = did;

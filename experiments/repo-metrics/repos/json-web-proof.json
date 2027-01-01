@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/ietf-wg-jose/json-web-proof",
+ "commit": "378ebe88b5483efe6529c03f8c9de61ec742c084",
+ "site": "json-web-proof",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/draft-ietf-jose-json-proof-token-15/draft-ietf-jose-json-proof-token.html",
+  "/fully-specified-algorithms-and-editorial/",
+  "/fully-specified-algorithms-and-editorial/draft-ietf-jose-json-web-proof.html",
+  "/draft-ietf-jose-json-proof-token-15/draft-ietf-jose-json-web-proof.html",
+  "/draft-ietf-jose-json-proof-token-15/draft-ietf-jose-json-proof-algorithms.html"
+ ]
+}

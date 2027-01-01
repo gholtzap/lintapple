@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/tyaqing/mogo-h5plus",
+ "commit": "962d1f40175f6f0f92317d599e0337a8306319d2",
+ "site": "mogo-h5plus",
+ "base": "/mogo-h5plus",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/mogo-h5plus/",
+  "/mogo-h5plus/guide/production.html",
+  "/mogo-h5plus/hotfix/config.html",
+  "/mogo-h5plus/hotfix/old/hotfix.html",
+  "/mogo-h5plus/guide/update_log.html",
+  "/mogo-h5plus/hotfix/introduction.html"
+ ]
+}

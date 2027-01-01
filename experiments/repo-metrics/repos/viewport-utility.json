@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/spatie/viewport-utility",
+ "commit": "199d7ef4c74c0282c86070be6313e671a780180f",
+ "site": "viewport-utility",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}
