@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/openSUSE/fuel-ignition",
+ "commit": "93ec583c736d73970c26af8fdda1757b5fda7665",
+ "site": "fuel-ignition",
+ "base": "/fuel-ignition",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/fuel-ignition/"
+ ]
+}

@@ -1,0 +1,16 @@
+{
+ "url": "https://github.com/ethen8181/machine-learning",
+ "commit": "79ff19c81f26e438efdd493a3b282b41eb746aae",
+ "site": "machine-learning",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/deep_learning/softmax.html",
+  "/keras/rnn_language_model_basic_keras.html",
+  "/deep_learning/rnn/1_tensorflow_rnn.html",
+  "/recsys/factorization_machine/factorization_machine.html",
+  "/deep_learning/contrastive/sentence_transformer.html"
+ ]
+}

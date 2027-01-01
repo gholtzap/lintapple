@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/LouisBarranqueiro/reapop",
+ "commit": "566c2cdccee9ce411770c8a41727dc71140db55e",
+ "site": "reapop",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

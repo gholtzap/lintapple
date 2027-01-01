@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/zerotrac/leetcode_problem_rating",
+ "commit": "3ab15693a69f455ff995e82c726f1ecd70e56b48",
+ "site": "leetcode_problem_rating",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

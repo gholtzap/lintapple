@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/jd-solanki/slidev-theme-dracula",
+ "commit": "8435cb7bb579d3cbc78ae685937602e0abec7265",
+ "site": "slidev-theme-dracula",
+ "base": "/slidev-theme-dracula",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/slidev-theme-dracula/"
+ ]
+}

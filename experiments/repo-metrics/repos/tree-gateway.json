@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/TreeGateway/tree-gateway",
+ "commit": "f3ec32a42882e73d6f8326b20ca64336973ea178",
+ "site": "tree-gateway",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/showcase/circuitbreaker.html",
+  "/showcase/servicediscovery.html",
+  "/showcase/throttling.html",
+  "/showcase/filter.html",
+  "/showcase/authentication.html"
+ ]
+}

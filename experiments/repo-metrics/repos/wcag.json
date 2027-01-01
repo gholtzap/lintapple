@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/w3c/wcag",
+ "commit": "7af0b70302bf9a579c9d2fb8c4cf7030cbf7ebe2",
+ "site": "wcag",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/working-examples/label-in-name-general/example3.html",
+  "/techniques/flash/FLASH11.html",
+  "/understanding/help.html",
+  "/understanding/error-suggestion.html",
+  "/working-examples/flash-adding-captions-to-video/"
+ ]
+}

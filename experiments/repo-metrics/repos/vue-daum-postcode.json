@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/wan2land/vue-daum-postcode",
+ "commit": "3352b09d6fcabef0235c5e43d64bf0dd7fabd525",
+ "site": "vue-daum-postcode",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}
