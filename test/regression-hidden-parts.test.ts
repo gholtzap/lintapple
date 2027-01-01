@@ -59,6 +59,11 @@ test('text-contrast leaves a skip link that waits above a fixed bar', () => audi
   { name: 'link across the edge of the bar', html: skip('45px'), expected: ['unresolved'] },
 ]));
 
+test('control-state accepts the generic role', () => auditCases('generic-role', 'control-state', [
+  { name: 'generic', html: html('', '<div role="generic">Total</div>'), expected: [] },
+  { name: 'unknown role', html: html('', '<div role="general">Total</div>'), expected: ['failed'] },
+]));
+
 const column = (sort: string) => html('', `<table><thead><tr><th aria-sort="${sort}"><button>Rating</button></th></tr></thead><tbody><tr><td>1200</td></tr></tbody></table>`);
 test('control-state accepts an empty sort order', () => auditCases('empty-sort', 'control-state', [
   { name: 'empty value', html: column(''), expected: [] },
