@@ -47,7 +47,7 @@ To check another URL or save a JSON report:
 npx lintapple http://localhost:3000 --json
 ```
 
-The URL check waits up to 3 seconds after the page loads until its requests and entry animations finish and it adds no elements for 150 ms. It also waits while a script moves elements with inline styles or draws an SVG chart, and for a visible `aria-busy="true"` element, a visible progress bar without `aria-valuenow`, or the NProgress line at the top of a page, to go away. For a page that needs more time, add `--ready '[data-app-ready]'` with a selector that is visible when the page is ready.
+The URL check waits up to 3 seconds after the page loads until its requests and entry animations finish and it adds no elements for 150 ms. It also waits while a script changes names in `title` or `aria-label`, moves elements with inline styles, or draws an SVG chart, and for a visible `aria-busy="true"` element, a visible progress bar without `aria-valuenow`, or the NProgress line at the top of a page, to go away. For a page that needs more time, add `--ready '[data-app-ready]'` with a selector that is visible when the page is ready.
 
 ## Check source code
 

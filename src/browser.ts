@@ -80,8 +80,8 @@ export async function openPage(page: Page, url: string, timeout: number, { quiet
         let timer = setTimeout(check, wait);
         const last = setTimeout(finish, remaining);
         const observer = new MutationObserver(() => { changed = performance.now(); clearTimeout(timer); timer = setTimeout(check, wait); });
-        // A script can also move an element or draw a chart step by step with these attributes.
-        observer.observe(document, { childList: true, subtree: true, attributeFilter: ['style', 'd', 'points', 'transform', 'x', 'y', 'cx', 'cy', 'r', 'x1', 'x2', 'y1', 'y2'] });
+        // A script can also move an element or draw a chart step by step with these attributes. A tooltip library can take the title, and thus the name, from one link after another.
+        observer.observe(document, { childList: true, subtree: true, attributeFilter: ['title', 'aria-label', 'style', 'd', 'points', 'transform', 'x', 'y', 'cx', 'cy', 'r', 'x1', 'x2', 'y1', 'y2'] });
       }), { wait, remaining }).then(() => true, () => false);
       // The content of a response can start another request or draw, so wait only for the rest of the quiet time after it.
       const rest = quiet - (performance.now() - lastEnd);

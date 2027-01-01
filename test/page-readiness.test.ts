@@ -152,6 +152,16 @@ test('URL checks measure a page after its entry animations end', async t => {
   }));
 });
 
+// A tooltip library moves the title of one link after another to its own attribute. The links then have no name.
+test('URL checks wait for a tooltip library that removes the names of links', async t => {
+  const page = html('a{display:inline-block;width:30px;height:30px}', `<main>${'<a href="/open" title="Open"></a>'.repeat(40)}</main><script>const links=[...document.links];const timer=setInterval(()=>{const link=links.shift();if(!link)return clearInterval(timer);link.dataset.title=link.title;link.title=""},35)</script>`);
+  const server = createServer((_, response) => { response.setHeader('content-type', 'text/html'); response.end(page); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const report = await checkUrl(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`, { viewports: [{ width: 390, height: 844 }], colorSchemes: ['light'] });
+  assert.equal(report.findings.filter(item => item.rule === 'accessible-name').length, 40);
+});
+
 test('a font family with two failed files has one finding', async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
