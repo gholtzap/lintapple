@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/gradio-app/fastrtc",
+ "commit": "d86994b207830860043bcfcd5d7056b48c3db181",
+ "site": "fastrtc",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/reference/stream/",
+  "/userguide/webrtc_docs/",
+  "/userguide/video/",
+  "/reference/stream_handlers/",
+  "/reference/reply_on_pause/"
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/a-b-street/speedwalk",
+ "commit": "609ec8028621a1dc997035e31955009d4ded3090",
+ "site": "speedwalk",
+ "base": "/speedwalk",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/speedwalk/"
+ ]
+}

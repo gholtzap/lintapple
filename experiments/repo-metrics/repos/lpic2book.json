@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/lpic2book/src",
+ "commit": "554dd49f0035047389ad1376edb3d3b32ff35d5c",
+ "site": "lpic2book",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/lpic2.211.1/",
+  "/lpic2.203.1/",
+  "/lpic2.208.4/",
+  "/lpic2.212.5/",
+  "/lpic2.208.3/"
+ ]
+}

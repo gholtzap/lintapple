@@ -1,0 +1,16 @@
+{
+ "url": "https://github.com/handsontable/hyperformula",
+ "commit": "f5e78535536c1684bf9787b944a7ddd6a698202e",
+ "site": "hyperformula",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/docs/hyperformula/guide/contact.html",
+  "/docs/hyperformula/api/classes/expectedvalueoftypeerror.html",
+  "/docs/hyperformula/api/interfaces/licenseentitlement.html",
+  "/docs/hyperformula/guide/setup-coding-agent.html",
+  "/docs/hyperformula/api/interfaces/formattoken.html"
+ ]
+}

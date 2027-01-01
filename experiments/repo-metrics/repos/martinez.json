@@ -1,0 +1,15 @@
+{
+ "url": "https://github.com/w8r/martinez",
+ "commit": "f4902ef0027ac02d1ad68005cb4aa323ca350b8a",
+ "site": "martinez",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/playground.html",
+  "/cases.html",
+  "/editor.html"
+ ]
+}

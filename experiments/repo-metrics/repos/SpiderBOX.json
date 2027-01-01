@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/WuKongSecurity/SpiderBOX",
+ "commit": "037b4a9cc7a7eefb973477995b67341a5d7d7b82",
+ "site": "SpiderBOX",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/contact/"
+ ]
+}

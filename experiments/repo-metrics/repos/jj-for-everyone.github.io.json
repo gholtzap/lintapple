@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/jj-for-everyone/jj-for-everyone.github.io",
+ "commit": "d935f4a887cce07f1633de654568945046f95352",
+ "site": "jj-for-everyone.github.io",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/docs/introduction.html",
+  "/docs/level_3.html",
+  "/docs/initialize.html",
+  "/docs/toc.html",
+  "/docs/contribute.html"
+ ]
+}

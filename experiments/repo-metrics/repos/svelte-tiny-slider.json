@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/Mitcheljager/svelte-tiny-slider",
+ "commit": "6f71403cf97542aa0c6aaad36982615f676437f1",
+ "site": "svelte-tiny-slider",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/"
+ ]
+}

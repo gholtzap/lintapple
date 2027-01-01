@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/huccct/tass-ui",
+ "commit": "901cc2086f642aa146bea7a8b718775b22253ae2",
+ "site": "tass-ui",
+ "base": "/tass-ui",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/tass-ui/",
+  "/tass-ui/components/datepicker/",
+  "/tass-ui/components/table/",
+  "/tass-ui/components/switch/",
+  "/tass-ui/components/dialog/",
+  "/tass-ui/guide/quickstart.html"
+ ]
+}

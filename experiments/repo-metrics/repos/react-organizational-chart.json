@@ -1,0 +1,15 @@
+{
+ "url": "https://github.com/daniel-hauser/react-organizational-chart",
+ "commit": "cb27241b6588e58a76f0a2f182d72e54ad7e7a1f",
+ "site": "react-organizational-chart",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/pull/67/",
+  "/iframe.html",
+  "/pull/67/iframe.html"
+ ]
+}
