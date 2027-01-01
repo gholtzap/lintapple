@@ -361,6 +361,20 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     return numeric;
   };
+  // When the numbers of a column have the same width and fill it, they end at the same place with each alignment.
+  const evenColumns = new Map<Element, Map<number, boolean>>();
+  const endsEven = (cell: Element) => {
+    const body = cell.closest('tbody, tfoot, table');
+    if (!(cell instanceof HTMLTableCellElement) || !(body instanceof HTMLTableSectionElement || body instanceof HTMLTableElement)) return false;
+    let columns = evenColumns.get(body);
+    if (!columns) evenColumns.set(body, columns = new Map());
+    let even = columns.get(cell.cellIndex);
+    if (even === undefined) {
+      const ends = [...body.rows].flatMap(row => row.cells[cell.cellIndex] ?? []).filter(item => isNumber(item.textContent ?? '')).map(item => Math.max(...[item, ...descendants(item)].flatMap(renderedTextRects).map(rect => rect.right)));
+      columns.set(cell.cellIndex, even = ends.length > 1 && Math.max(...ends) - Math.min(...ends) <= 1);
+    }
+    return even;
+  };
   let numericElements = 0;
   for (const el of elements) {
     const style = styles.get(el)!;
@@ -389,7 +403,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       }
       if (numericCell) {
         const alignment = numericAlignment(el, style);
-        if ('declared' in alignment || Math.abs(alignment.gap) > 1)
+        if ('declared' in alignment ? !endsEven(el) : Math.abs(alignment.gap) > 1)
           add('numeric-alignment', el, 'declared' in alignment ? alignment.declared : `digits end ${Number(Math.abs(alignment.gap).toFixed(2))}px ${alignment.gap < 0 ? 'after' : 'before'} the right content edge`, 'right-aligned numeric table cells', 'Set text-align: right on the numeric column. Remove offsets that move the digits away from the right content edge.');
       }
     }

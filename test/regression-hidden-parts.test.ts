@@ -59,6 +59,13 @@ test('text-contrast leaves a skip link that waits above a fixed bar', () => audi
   { name: 'link across the edge of the bar', html: skip('45px'), expected: ['unresolved'] },
 ]));
 
+const rates = (values: string[], css = '') => html(`table{border-collapse:collapse;font-variant-numeric:tabular-nums}td{padding:4px}${css}`, `<table><tbody>${values.map(value => `<tr><td>${value}</td><td>Liquid</td></tr>`).join('')}</tbody></table>`);
+test('numeric-alignment accepts numbers that all fill their column', () => auditCases('even-column', 'numeric-alignment', [
+  { name: 'same width', html: rates(['286.95', '288.15', '292.25']), expected: [] },
+  { name: 'one short number', html: rates(['286.95', '288.15', '92.25']), expected: ['failed', 'failed', 'failed'] },
+  { name: 'space after the numbers', html: rates(['286.95', '288.15', '292.25'], 'td{width:200px}'), expected: ['failed', 'failed', 'failed'] },
+]));
+
 test('control-state accepts the generic role', () => auditCases('generic-role', 'control-state', [
   { name: 'generic', html: html('', '<div role="generic">Total</div>'), expected: [] },
   { name: 'unknown role', html: html('', '<div role="general">Total</div>'), expected: ['failed'] },
