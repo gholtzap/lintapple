@@ -135,6 +135,12 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     const images = [...document.images].filter(image => !image.complete).map(image => image.getBoundingClientRect());
     const supported = painter.supported && !!context;
     const ownPaint = (node: Element) => [undefined, '::before', '::after'].some(pseudo => { const paint = getComputedStyle(node, pseudo); return paint.backgroundImage !== 'none' || !/^rgba\(.*, 0\)$/.test(paint.backgroundColor); });
+    // An icon before the text can be the background of generated content. It takes its own place in the line, so it is not behind the text.
+    const paintsBehind = (node: Element) => [undefined, '::before', '::after'].some(pseudo => {
+      const paint = getComputedStyle(node, pseudo), { display, position, float, transform, translate } = paint;
+      if (paint.backgroundImage === 'none' && /^rgba\(.*, 0\)$/.test(paint.backgroundColor)) return false;
+      return !pseudo || display !== 'inline-block' || position !== 'static' || float !== 'none' || transform !== 'none' || translate !== 'none' || ['Left', 'Right', 'Top', 'Bottom'].some(side => parseFloat(paint.getPropertyValue(`margin-${side.toLowerCase()}`)) < 0);
+    });
     // A gradient with one opaque color paints like a background color. Tooltips use it to leave space for an arrow.
     const paintedAreas = (style: CSSStyleDeclaration, box: DOMRect) => {
       if (!style.backgroundImage.includes('linear-gradient(') || ['Top', 'Right', 'Bottom', 'Left'].some(side => parseFloat(style.getPropertyValue(`border-${side.toLowerCase()}-width`)) > 0) || !/^(?:none|matrix\(1, 0, 0, 1, .*\))$/.test(style.transform)) return [];
@@ -187,13 +193,14 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       if (!(el instanceof HTMLElement) ) continue;
       const generated = pseudo ? generatedRects(el, pseudo) : [];
       // The backdrop of an open modal dialog changes the pixels of the page behind it. Measure this text again without the dialog.
-      const field = el.matches('input, textarea') ? [el.getBoundingClientRect()] : generated;
+      const field = el.matches('input, textarea, select') ? [el.getBoundingClientRect()] : generated;
       if ([...field, ...textRects(el)].some(line => {
         const stack = document.elementsFromPoint((line.left + line.right) / 2, (line.top + line.bottom) / 2), own = stack.indexOf(el);
         return own > 0 && stack.slice(0, own).some(node => visibility.modalLayer(node, el, modals));
       })) { behind.push(index); continue; }
       // The text of a field has no text node. Its placeholder has a style of its own.
-      const input = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
+      // A closed select also shows one line that no range can reach.
+      const input = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement && !el.multiple && el.size < 2 ? el : null;
       if (input && Math.abs(input.offsetWidth - input.getBoundingClientRect().width) > 1) continue;
       const placeholder = input?.matches(':placeholder-shown');
       const style = getComputedStyle(el, pseudo ?? (placeholder ? '::placeholder' : undefined));
@@ -201,10 +208,10 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         const { left, top } = el.getBoundingClientRect(), box = getComputedStyle(el), px = (name: string) => parseFloat(box.getPropertyValue(name));
         const x = left + input!.clientLeft + px('padding-left'), y = top + input!.clientTop + px('padding-top');
         // The field can hold a key hint or an icon beside its text.
-        const { textAlign, direction, letterSpacing, wordSpacing, font, textTransform } = style, simple = el instanceof HTMLInputElement && el.type !== 'password' && /^(?:start|left)$/.test(textAlign) && direction === 'ltr' && letterSpacing === 'normal' && wordSpacing === '0px' && textTransform === 'none';
+        const { textAlign, direction, letterSpacing, wordSpacing, font, textTransform } = style, simple = input instanceof HTMLInputElement && input.type !== 'password' && /^(?:start|left)$/.test(textAlign) && direction === 'ltr' && letterSpacing === 'normal' && wordSpacing === '0px' && textTransform === 'none';
         if (simple) context!.font = font;
         const width = input!.clientWidth - px('padding-left') - px('padding-right');
-        return [new DOMRect(x, y, simple ? Math.min(width, Math.ceil(context!.measureText(input!.value || input!.placeholder).width) + 2) : width, input!.clientHeight - px('padding-top') - px('padding-bottom'))];
+        return [new DOMRect(x, y, simple ? Math.min(width, Math.ceil(context!.measureText(input instanceof HTMLInputElement ? input.value || input.placeholder : '').width) + 2) : width, input!.clientHeight - px('padding-top') - px('padding-bottom'))];
       };
       // A cell can cut its text at an ellipsis. The next cell starts there. Measure only the part that shows.
       const cut = (lines: DOMRect[]) => {
@@ -227,14 +234,14 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       // The computed text color must be the painted color.
       // A thin glow in the text color makes the glyphs heavier. The background is measured beside the glyphs, where the glow does not reach.
       const glow = style.textShadow.match(/^(rgba?\([^)]*\)) 0px 0px (?:0(?:\.\d+)?|1)px$/)?.[1] === style.webkitTextFillColor;
-      // A gradient clipped to transparent text gives each part of the glyphs its own color.
-      const gradient = style.backgroundClip.split(', ').every(clip => clip === 'text') && style.backgroundImage !== 'none' && style.textShadow === 'none' && /^rgba\(.*, 0\)$/.test(style.webkitTextFillColor);
       // An outline in another color is a part of the background. The text passes only when it is readable on the outline and beside it.
       // A faint shadow stays in each capture, so the measured background includes it.
       const shadows = style.textShadow.match(/rgba?\([^)]*\)/g) ?? [];
       // A sharp shadow on one side is not an outline. The other sides of the glyphs touch the background. axe also ignores this shadow.
       const oneSide = /^rgba?\([^)]*\) (?:0px -?(?:[01](?:\.\d+)?|2)px|-?(?:[01](?:\.\d+)?|2)px 0px) 0px$/.test(style.textShadow);
       const faint = oneSide || shadows.length > 0 && shadows.every(shadow => { const alpha = /^rgba\(.*, ([\d.]+)\)$/.exec(shadow); return !!alpha && parseFloat(alpha[1]) <= .3; });
+      // A gradient clipped to transparent text gives each part of the glyphs its own color.
+      const gradient = style.backgroundClip.split(', ').every(clip => clip === 'text') && style.backgroundImage !== 'none' && (style.textShadow === 'none' || faint) && /^rgba\(.*, 0\)$/.test(style.webkitTextFillColor);
       // Each other shadow is also a part of the background.
       // A soft glow in the text color is a decoration. The captures leave it out, and the background beyond the glow gives the contrast.
       const ink = /^rgb\(([^)]*)\)$/.exec(style.webkitTextFillColor)?.[1], soft = !glow && !faint && !input && !pseudo && !!ink && shadows.length > 0 && style.textShadow.split(/, (?=rgb)/).every(shadow => shadow.startsWith(`rgba(${ink}, `) && / 0px 0px \d+(?:\.\d+)?px$/.test(shadow)) &&
@@ -289,9 +296,9 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       // Transparent text usually has another paint source.
       if (!color[3] && !gradient || !lines.length || !fits({ width: Math.min(pageWidth, Math.max(...lines.map(line => line.right)) - Math.min(...lines.map(line => line.left))), height: bottom - top })) continue;
       // Text that is scrolled out of a panel has no pixels. It comes into view at the place of the other text of the panel.
-      let scroller: Element | null = parent(el), flat = !ownPaint(el);
+      let scroller: Element | null = parent(el), flat = !paintsBehind(el);
       const scrolls = ({ overflowX, overflowY }: CSSStyleDeclaration, box: Element) => /^(?:auto|scroll)$/.test(overflowY) && box.scrollHeight > box.clientHeight || /^(?:auto|scroll)$/.test(overflowX) && box.scrollWidth > box.clientWidth;
-      while (scroller && !scrolls(getComputedStyle(scroller), scroller)) { flat &&= !ownPaint(scroller); scroller = parent(scroller); }
+      while (scroller && !scrolls(getComputedStyle(scroller), scroller)) { flat &&= !paintsBehind(scroller); scroller = parent(scroller); }
       const view = scroller && flat && !scroller.matches('html, body') ? scroller.getBoundingClientRect() : null;
       // A box outside the panel, such as an arrow at the end of a row, covers the text only until a user scrolls the panel. The same is true for a heading that sticks to the edge of the panel.
       const sticks = (node: Element) => { for (let box: Element | null = node; box && box !== scroller; box = parent(box)) if (getComputedStyle(box).position === 'sticky') return !box.contains(el); return false; };
@@ -393,16 +400,24 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     };
     // Other text shows the result of hidden text when it is fully in view, has the same style, and has no box of its own.
     const open = new Map(reported.map(item => [resolveSelector(item.selector), item]));
+    const look = (node: Element) => { const { webkitTextFillColor, fontSize, fontWeight } = getComputedStyle(node); return [webkitTextFillColor, fontSize, fontWeight].join(); };
+    const shownIn = new Map<Element, { node: Element; look: string }[]>();
+    const textsOf = (panel: Element) => {
+      const view = panel.getBoundingClientRect(), texts = [...panel.querySelectorAll('*')].filter(node => {
+        const box = node.getBoundingClientRect();
+        if (!(box.left >= view.left && box.right <= view.right && box.top >= view.top && box.bottom <= view.bottom)) return false;
+        if (![...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && /[\p{L}\p{N}]/u.test(child.textContent ?? '')) || !visibility.visible(node)) return false;
+        for (let box: Element | null = node; box && box !== panel; box = parent(box)) if (paintsBehind(box)) return false;
+        return true;
+      }).map(node => ({ node, look: look(node) }));
+      shownIn.set(panel, texts);
+      return texts;
+    };
     const mates = ({ panel, nodes, opacity }: Target) => {
       const el = nodes[0]?.parentElement;
       if (!panel || !el || opacity !== 1) return [];
-      const view = panel.getBoundingClientRect(), look = (node: Element) => { const { webkitTextFillColor, fontSize, fontWeight } = getComputedStyle(node); return [webkitTextFillColor, fontSize, fontWeight].join(); };
-      return [...panel.querySelectorAll('*')].filter(node => {
-        if (node === el || ![...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && /[\p{L}\p{N}]/u.test(child.textContent ?? '')) || !visibility.visible(node) || look(node) !== look(el)) return false;
-        for (let box: Element | null = node; box && box !== panel; box = parent(box)) if (ownPaint(box)) return false;
-        const box = node.getBoundingClientRect();
-        return box.left >= view.left && box.right <= view.right && box.top >= view.top && box.bottom <= view.bottom;
-      });
+      const own = look(el);
+      return (shownIn.get(panel) ?? textsOf(panel)).filter(text => text.node !== el && text.look === own).map(text => text.node);
     };
     // Text without a finding already passed.
     const agrees = (target: Target) => mates(target).some(node => !open.has(node));

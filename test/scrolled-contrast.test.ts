@@ -41,10 +41,10 @@ test('text-contrast measures a select with an arrow image', () => auditCases('se
   { name: 'readable text', html: select('color:#111'), expected: [] },
   { name: 'faint text', html: select('color:#aaa'), expected: [failed] },
   { name: 'arrow at the full end', html: select('color:#aaa;background-position:100% 50%'), expected: [failed] },
-  { name: 'image below the text', html: select('color:#aaa;background-position:14px 50%'), expected: [unresolved] },
+  { name: 'image below the text', html: select('color:#aaa;background-position:14px 50%'), expected: [failed] },
   { name: 'short option that ends before the arrow', html: select('color:#aaa;padding:0 12px'), expected: [failed] },
-  { name: 'option that reaches the arrow', html: select('color:#aaa;padding:0 12px;width:60px'), expected: [unresolved] },
-  { name: 'image that repeats', html: select('color:#aaa;background-repeat:repeat'), expected: [unresolved] },
+  { name: 'option that reaches the arrow', html: select('color:#aaa;padding:0 12px;width:60px'), expected: [failed] },
+  { name: 'image that repeats', html: select('color:#aaa;background-repeat:repeat'), expected: [failed] },
 ]));
 
 test('text-contrast measures a placeholder in a closed menu', () => auditCases('closed-placeholder-contrast', 'text-contrast', [
@@ -406,3 +406,24 @@ test('a page check lets endless fades continue', async () => {
     assert.ok(after.time > before.time);
   } finally { await browser.close(); }
 });
+
+// Each link has a small picture before its text. Most links wait below the visible part of the menu, and some are below the end of the page.
+const iconMenu = (icon: string, color = '#222') => html(`nav{height:200px;overflow:auto}nav a{display:block;position:relative;height:20px;line-height:20px;color:${color}}nav a::before{content:"";background-image:linear-gradient(45deg,#06c,#9cf);${icon}}`,
+  `<nav aria-label="Exports">${Array.from({ length: 60 }, (_, index) => `<a href="#part">Export ${index}</a>`).join('')}</nav>`);
+test('text-contrast measures a long menu with an icon before each link', () => auditCases('icon-menu', 'text-contrast', [
+  { name: 'icon beside the text', html: iconMenu('display:inline-block;width:14px;height:14px;margin-right:4px'), expected: [] },
+]));
+
+const title = (colors: string) => html(`h1{display:inline-block;font:700 48px system-ui;text-shadow:0 10px 20px rgba(22,119,255,.15);background:linear-gradient(30deg,${colors}) text;-webkit-text-fill-color:transparent}`, '<h1>Order history</h1>');
+test('text-contrast measures gradient text with a faint shadow', () => auditCases('shadowed-gradient', 'text-contrast', [
+  { name: 'dark gradient', html: title('#036,#024'), expected: [] },
+  { name: 'pale gradient', html: title('#90d5ff,#65a5ff'), expected: ['failed'] },
+]));
+
+// A style sheet can draw the arrow of a select with two small gradients.
+const choice = (color: string, attributes = '') => html(`select{appearance:none;width:160px;padding:6px 28px 6px 8px;border:1px solid #444;font-size:16px;color:${color};background:linear-gradient(45deg,transparent 50%,#222 50%) calc(100% - 20px) 50%/4px 4px no-repeat,linear-gradient(135deg,#222 50%,transparent 50%) calc(100% - 16px) 50%/4px 4px no-repeat,#fff}`,
+  `<label>Status <select ${attributes}><option>Delivered</option><option>Returned</option></select></label>`);
+test('text-contrast measures the text of a closed select', () => auditCases('select-text', 'text-contrast', [
+  { name: 'dark text', html: choice('#222'), expected: [] },
+  { name: 'pale text', html: choice('#bbb'), expected: ['failed'] },
+]));

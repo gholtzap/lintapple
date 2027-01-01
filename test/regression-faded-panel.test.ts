@@ -30,5 +30,5 @@ test('text-contrast measures a select box on a translucent bar', () => auditCase
   { name: 'light text above a drawing on a lower layer', html: bar('color:#f5f5f5', undefined, 'z-index:-1;pointer-events:none'), expected: [] },
   { name: 'dim text above a drawing on a lower layer', html: bar('color:#555', undefined, 'z-index:-1;pointer-events:none'), expected: ['failed'] },
   { name: 'text with a drawing that can be above the bar', html: bar('color:#f5f5f5', undefined, 'z-index:1;pointer-events:none'), expected: ['unresolved'] },
-  { name: 'text on a bar that shows the drawing', html: bar('color:#777', 'rgba(0,0,0,.3)'), expected: ['unresolved'] },
+  { name: 'text on a bar that shows the drawing', html: bar('color:#777', 'rgba(0,0,0,.3)'), expected: ['failed'] },
 ]));

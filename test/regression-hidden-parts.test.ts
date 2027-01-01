@@ -42,8 +42,8 @@ const select = (images: string, color: string, place = 'right 10px center,left 1
 test('text-contrast measures a select with an arrow and an empty image', () => auditCases('select-images', 'text-contrast', [
   { name: 'dark text', html: select(`${arrow},none`, '#212529'), expected: [] },
   { name: 'pale text', html: select(`${arrow},none`, '#aaa'), expected: ['failed'] },
-  { name: 'image on the text', html: select(`${arrow},none`, '#212529', 'left 10px center,left 10px center'), expected: ['unresolved'] },
-  { name: 'two images', html: select(`${arrow},${arrow}`, '#212529'), expected: ['unresolved'] },
+  { name: 'dark image below dark text', html: select('linear-gradient(#000,#000)', '#212529', 'left center;background-size:140px 100%!important'), expected: ['failed'] },
+  { name: 'two images beside the text', html: select(`${arrow},${arrow}`, '#212529', 'right 10px center,right 32px center'), expected: [] },
 ]));
 
 // A formula library gives each letter a place of its own and a clip. A long formula can go past the edge of a small screen.
