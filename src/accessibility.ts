@@ -64,7 +64,7 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
       if ((value instanceof Element || value?.length) && !el.getAttribute(attr)?.trim()) continue;
       if (attr === 'aria-errormessage' && (el.getAttribute('aria-invalid') ?? 'false').toLowerCase() === 'false') continue;
       // A collapsed popup can create its controlled element only when opened.
-      if (attr === 'aria-controls' && el.getAttribute('aria-expanded') === 'false') continue;
+      if ((attr === 'aria-controls' || attr === 'aria-owns') && el.getAttribute('aria-expanded') === 'false') continue;
       const ids = el.getAttribute(attr)!.trim().split(/\s+/).filter(Boolean);
       const missing = ids.filter(id => !byId(el, id));
       if (ids.length && !missing.length) continue;

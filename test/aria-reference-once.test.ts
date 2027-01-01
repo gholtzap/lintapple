@@ -12,3 +12,10 @@ test('a missing ARIA ID gives one reference finding', () => auditCases('aria-ref
   cases.map(({ name, body, references = 1 }) => ({ name, html: html('', body), expected: Array.from({ length: references }, () => 'failed' as const) }))));
 test('a missing ARIA ID does not repeat as a control state finding', () => auditCases('aria-reference-state', 'control-state',
   cases.map(({ name, body, state }) => ({ name, html: html('', body), expected: state }))));
+
+const combobox = (expanded: string) => html('.field{width:200px;height:32px}', `<div class="field" role="combobox" tabindex="0" aria-label="Project" aria-haspopup="listbox" aria-owns="later"${expanded}>Website</div>`);
+test('a closed popup can create its list later', () => auditCases('aria-reference-closed', 'aria-reference', [
+  { name: 'closed', html: combobox(' aria-expanded="false"'), expected: [] },
+  { name: 'open', html: combobox(' aria-expanded="true"'), expected: ['failed'] },
+  { name: 'no state', html: combobox(''), expected: ['failed'] },
+]));

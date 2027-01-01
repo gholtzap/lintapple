@@ -1205,11 +1205,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const bounds = link.getBoundingClientRect();
     return positioned && (bounds.right <= viewport.left || bounds.left >= viewport.right || bounds.bottom <= viewport.top);
   };
-  const someRule = (el: Element, accepts: (selector: string, style: CSSStyleDeclaration) => boolean) => {
-    const applies = (rules: CSSRuleList): boolean => [...rules].some(rule => {
+  const someRule = (el: Element, accepts: (selector: string, style: CSSStyleDeclaration, narrow: boolean) => boolean) => {
+    const applies = (rules: CSSRuleList, narrow = false): boolean => [...rules].some(rule => {
       if (rule instanceof CSSMediaRule && !matchMedia(rule.conditionText).matches) return false;
-      if (rule instanceof CSSStyleRule && rule.selectorText.split(/,(?![^(]*\))/).some(selector => accepts(selector.trim(), rule.style))) return true;
-      return 'cssRules' in rule && applies(rule.cssRules as CSSRuleList);
+      if (rule instanceof CSSStyleRule && rule.selectorText.split(/,(?![^(]*\))/).some(selector => accepts(selector.trim(), rule.style, narrow))) return true;
+      return 'cssRules' in rule && applies(rule.cssRules as CSSRuleList, narrow || rule instanceof CSSMediaRule && /max-width|width\s*</.test(rule.conditionText));
     });
     const root = el.getRootNode() as Document | ShadowRoot;
     return [...root.styleSheets, ...root.adoptedStyleSheets].some(sheet => { try { return applies(sheet.cssRules); } catch { return false; } });
@@ -1263,11 +1263,16 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const resizes = (el: Element) => { const { transitionProperty, transitionDuration } = styleOf(el); return /[1-9]/.test(transitionDuration) && transitionProperty.split(', ').some(name => names.includes(name)); };
     // The grid around the section can change the size of its row.
     const boxes = [element, parent(element)].filter(el => el !== null);
-    // A rule can also close the section only while a class or an attribute is missing, such as .panel:not(.open) .body.
-    const closes = (el: Element) => someRule(el, (selector, style) => names.some(name => parseFloat(style.getPropertyValue(name)) === 0) && /:not\([.[]/.test(selector) && el.matches(selector));
+    // A rule can also close the section only while a class or an attribute is missing, such as .panel:not(.open) .body, or only on a small screen, such as the menu of a phone.
+    const closes = (el: Element) => someRule(el, (selector, style, narrow) => names.some(name => parseFloat(style.getPropertyValue(name)) === 0) && (narrow || /:not\([.[]/.test(selector)) && el.matches(selector));
     const closed = boxes.some(el => resizes(el) || closes(el) || openedByRule(el, style => names.some(name => { const size = style.getPropertyValue(name); return !!size && parseFloat(size) !== 0; })));
     closedSections.set(element, closed);
     return closed;
+  };
+  // A page can repeat its name in a box without a height, for search engines. A reader sees the name in the title.
+  const repeatsTitle = (el: Element, { bounds }: Pick<Clip, 'bounds'>) => {
+    const words = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `, own = words(el.textContent ?? '');
+    return bounds.bottom - bounds.top < 1 && !!own.trim() && words(document.title).includes(own);
   };
   // A skip button can have almost no width until it has focus.
   const growsOnFocus = ({ element, bounds }: Pick<Clip, 'element' | 'bounds'>) => element.matches('a[href], button') && !element.matches(':focus-within') && (bounds.right - bounds.left < 4 || bounds.bottom - bounds.top < 4) &&
@@ -1277,10 +1282,26 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (bar === element || !bar.matches('[role="scrollbar"], [class*="scrollbar" i], [class*="ps__rail"]') || styleOf(bar).display === 'none') return false;
     const { left, right, bottom, width, height } = bar.getBoundingClientRect(), box = element.getBoundingClientRect(), long = axis === 'X' ? width : height, thin = axis === 'X' ? height : width;
     const near = axis === 'X' ? Math.abs(bottom - box.bottom) < 4 : Math.min(Math.abs(right - box.right), Math.abs(left - box.left)) < 4;
-    return near && thin > 0 && thin <= 20 && long >= (axis === 'X' ? element.clientWidth : element.clientHeight) / 2;
+    // An editor has one scrollbar at its side. This scrollbar also moves the column with the line numbers.
+    const shared = axis === 'Y' && parent(bar) === parent(element) && scrolls(bar, 'Y') && bar.scrollHeight > bar.clientHeight && Math.abs(bar.getBoundingClientRect().top - box.top) < 2 && Math.abs(bottom - box.bottom) < 2;
+    return (near || shared) && thin > 0 && thin <= 20 && long >= (axis === 'X' ? element.clientWidth : element.clientHeight) / 2;
   });
+  // A table can have its header in a box of its own. A script moves this header when a user scrolls the rows, which have the same width.
+  const followsRows = ({ element }: Pick<Clip, 'element'>) => element.scrollWidth > element.clientWidth && [...parent(element)?.children ?? []].some(rows => {
+    const a = element.getBoundingClientRect(), b = rows.getBoundingClientRect();
+    return rows !== element && scrolls(rows, 'X') && Math.abs(rows.scrollWidth - element.scrollWidth) < 2 && Math.abs(a.left - b.left) < 2 && Math.abs(a.right - b.right) < 2;
+  });
+  // A row of tabs can have an arrow at each end. A user presses an arrow to move the hidden tabs into view.
+  const hasArrows = ({ element }: Pick<Clip, 'element'>) => {
+    if (!element.querySelector(':scope > [role="tablist"], :scope > [style*="transform"], :scope > [style*="translate"]')) return false;
+    const box = element.getBoundingClientRect(), besides = [...parent(element)?.children ?? []].filter(arrow => {
+      const { top, bottom, width } = arrow.getBoundingClientRect();
+      return arrow !== element && width > 0 && top < box.bottom && bottom > box.top && !/[\p{L}\p{N}]/u.test(arrow.textContent ?? '') && (arrow.matches('button, [role="button"]') || styleOf(arrow).cursor === 'pointer');
+    }).map(arrow => arrow.getBoundingClientRect());
+    return besides.some(({ right }) => Math.abs(right - box.left) < 8) && besides.some(({ left }) => Math.abs(left - box.right) < 8);
+  };
   // A box around the scrolling box cuts the same text.
-  const drawnScrollbar = (clip: Pick<Clip, 'element'>, axis: 'X' | 'Y', clips: Pick<Clip, 'element'>[]) => clips.some(inner => composedContains(clip.element, inner.element) && hasDrawnScrollbar(inner, axis));
+  const drawnScrollbar = (clip: Pick<Clip, 'element'>, axis: 'X' | 'Y', clips: Pick<Clip, 'element'>[]) => clips.some(inner => composedContains(clip.element, inner.element) && (hasDrawnScrollbar(inner, axis) || axis === 'X' && (followsRows(inner) || hasArrows(inner))));
   // A box without content or paint can wait before the page, such as the glow of a loading bar. The page cannot scroll there.
   const paintsNothing = (el: Element) => {
     const style = styleOf(el);
@@ -1506,7 +1527,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const outer = ancestor !== el && reportedCuts.get(ancestor);
       return !!outer && outer.container === tightest!.element && [...cuts].every(([edge, amount]) => outer.cuts.has(edge) && (inline || amount <= outer.cuts.get(edge)! + 1));
     });
-    if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip) || closedSection(clip) || growsOnFocus(clip) || wheelRow(el, clip)) && !(cuts.size === 1 && cuts.has('bottom') && fadesOut(el))) {
+    if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip) || closedSection(clip) || repeatsTitle(el, clip) || growsOnFocus(clip) || wheelRow(el, clip)) && !(cuts.size === 1 && cuts.has('bottom') && fadesOut(el))) {
       const before = findings.length;
       add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
       if (findings.length > before) {
