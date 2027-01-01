@@ -218,6 +218,17 @@ export function createVisibility() {
   const generatedTextRects = (el: Element) => measureGeneratedText([el]).get(el)!;
   // Some interfaces keep text for screen readers at an opacity such as 0.01. A user cannot see it.
   const faint = .03;
+  // The browser does not draw the back of a box with a hidden back, such as the other side of a flip card. An outer 3D box can turn this box again.
+  const turnedAway = (el: Element): boolean => {
+    const turn = (node: Element) => {
+      const { transform, rotate } = getComputedStyle(node), parts = rotate.split(' '), angle = parts.pop();
+      const own = rotate === 'none' ? '' : parts.length === 3 ? `rotate3d(${parts.join(', ')}, ${angle})` : `rotate${(parts[0] ?? 'z').toUpperCase()}(${angle})`;
+      return new DOMMatrix(own).multiply(new DOMMatrix(transform === 'none' ? '' : transform));
+    };
+    let matrix = turn(el);
+    for (let node = parent(el); node && getComputedStyle(node).transformStyle === 'preserve-3d'; node = parent(node)) matrix = turn(node).multiply(matrix);
+    return matrix.m33 < .001;
+  };
   const ancestorsVisible = (el: Element): boolean => {
     for (let node: Element | null = el; node; node = parent(node)) {
       const style = getComputedStyle(node);
@@ -225,6 +236,7 @@ export function createVisibility() {
         const summary: Element | undefined = [...node.children].find(child => child.tagName === 'SUMMARY');
         if (!summary || !composedContains(summary, el)) return false;
       }
+      if (style.backfaceVisibility === 'hidden' && turnedAway(node)) return false;
       if (node.hasAttribute('inert') || style.display === 'none' || (style.display !== 'contents' && (style.contentVisibility === 'hidden' || parseFloat(style.opacity) < faint))) return false;
     }
     return true;

@@ -1291,7 +1291,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     return triggers.length > 0 && triggers.every(trigger => { const { top, bottom } = trigger.getBoundingClientRect(); return bottom <= viewport.top || top >= viewport.bottom; });
   };
   const emptyOutside = (el: Element) => {
-    const { left, right, bottom } = el.getBoundingClientRect();
+    const { left, right, top, bottom } = el.getBoundingClientRect();
+    // An empty fixed bar can wait directly above or below the window. It does not make the page larger, so the user does not see it.
+    if (styleOf(el).position === 'fixed' && left <= viewport.left + 1 && right >= viewport.right - 1 && (Math.abs(bottom - viewport.top) <= 1 || Math.abs(top - viewport.bottom) <= 1) && !el.textContent?.trim() &&
+      ![el, ...descendants(el)].some(node => node.matches('a[href], button, input, select, textarea, img, svg, video, canvas, iframe, [tabindex]') || (generatedTextRects(node) ?? []).length)) return true;
     return (bottom <= viewport.top || (scrollEdge === 'right' ? right <= viewport.left : left >= viewport.right)) && !el.childElementCount && !el.textContent?.trim() && !el.matches('a[href], button, [tabindex]') && paintsNothing(el);
   };
   const closedDrawer = (el: Element) => {
@@ -1346,6 +1349,28 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     return left > 1 && left <= 32 && Math.abs(left - right) <= 1 && ![el, ...descendants(el)].some(node => visible(node) && (textRects(node).some(cut) || (generatedTextRects(node) ?? []).some(cut) ||
       node.matches('a[href], button, input, select, textarea, img, svg, video, canvas, iframe') && cut(node.getBoundingClientRect())));
   };
+  // A bar that turns in 3D is nearer to the user, so the browser draws it larger than the window. The bar is fixed, so it does not make the page wider. This cuts nothing when its content stays in the window.
+  const nearBar = (el: Element) => {
+    const box = el.getBoundingClientRect(), past = viewport.left - box.left;
+    if (past <= 1 || Math.abs(past - (box.right - viewport.right)) > 1 || past > (viewport.right - viewport.left) / 10) return false;
+    let deep = false, fixed = false;
+    for (let node: Element | null = el; node; node = parent(node)) { const { transform, position } = styleOf(node); deep ||= transform !== 'none' && !new DOMMatrix(transform).is2D; fixed ||= position === 'fixed'; }
+    const beside = (rect: Bounds) => rect.left < viewport.left - 1 || rect.right > viewport.right + 1;
+    const cut = (rect: Bounds) => beside(rect) || rect.top < viewport.top - 1 || rect.bottom > viewport.bottom + 1;
+    const cutLine = (node: Element, line: Bounds) => beside(line) || line.top < viewport.top && lettersOutside(node, line, 'top') || line.bottom > viewport.bottom && lettersOutside(node, line, 'bottom');
+    return deep && fixed && ![el, ...descendants(el)].some(node => visible(node) && (textRects(node).some(line => cutLine(node, line)) || (generatedTextRects(node) ?? []).some(cut) ||
+      node.matches('a[href], button, input, select, textarea, img, svg, video, canvas, iframe') && cut(node.getBoundingClientRect())));
+  };
+  // The line of a text has empty space above and below its letters. Only the letters must be in the window.
+  const lettersOutside = (el: Element, line: Bounds, edge: string) => {
+    const style = styleOf(el), context = glyphContext ??= document.createElement('canvas').getContext('2d'), text = [...el.childNodes].map(node => node.nodeType === Node.TEXT_NODE ? node.textContent ?? '' : '').join('').trim();
+    if (!context || !text || style.writingMode !== 'horizontal-tb') return true;
+    context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const metrics = context.measureText(style.textTransform === 'none' ? text : text + text.toUpperCase()), height = metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
+    if (!(height > 0)) return true;
+    const scale = (line.bottom - line.top) / height;
+    return edge === 'top' ? line.top + (metrics.fontBoundingBoxAscent - metrics.actualBoundingBoxAscent) * scale < viewport.top - .5 : line.bottom - (metrics.fontBoundingBoxDescent - metrics.actualBoundingBoxDescent) * scale > viewport.bottom + .5;
+  };
   // A box that leaves the viewport takes its content with it. Report the box, and a child only when the child goes further.
   // A box that is fully outside covers its content at any distance.
   const outsideEdges = new Map<Element, Map<string, number>>();
@@ -1383,10 +1408,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const painted = clippedRect(rect, context.clips, el, isTextRect);
       if (painted.left >= painted.right || painted.top >= painted.bottom) continue;
       for (const [edge, distance] of outside(viewport, painted, !scrollX, context.overlay && !scrollY && !farTooltip))
-        if (isTextRect || !emptyEdge(el, edge) && !extraSpaceOutside(el, edge, -distance)) escaped.set(edge, Math.max(escaped.get(edge) ?? 0, -distance));
+        if (isTextRect ? edge === 'left' || edge === 'right' || lettersOutside(el, rect, edge) : !emptyEdge(el, edge) && !extraSpaceOutside(el, edge, -distance)) escaped.set(edge, Math.max(escaped.get(edge) ?? 0, -distance));
     }
     for (const ancestor of context.ancestors) if (ancestor !== el) for (const [edge, amount] of outsideEdges.get(ancestor) ?? [])
       if ((escaped.get(edge) ?? 0) <= amount + 1) escaped.delete(edge);
+    if (escaped.has('left') && escaped.has('right') && nearBar(el)) {
+      outsideEdges.set(el, new Map(escaped));
+      escaped.clear();
+    }
     if ((escaped.has('left') || escaped.has('right')) && ribbon(el)) {
       // The page cannot scroll toward its start. Toward its end, the ribbon makes the page wider, unless a box around it already does.
       const wider = escaped.get(scrollEdge), known = context.ancestors.some(ancestor => ancestor !== el && outsideEdges.get(ancestor)?.has(scrollEdge));

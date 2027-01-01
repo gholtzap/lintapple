@@ -124,7 +124,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     painter.clear();
     const { copies, resolveSelector, textRects, parent, identityFilter } = visibility, modals = visibility.openModals();
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-    type Target = { panel: Element | null; away: boolean; buried: boolean; index: number; nodes: Node[]; root: Node; field: string; soft: string; color: number[]; alpha: number; opacity: number; glow: boolean; halo: boolean; sharp: boolean; exact: boolean; gradient: boolean; twin: boolean; tucked: boolean; alone: boolean; single: boolean; renewed: boolean; unclear: boolean; covers: { left: number; top: number; right: number; bottom: number }[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
+    type Target = { panel: Element | null; away: boolean; buried: boolean; index: number; nodes: Node[]; root: Node; field: string; soft: string; color: number[]; alpha: number; opacity: number; glow: boolean; halo: boolean; sharp: boolean; exact: boolean; gradient: boolean; twin: boolean; tucked: boolean; leaves: number[] | null; alone: boolean; single: boolean; renewed: boolean; unclear: boolean; covers: { left: number; top: number; right: number; bottom: number }[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
     // Text outside the window has no pixels. It can only get the result of other text in its panel.
     const targets: Target[] = [], beyond: Target[] = [], behind: number[] = [];
     // A user can scroll a wide page sideways to its other text.
@@ -307,8 +307,16 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         const left = Math.max(line.left, -scrollX), right = Math.min(line.right, pageWidth - scrollX), top = Math.max(line.top, -scrollY);
         return right - left < (line.right - line.left) / 4 || line.bottom <= top || drawn.some(box => box.left <= left + 1 && box.right >= right - 1 && box.top <= top + 1 && box.bottom >= line.bottom - 1);
       });
+      // Long text can go past the side of the box that gives its background.
+      const leaves = !pseudo && !input && (() => {
+        for (let node: Element | null = el; node && !node.matches('html, body'); node = parent(node)) {
+          const box = node.getBoundingClientRect(), { backgroundColor, overflowX, display } = getComputedStyle(node);
+          if (/^rgb\(/.test(backgroundColor)) return display !== 'inline' && overflowX === 'visible' && lines.some(line => line.right > box.right + 4 || line.left < box.left - 4) ? backgroundColor.match(/[\d.]+/g)!.map(Number) : null;
+        }
+        return null;
+      })() || null;
       const nodes = [...el.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
-      if (rects.length || away) (rects.length ? targets : beyond).push({ panel: view ? scroller : null, away, buried, index, nodes, root: el.getRootNode(), soft: soft ? selector.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', field: pseudo || input ? `${selector}${placeholder ? '::placeholder' : ''}`.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', color, alpha, opacity, glow, halo, sharp, exact, gradient, twin, tucked, alone: false, single: false, renewed: false, unclear: false, rects, covers, top, bottom });
+      if (rects.length || away) (rects.length ? targets : beyond).push({ panel: view ? scroller : null, away, buried, index, nodes, root: el.getRootNode(), soft: soft ? selector.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', field: pseudo || input ? `${selector}${placeholder ? '::placeholder' : ''}`.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', color, alpha, opacity, glow, halo, sharp, exact, gradient, twin, tucked, leaves, alone: false, single: false, renewed: false, unclear: false, rects, covers, top, bottom });
     }
     // Text that overlaps other measured text would remove part of its background.
     const overlaps = (target: Target) => targets.some(other => other !== target && other.top < target.bottom && other.bottom > target.top && target.rects.some(a => other.rects.some(b => {
@@ -469,8 +477,12 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
             }
             return sample;
           };
+          // Text that is readable on its box is not hidden on purpose.
+          const leaves = !!target.leaves && ratioOf(target.leaves, target.color.slice(0, 3)) >= 3;
+          // The count of pixels in each letter of a text with a shadow that are hard to read, and that are clear.
+          const shaded = new Map<string, number[]>();
           let strongest = 0, seen = 0, moved = 0;
-          for (const rect of target.rects) {
+          for (const [line, rect] of target.rects.entries()) {
             const endX = Math.min(width, Math.ceil((rect.right - clip.x) * scaleX)), endY = Math.min(height, Math.ceil((rect.bottom - clip.y) * scaleY));
             for (let y = Math.max(0, Math.floor((rect.top - clip.y) * scaleY)); y < endY; y++) for (let x = Math.max(0, Math.floor((rect.left - clip.x) * scaleX)); x < endX; x++) {
               if (covered(target, x, y)) continue;
@@ -490,7 +502,13 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
               const beside = paint <= 2 && (x > 1 && painted(i - 8) > 25 || x < width - 2 && painted(i + 8) > 25);
               if (paint <= 25 && !beside) continue;
               strongest = Math.max(strongest, paint);
-              (beside ? around : samples).push(sampleOf(hidden, i));
+              const sample = sampleOf(hidden, i);
+              (beside ? around : samples).push(sample);
+              if (target.halo) {
+                const letter = `${line}:${Math.floor((x / scaleX + clip.x - rect.left) * 2 / (rect.bottom - rect.top))}`, count = shaded.get(letter) ?? [0, 0];
+                count[sample.ratio < value.required[target.index] ? 0 : 1]++;
+                shaded.set(letter, count);
+              }
             }
           }
           // The four captures must show about the same background. A shape that moves keeps the same shades. A background that changes its color does not.
@@ -559,12 +577,12 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
             // A pattern can put small spots behind the text. The text is readable when less than 10% of it is on these spots, most letters do not touch them, and no two letters side by side are mostly on them.
             const spotted = () => solid[Math.floor((solid.length - 1) * .1)].ratio >= required && [...letters.values()].filter(([hard]) => hard > 0).length * 3 <= letters.size && !pair;
             // A gradient, or the edge of a translucent box above the text, can cross a letter. The text is readable when most of each letter has enough contrast.
-            const uneven = target.gradient || target.buried, readable = enough || uneven && part.ratio >= required && !lost.length || slight() || spotted();
+            const uneven = target.gradient || target.buried || leaves, readable = enough || uneven && part.ratio >= required && !lost.length || slight() || spotted();
             // One part can be too light. The text is hard to read when two letters side by side, or a quarter of a short word, are mostly in this part.
             const pale = uneven && !readable && (pair || lost.length * 4 >= letters.size) ? solid.filter(({ ratio }) => ratio < required) : [];
             const status = part.ratio < required || pale.length ? 'failed' : readable ? 'passed' : null;
             if (part.ratio >= required && pale.length) part = pale[pale.length >> 1];
-            return status && !(status === 'failed' && (target.alone || target.unclear)) ? [{ index: target.index, status, ratio: Math.floor(part.ratio * 100) / 100, foreground: css(part.foreground), background: css(part.background) }] : [];
+            return status && !(status === 'failed' && (target.alone || target.unclear && !leaves)) ? [{ index: target.index, status, ratio: Math.floor(part.ratio * 100) / 100, foreground: css(part.foreground), background: css(part.background) }] : [];
           }
           if ((target.glow || target.halo) && around.length < 8) return [];
           for (const list of [samples, around]) list.sort((a, b) => a.ratio - b.ratio);
@@ -573,13 +591,16 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           // Report the part that fails when most of the text is readable.
           const share = at(.25).ratio < required ? .25 : .1, worst = at(share);
           const result = { index: target.index, ratio: Math.floor(worst.ratio * 100) / 100, foreground: css(worst.foreground), background: css(worst.background) };
-          // Text with the color of its background is hidden on purpose or has another paint source. Text that is faint everywhere, but not the same color, is a problem.
-          const clearest = at(.9).ratio, shown = worst.ratio >= 1.1 || clearest >= 1.03 && clearest < required;
+          // A part of the text that leaves its box can have the color of the page. The other part shows that the text is not hidden on purpose.
+          // Other text with the color of its background is hidden on purpose or has another paint source. Text that is faint everywhere, but not the same color, is a problem.
+          const clearest = at(.9).ratio, shown = worst.ratio >= 1.1 || clearest >= 1.03 && clearest < required || leaves;
           if (at(.02).ratio >= required && (!target.halo || at(.02, around).ratio >= required)) return [{ ...result, status: 'passed' }];
           // Text with a shadow can cross a small part of a photo that is a little too light. The same limits apply as for text without a shadow.
           // Text that is hard to read on its sharp shadow and on the background beside it has no readable edge.
           if (target.sharp && [samples, around].every(list => at(.9, list).ratio < required * .95) && at(.1).ratio >= 1.1) return [{ ...result, status: 'failed' }];
-          if (target.halo) return [samples, around].every(list => at(.1, list).ratio >= required && at(0, list).ratio >= 3) ? [{ ...result, status: 'passed' }] : [];
+          // The shadow keeps the text readable on a small bright part of a photo when most of each letter has enough contrast.
+          const eachLetter = () => [samples, around].every(list => at(.25, list).ratio >= required * 1.5) && [...shaded.values()].every(([hard, clear]) => hard * 2 <= clear);
+          if (target.halo) return [samples, around].every(list => at(.1, list).ratio >= required && at(0, list).ratio >= 3) || eachLetter() ? [{ ...result, status: 'passed' }] : [];
           // A copy of the text behind itself does not make the text hard to read. The pixels beside the glyphs must fail too.
           if (!target.alone && worst.ratio < required && shown && around.length && at(share, around).ratio < required) return [{ ...result, status: 'failed' }];
           // A close capture can show that the text is readable. It cannot show a problem that the first capture did not show.
