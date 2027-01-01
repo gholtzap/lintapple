@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/anvaka/npmgraph.an",
+ "commit": "8a7b769820eafb2bba8672244ae48b159e4fd465",
+ "site": "npmgraph.an",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

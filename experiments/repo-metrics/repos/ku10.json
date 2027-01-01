@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/xsir317/ku10",
+ "commit": "c5e9c393609c15d034ad00468dd6de8dcd83b0b5",
+ "site": "ku10",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/board.html"
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/react-component/switch",
+ "commit": "e6cb51cece5427db0641a0f86cbd2cd9b1c43baa",
+ "site": "switch",
+ "base": "/switch",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/switch/"
+ ]
+}

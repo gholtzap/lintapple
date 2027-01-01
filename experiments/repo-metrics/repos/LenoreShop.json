@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/Novanglus96/LenoreShop",
+ "commit": "6fd85ed67bd9ae1a70966c9a3b1409b27c08df2f",
+ "site": "LenoreShop",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/1.8/api/",
+  "/dev/api/",
+  "/dev/about/",
+  "/models/",
+  "/1.8/"
+ ]
+}

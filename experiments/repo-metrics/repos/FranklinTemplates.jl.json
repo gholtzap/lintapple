@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/JuliaDocs/FranklinTemplates.jl",
+ "commit": "7b09bcffc15c98a4635dd3f31790d63085a76672",
+ "site": "FranklinTemplates.jl",
+ "base": "/FranklinTemplates.jl",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/FranklinTemplates.jl/",
+  "/FranklinTemplates.jl/templates/expert-kitty/posts/past-kitty/",
+  "/FranklinTemplates.jl/templates/hypertext/menu1/",
+  "/FranklinTemplates.jl/templates/expert-kitty/menu2/",
+  "/FranklinTemplates.jl/templates/smpuj/menu3/",
+  "/FranklinTemplates.jl/templates/bootstrap5/tag/image/"
+ ]
+}

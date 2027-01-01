@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/algolia/shipjs",
+ "commit": "d7ce427b1a3766f23c52b313d0ea5c6b81438ab5",
+ "site": "shipjs",
+ "base": "/shipjs",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/shipjs/",
+  "/shipjs/guide/",
+  "/shipjs/guide/useful-config.html",
+  "/shipjs/reference/commands.html",
+  "/shipjs/guide/contributing.html",
+  "/shipjs/reference/all-config.html"
+ ]
+}

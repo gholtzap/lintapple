@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/code-kotis/react-floating-label",
+ "commit": "cf456f4fbeaedd3a5a1abf9aa98c18ec553a35c2",
+ "site": "react-floating-label",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

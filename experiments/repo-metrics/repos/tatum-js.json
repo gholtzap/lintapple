@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/tatumio/tatum-js",
+ "commit": "e1d6cdef402ecb9fff05b95ca5ff1b853f1f11ed",
+ "site": "tatum-js",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/classes/MintErc20.html",
+  "/interfaces/WithdrawalResponse.html",
+  "/classes/SmartContractMethodInvocation.html",
+  "/classes/FreezeTron.html",
+  "/interfaces/EgldInBlockTransaction.html"
+ ]
+}

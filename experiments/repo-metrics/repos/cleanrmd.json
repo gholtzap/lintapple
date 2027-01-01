@@ -1,0 +1,16 @@
+{
+ "url": "https://github.com/gadenbuie/cleanrmd",
+ "commit": "434597fd1ad859b1423f378c4cb61fc5431f2129",
+ "site": "cleanrmd",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/v0.2.0/reference.html",
+  "/reference.html",
+  "/v0.2.0/"
+ ]
+}
