@@ -52,7 +52,7 @@ await pool(kinds, 3, async kind => { /* Each kind has its own sequence, so the o
       /* A start screen can close during the test. */ real = real && await p.evaluate(i => targets[i].checkVisibility({ visibilityProperty: true, opacityProperty: true }), i);
       if (!real) skipped++; else {
         const f = (await checkPage(p)).findings.filter(f => !before.has(key(f))); const mine = f.filter(f => rules[kind].includes(f.rule));
-        const hit = mine.filter(f => f.selector === z.path || f.selector.startsWith(z.path + ' >') || f.relatedSelector === z.path || (kind === 'offscreen' && z.path.startsWith(f.selector + ' >')) || f.rule === 'horizontal-overflow');
+        const hit = mine.filter(f => f.selector === z.path || f.selector.startsWith(z.path + ' >') || f.relatedSelector === z.path || f.relatedSelector?.startsWith(z.path + ' >') || (kind === 'offscreen' && z.path.startsWith(f.selector + ' >')) || f.rule === 'horizontal-overflow');
         rows.push({ kind, route, tag: pre.tag, text: pre.text, path: z.path, caught: hit.some(f => f.status !== 'unresolved') ? 'caught' : hit.length ? 'unresolved' : f.some(f => f.selector === z.path && f.status !== 'unresolved') ? 'other rule' : 'missed', others: [...new Set(f.map(f => f.rule + (f.status === 'unresolved' ? '?' : '')))] });
         if (hit.length === 0) await p.screenshot({ path: `${out}miss-${kind}-${rows.length}.png`, clip: { x: Math.max(0, z.box.x - 150), y: Math.max(0, z.box.y - 60), width: 500, height: 160 } }).catch(() => {});
         made++; here++; }

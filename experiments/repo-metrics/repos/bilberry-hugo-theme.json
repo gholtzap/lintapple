@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/Lednerb/bilberry-hugo-theme",
+ "commit": "cb02b76653c6502af75a64317a4e10f25b0e5928",
+ "site": "bilberry-hugo-theme",
+ "base": "/bilberry-hugo-theme",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/bilberry-hugo-theme/",
+  "/bilberry-hugo-theme/de/author/",
+  "/bilberry-hugo-theme/tags/free-speech/",
+  "/bilberry-hugo-theme/tags/eilean-donan-castle/",
+  "/bilberry-hugo-theme/de/categories/video/",
+  "/bilberry-hugo-theme/de/article/support-and-discussions/"
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/flatlogic/angular-material-dashboard",
+ "commit": "d7c08c32790c495f9cc0b026b91373716db33bb8",
+ "site": "angular-material-dashboard",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

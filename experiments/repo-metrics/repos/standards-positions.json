@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/mozilla/standards-positions",
+ "commit": "39c965d8799693d6a1aaae8e3b57bdb8d8c43b86",
+ "site": "standards-positions",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/"
+ ]
+}

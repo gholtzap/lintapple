@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/mercenaruss/uzg-firmware",
+ "commit": "a1887fdd6d7cec0563a836e9440a511837de8975",
+ "site": "uzg-firmware",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/flashing-and-updating/",
+  "/multiple-gateways-setup/",
+  "/support/",
+  "/installation/",
+  "/product/"
+ ]
+}

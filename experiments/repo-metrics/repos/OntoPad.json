@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/AKSW/OntoPad",
+ "commit": "bef019a5b04e4f598326c2227c043ee946879e28",
+ "site": "OntoPad",
+ "base": "/OntoPad",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/OntoPad/"
+ ]
+}

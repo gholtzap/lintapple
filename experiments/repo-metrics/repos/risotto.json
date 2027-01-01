@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/joeroe/risotto",
+ "commit": "a5832d672728a5797fa37699f4e99eb4faa98634",
+ "site": "risotto",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/post/",
+  "/tags/markdown/",
+  "/tags/index/",
+  "/post/markdown-syntax/",
+  "/tags/text/"
+ ]
+}

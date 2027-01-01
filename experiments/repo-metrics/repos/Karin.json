@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/KarinJS/Karin",
+ "commit": "239392486543a674188b9f7f3637f6b2844e8257",
+ "site": "Karin",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/plugins/elements.html",
+  "/plugins/package.html",
+  "/other/changelog.html",
+  "/utils/redis.html",
+  "/event/"
+ ]
+}

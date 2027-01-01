@@ -1,0 +1,16 @@
+{
+ "url": "https://github.com/danny0838/content-farm-terminator",
+ "commit": "3c8b87191704091ce090ef72563c09f930622677",
+ "site": "content-farm-terminator",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/docs/zh/",
+  "/docs/_layouts/switch.html",
+  "/docs/zh/features.html",
+  "/docs/en/",
+  "/docs/_layouts/default.html"
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/hyva-themes/magento2-hyva-admin",
+ "commit": "0ea5df15b9e05f38f73a523fcdb9930eb41461c5",
+ "site": "magento2-hyva-admin",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/api-reference/grid-xml-reference/navigation/filters/filter/",
+  "/guides/hyva-admin-grid-walkthrough/configuring-row-actions.html",
+  "/guides/hyva-admin-grid-walkthrough/configuring-mass-actions.html",
+  "/guides/quickstart/examples/repository-getlist-grid-data-provider.html",
+  "/api-reference/grid-xml-reference/navigation/sorting/defaultsortbycolumn.html"
+ ]
+}

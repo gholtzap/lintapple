@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/Cerlancism/chatgpt-subtitle-translator",
+ "commit": "8c89867e422e64a126dd58b38fee613ec051fd6f",
+ "site": "chatgpt-subtitle-translator",
+ "base": "/chatgpt-subtitle-translator",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/chatgpt-subtitle-translator/"
+ ]
+}
