@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/magic-akari/lrc-maker",
+ "commit": "7c8c753d1fc8192befccad4b5bb126abe3dc31c1",
+ "site": "lrc-maker",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/"
+ ]
+}

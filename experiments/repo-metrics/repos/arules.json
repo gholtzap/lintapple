@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/mhahsler/arules",
+ "commit": "2b8d1addff0e095fbe246d093c8ec02744fe39c6",
+ "site": "arules",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/reference/apriori.html",
+  "/reference/unique.html",
+  "/reference/transactions-class.html",
+  "/reference/discretize.html",
+  "/reference/abbreviate.html"
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/ByMykel/counter-strike-items",
+ "commit": "ff0f43ffd23a35fe093336f849b277eec6029e28",
+ "site": "counter-strike-items",
+ "base": "/counter-strike-items",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/counter-strike-items/"
+ ]
+}

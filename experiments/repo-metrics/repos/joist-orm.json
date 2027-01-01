@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/joist-orm/joist-orm",
+ "commit": "1d9531b506d75f9585a0af4b64bbcb43dbc3ee76",
+ "site": "joist-orm",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/docs/modeling/lifecycle-hooks.html",
+  "/docs/advanced/large-collections.html",
+  "/docs/goals/great-tests.html",
+  "/docs/testing/test-utils.html",
+  "/docs/goals/code-generation.html"
+ ]
+}

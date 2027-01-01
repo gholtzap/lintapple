@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/PeculiarVentures/GammaCV",
+ "commit": "a080949f87803a295fd1a413cd31e603169b1775",
+ "site": "GammaCV",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/docs/motion_detect.html",
+  "/docs/skin_test.html",
+  "/docs/mean_std.html",
+  "/examples/sat.html",
+  "/docs/get_started.html"
+ ]
+}

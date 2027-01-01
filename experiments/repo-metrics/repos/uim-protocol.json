@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/synaptiai/uim-protocol",
+ "commit": "32be8e525677f309c01c9a19327f9712807656a6",
+ "site": "uim-protocol",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/guides/testing/",
+  "/specification/architecture/",
+  "/specification/appendix/",
+  "/prototypes/",
+  "/specification/terminology/"
+ ]
+}

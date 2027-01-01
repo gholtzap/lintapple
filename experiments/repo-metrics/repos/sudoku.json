@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/jonasgeiler/sudoku",
+ "commit": "d16c7c19acd912736b70eb50fd7a35131d1dfac0",
+ "site": "sudoku",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

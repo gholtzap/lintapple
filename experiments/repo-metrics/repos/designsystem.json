@@ -1,0 +1,15 @@
+{
+ "url": "https://github.com/swiss/designsystem",
+ "commit": "40180a5e459c11afada4369e0c2f04220924ced0",
+ "site": "designsystem",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/templates/sales-mail-template.html",
+  "/iframe.html",
+  "/templates/customer-mail-template.html"
+ ]
+}

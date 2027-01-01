@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/MiniDigger/MiniMappingViewer",
+ "commit": "0f7f295a00a41e5ea8bbc5b2ad04cf872fc65b5f",
+ "site": "MiniMappingViewer",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}
