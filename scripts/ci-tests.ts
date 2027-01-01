@@ -46,7 +46,30 @@ for (const file of small) {
   group.duration += duration(file);
 }
 let entries = files.filter(file => nodeTests.includes(file)).map(file => ({ path: `dist/test/${file}`, files: [file], duration: duration(file) }));
-for (const file of files) if (!small.includes(file) && !nodeTests.includes(file)) groups.push({ files: [file], duration: duration(file) });
+// A long file delays the result, so two processes divide its tests. The first one runs tests 1, 3, 5, and so on.
+const halves = new Set<string>();
+for (const file of files) {
+  if (small.includes(file) || nodeTests.includes(file)) continue;
+  const tests = readFileSync(`dist/test/${file}`, 'utf8').match(/^test\(/gm)?.length ?? 0;
+  if (duration(file) < 25_000 || tests < 4) {
+    groups.push({ files: [file], duration: duration(file) });
+    continue;
+  }
+  for (const half of [0, 1]) {
+    // Node.js reports the file that calls test(), so each half has its own file with this call.
+    const name = `ci-half-${half + 1}-${file.replace(/\.test\.js$/, '.js')}`;
+    halves.add(name);
+    writeFileSync(`dist/test/${name}`, `import { createRequire, syncBuiltinESMExports } from 'node:module';
+const runner = createRequire(import.meta.url)('node:test'), original = runner.test;
+let count = 0;
+runner.test = Object.assign((...test) => count++ % 2 === ${half} ? original(...test) : undefined, original);
+syncBuiltinESMExports();
+await import('./shared-browser.js');
+await import('./${file}');
+`);
+    entries.push({ path: `dist/test/${name}`, files: [file], duration: duration(file) / 2 });
+  }
+}
 for (const [index, group] of groups.entries()) {
   const path = `dist/test/ci-group-${index + 1}.js`;
   // The page tests in a process share one Chromium. The Node.js tests check how Chromium starts, so they do not.
@@ -63,7 +86,7 @@ for (const entry of entries) {
 }
 entries = shards[part - 1].entries;
 if (!entries.length) throw new Error('This shard has no tests. Use fewer shards.');
-files = entries.flatMap(entry => entry.files);
+files = [...new Set(entries.flatMap(entry => entry.files))];
 mkdirSync('test-results', { recursive: true });
 writeFileSync('test-results/ci-tests.json', JSON.stringify({ node: process.version, concurrency, files }, null, 2) + '\n');
 
@@ -73,12 +96,14 @@ const cpuSeconds = (): number | undefined => {
 };
 // A local run gives way to other work, such as a CI job on the same computer.
 if (!process.env.CI && getPriority() < 10) setPriority(10);
+const seen = new Set<string>();
 const durations = new Map<string, number>();
 const started = performance.now(), cpuBefore = cpuSeconds();
 const results = run({ files: entries.map(entry => entry.path), concurrency });
 const record = (data: { file?: string; nesting: number; details: { duration_ms: number } }): void => {
   if (!data.file || data.nesting) return;
-  const file = basename(data.file);
+  const reported = basename(data.file), file = reported.replace(/^ci-half-\d-(.*)\.js$/, '$1.test.js');
+  seen.add(reported);
   durations.set(file, (durations.get(file) ?? 0) + data.details.duration_ms);
 };
 results.on('test:pass', record);
@@ -90,7 +115,7 @@ results.on('end', () => {
   const usage = { seconds: Math.round((performance.now() - started) / 1000), ...(cpuBefore && cpuAfter ? { cpuSeconds: Math.round(cpuAfter - cpuBefore) } : {}) };
   writeFileSync('test-results/ci-tests.json', JSON.stringify({ node: process.version, concurrency, files, ...usage, durationsMs }, null, 2) + '\n');
   console.log(`Test usage: ${JSON.stringify({ ...usage, durationsMs })}`);
-  const lost = files.filter(file => !durations.has(file));
+  const lost = [...files.filter(file => !durations.has(file)), ...entries.map(entry => basename(entry.path)).filter(name => halves.has(name) && !seen.has(name))];
   if (!lost.length) return;
   console.error(`No test result from ${lost.join(', ')}.`);
   process.exitCode = 1;
