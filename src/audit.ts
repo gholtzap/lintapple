@@ -375,11 +375,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     return even;
   };
+  // A code block can show its line numbers in a table cell beside the code. They are not data of a column.
+  const besideCode = (cell: Element) => !!cell.querySelector('pre') && [...parent(cell)?.children ?? []].some(other => other !== cell && other.querySelector('pre, code'));
   let numericElements = 0;
   for (const el of elements) {
     const style = styles.get(el)!;
     // Numeric meaning is explicit for live values. Numeric table cells are inferred.
-    const numericCell = el.matches('td') && isNumber(el.textContent ?? '') && inNumericColumn(el);
+    const numericCell = el.matches('td') && isNumber(el.textContent ?? '') && inNumericColumn(el) && !besideCode(el);
     if (el.matches('[data-ui-number]') || numericCell) {
       numericElements++;
       const numberStyles = [el, ...descendants(el)].filter(hasVisibleContent).flatMap(node => {
@@ -1655,6 +1657,18 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   };
   // The boxes that are partly transparent when the engine reads the colors.
   const faint = new Map<Element, number>();
+  // The browser paints an unset page in the dark color scheme almost black. The engine takes it for white. A style sheet that sets the same color on the root changes nothing on the screen.
+  const canvasSheet = new CSSStyleSheet();
+  canvasSheet.replaceSync('html { background-color: Canvas !important; transition: none !important; }');
+  const withCanvasSheet = (action: () => void) => {
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, canvasSheet];
+    try { action(); } finally { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== canvasSheet); }
+  };
+  // A frame can show the page behind it.
+  const unset = window.parent === window && [root, document.body].every(el => { const style = el && getComputedStyle(el); return !style || style.backgroundImage === 'none' && clearColor(style.backgroundColor); });
+  let canvas = 'rgb(255, 255, 255)';
+  if (unset) withCanvasSheet(() => { canvas = getComputedStyle(root).backgroundColor; });
+  const darkCanvas = canvas !== 'rgb(255, 255, 255)';
   const measure = async (context: Parameters<typeof contrast.run>[0], extended = new Map<Element, DOMRect>()) => {
     for (const el of elements) { const opacity = parseFloat(getComputedStyle(el).opacity); if (opacity < 1) faint.set(el, opacity); else faint.delete(el); }
     const places = new Map(extended);
@@ -1666,12 +1680,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const words = elements.flatMap(el => [...el.childNodes]).filter(node => node instanceof Text && /[^\P{L}\x00-\x7F]/u.test(node.data));
     for (const node of words) Object.defineProperty(node, 'nodeValue', { configurable: true, get() { return `${text.get!.call(this)}\uE000`; }, set(value: string | null) { text.set!.call(this, value); } });
     for (const [box, place] of places) Object.defineProperties(box, { getBoundingClientRect: { configurable: true, value: () => place }, getClientRects: { configurable: true, value: () => [place] } });
+    if (darkCanvas) document.adoptedStyleSheets = [...document.adoptedStyleSheets, canvasSheet];
     try {
       return await contrast.run(context, {
         runOnly: ['color-contrast'], iframes: false, elementRef: true,
         resultTypes: ['violations', 'incomplete'],
       });
     } finally {
+      if (darkCanvas) document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== canvasSheet);
       for (const node of words) Reflect.deleteProperty(node, 'nodeValue');
       for (const box of places.keys()) for (const name of ['getBoundingClientRect', 'getClientRects']) Reflect.deleteProperty(box, name);
     }
@@ -1856,11 +1872,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       layers.push({ color: layer, partial });
       if (layer.alpha === 1 && !partial) break;
     }
-    // The browser paints an unset light page white.
+    // The browser paints an unset page white, or almost black in the dark color scheme.
     const bottom = layers.at(-1);
     if (bottom?.color.alpha !== 1 || bottom.partial) {
-      if (styleOf(document.documentElement).colorScheme.includes('dark')) return null;
-      layers.push({ color: new color.Color().parseString('rgb(255, 255, 255)'), partial: false });
+      if (!darkCanvas && styleOf(document.documentElement).colorScheme.includes('dark')) return null;
+      layers.push({ color: new color.Color().parseString(canvas), partial: false });
     }
     let colors = [layers.pop()!.color];
     for (const { color: above, partial } of layers.reverse()) {
