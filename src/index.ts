@@ -1,5 +1,5 @@
 import type { Page, Frame, JSHandle } from 'playwright';
-import type { Policy, PageReport, InteractionPlan, InteractionReport, CheckOptions, PageCheckOptions, UrlReport, PageTools, Finding, SuppressedFinding } from './types.js';
+import type { Policy, PageReport, InteractionPlan, InteractionReport, CheckOptions, PageCheckOptions, UrlReport, PageTools, Finding, SuppressedFinding, Visibility } from './types.js';
 import policyDefaults from '../ui-policy.json' with { type: 'json' };
 export type * from './types.js';
 import { launchBrowser, openPage, waitForPageLayout, waitForSlides } from './browser.js';
@@ -174,12 +174,16 @@ async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckO
   const textOverlaps = await findTextOverlaps(page);
   const frame = 'mainFrame' in page ? page.mainFrame() : page;
   const tools = await takeTools(page, frame);
-  let reusable = false;
+  let reusable = false, fades: JSHandle<ReturnType<Visibility['holdFades']>> | undefined;
   try {
     // The captures can take some seconds. A script can add a box that slides to its place in that time.
     await waitForSlides(page);
-    const result = await page.evaluate(({ tools, ...input }) => tools.audit({ ...input, contrast: tools.contrast, accessibility: tools.accessibility, format: tools.format, visibility: tools.createVisibility() }),
-      { tools, policy, svgContrast, textOverlaps, options });
+    fades = await page.evaluateHandle(tools => tools.createVisibility().holdFades(), tools);
+    const result = await page.evaluate(async ({ fades, tools, ...input }) => {
+      try { return await tools.audit({ ...input, contrast: tools.contrast, accessibility: tools.accessibility, format: tools.format, visibility: tools.createVisibility(), fades: fades.targets }); }
+      finally { fades.release(false); }
+    },
+      { tools, fades, policy, svgContrast, textOverlaps, options });
     reusable = true;
     // Text on other text has no single background, also in the captured pixels. The overlap is the problem to fix.
     const overlapping = new Set(result.findings.filter(item => item.rule === 'text-overlap').flatMap(item => [item.selector, item.relatedSelector]));
@@ -194,6 +198,8 @@ async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckO
     return { ...result, ...(options.scope ? { scope: options.scope } : {}), findings: result.findings.map(item => ({ ...item, documentUrl: frame.url(), framePath: path(frame) })), frameCoverage: { checked: describe(frame), omitted: descendants(frame).map(describe) } };
   }
   finally {
+    await fades?.evaluate(held => held.release(true)).catch(() => {});
+    await fades?.dispose();
     if (reusable && !idleTools.has(frame)) idleTools.set(frame, tools);
     else await tools.dispose();
   }

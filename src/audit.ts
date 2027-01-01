@@ -2,7 +2,7 @@ import type { AuditInput, PageReport, Finding, SuppressedFinding, AddFinding, Ru
 type Bounds = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
 interface Clip { element: Element; bounds: Bounds; x: boolean; y: boolean }
 // Runs in the browser. Use one report shape for all design rules.
-export async function audit({ policy, contrast, accessibility, format, visibility, svgContrast = [], textOverlaps = [], options }: AuditInput & { options?: PageCheckOptions }): Promise<Omit<PageReport, 'frameCoverage'>> {
+export async function audit({ policy, contrast, accessibility, format, visibility, svgContrast = [], textOverlaps = [], fades = [], options }: AuditInput & { options?: PageCheckOptions }): Promise<Omit<PageReport, 'frameCoverage'>> {
   for (const rule of [...policy.typeRules, ...policy.controlSizeRules, ...policy.iconSizeRules, ...policy.exceptions]) document.querySelector(rule.selector);
   for (const rule of policy.controlGapRules) document.querySelector(rule.selector);
   for (const container of policy.controlContainers) document.querySelector(container);
@@ -1347,9 +1347,17 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     return !el.matches('input, select, textarea, img, svg, video, canvas, iframe, object, embed') && style.backgroundImage === 'none' && clearColor(style.backgroundColor) &&
       ['top', 'right', 'bottom', 'left'].every(side => !parseFloat(style.getPropertyValue(`border-${side}-width`)));
   };
+  // A script can draw the soft shadow of a window as the border image of an empty box. The shadow can go past the edge of the screen when the page does not become wider.
+  const shadowEdge = (el: Element, edge: string) => {
+    const style = styleOf(el), box = el.getBoundingClientRect(), place = edge as 'left' | 'right' | 'top' | 'bottom';
+    return style.borderImageSource !== 'none' && style.backgroundImage === 'none' && clearColor(style.backgroundColor) && style.pointerEvents === 'none' && /^(?:absolute|fixed)$/.test(style.position) &&
+      el.getAttribute('aria-hidden') === 'true' && !el.childElementCount && !el.textContent?.trim() && !(generatedTextRects(el) ?? []).length &&
+      Math.abs(box[place] - viewport[place]) <= parseFloat(style.getPropertyValue(`border-${edge}-width`)) && (edge !== scrollEdge || document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
+  };
   // The empty height of a transparent box is not visible, when the other part of the box is in view.
   const emptyEdge = (el: Element, edge: string) => {
     const box = el.getBoundingClientRect();
+    if (shadowEdge(el, edge)) return true;
     const vertical = edge === 'top' || edge === 'bottom';
     // The page cannot scroll toward its start, and it cannot scroll a fixed box. A grid can move its empty edge there.
     if (edge === scrollEdge && styleOf(el).position !== 'fixed' || (vertical ? box.bottom <= viewport.top || box.top >= viewport.bottom : box.right <= viewport.left || box.left >= viewport.right) || !paintsNothing(el)) return false;
@@ -1694,6 +1702,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const words = elements.flatMap(el => [...el.childNodes]).filter(node => node instanceof Text && /[^\P{L}\x00-\x7F]/u.test(node.data));
     for (const node of words) Object.defineProperty(node, 'nodeValue', { configurable: true, get() { return `${text.get!.call(this)}\uE000`; }, set(value: string | null) { text.set!.call(this, value); } });
     for (const [box, place] of places) Object.defineProperties(box, { getBoundingClientRect: { configurable: true, value: () => place }, getClientRects: { configurable: true, value: () => [place] } });
+    // axe stops the check of all text when it cannot calculate the color of one text, such as text on a map that uses the blend mode plus-lighter.
+    const check = contrast._audit.checks['color-contrast'], { evaluate } = check;
+    check.evaluate = function (...values) {
+      try { return evaluate.apply(this, values); }
+      catch { this.data({ messageKey: 'engineError' }); return undefined; }
+    };
     if (darkCanvas) document.adoptedStyleSheets = [...document.adoptedStyleSheets, canvasSheet];
     try {
       return await contrast.run(context, {
@@ -1701,33 +1715,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         resultTypes: ['violations', 'incomplete'],
       });
     } finally {
+      check.evaluate = evaluate;
       if (darkCanvas) document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== canvasSheet);
       for (const node of words) Reflect.deleteProperty(node, 'nodeValue');
       for (const box of places.keys()) for (const name of ['getBoundingClientRect', 'getClientRects']) Reflect.deleteProperty(box, name);
     }
   };
-  // Text that never stops fading has a different color at each moment. Hold it at its faintest visible moment, so each check gives the same result.
-  const held: { animation: Animation; target: Element; time: CSSNumberish; rate: number }[] = [], faintest = new Map<string, number | null>();
-  for (const animation of document.getAnimations()) {
-    const { effect, currentTime: time, playbackRate: rate } = animation, target = effect instanceof KeyframeEffect ? effect.target : null;
-    if (!(effect instanceof KeyframeEffect) || !target || effect.pseudoElement || time === null || animation.playState !== 'running' || animation.timeline !== document.timeline || !target.textContent?.trim()) continue;
-    const { iterations, duration, delay = 0, direction, easing } = effect.getTiming(), frames = effect.getKeyframes();
-    if (iterations !== Infinity || typeof duration !== 'number' || duration <= 0 || !frames.some(frame => 'opacity' in frame)) continue;
-    // A rate of zero stops the animation, but a later style change can still pause it.
-    animation.playbackRate = 0;
-    held.push({ animation, target, time, rate });
-    const key = JSON.stringify([duration, delay, direction, easing, frames, getComputedStyle(target).animationTimingFunction]);
-    if (!faintest.has(key)) {
-      // A negative delay skips the start of the animation. Use the first cycle that shows completely.
-      const start = delay + duration * Math.ceil(Math.max(0, -delay) / duration);
-      const moments = Array.from({ length: 20 }, (_, index) => start + duration * index / 20).map(at => { animation.currentTime = at; return { at, opacity: parseFloat(getComputedStyle(target).opacity) }; });
-      faintest.set(key, moments.filter(({ opacity }) => opacity >= .1).sort((a, b) => a.opacity - b.opacity)[0]?.at ?? null);
-    }
-    animation.currentTime = faintest.get(key) ?? time;
-  }
-  let contrastResult: Awaited<ReturnType<typeof measure>>;
-  try { contrastResult = await measure(document); }
-  finally { for (const { animation, time, rate } of held) { animation.playbackRate = rate; animation.currentTime = time; } }
+  const contrastResult = await measure(document);
   // A card with hidden overflow can contain a panel that scrolls. axe skips the text that is outside the card, but a user can scroll this text into the card.
   // Measure this text with the card as large as the content of the panel.
   const cards = new Map<Element, DOMRect>(), beyond = new Set<Element>(), words = document.createRange();
@@ -1763,7 +1757,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     contrastResult.violations.push(...more.violations); contrastResult.incomplete.push(...more.incomplete);
   }
   // Text that is not readable at its faintest moment has no fixed color.
-  const unsteady = new Set(contrastResult.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => held.some(({ target }) => composedContains(target, el))));
+  const unsteady = new Set(contrastResult.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => fades.some(target => composedContains(target, el))));
   // The page can replace elements while the engine runs. Measure the new elements, because their colors can be different.
   for (let attempt = 0, checked = elements; attempt < 4; attempt++) {
     const failed = contrastResult.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => el.isConnected && !unsteady.has(el)), before = new Map(faint);
@@ -2377,8 +2371,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         if (mixed.ratio < required) reportContrast(el, 'failed', { expectedContrastRatio: `${required}:1`, contrastRatio: Math.floor(mixed.ratio * 100) / 100, fgColor: mixed.foreground, bgColor: mixed.background });
         continue;
       }
-      // For a shadow on several sides of the text, axe does not give the required ratio.
-      if (data.messageKey === 'complexTextShadows') data.expectedContrastRatio ??= `${required}:1`;
+      // For a shadow on several sides of the text, and after an error, axe does not give the required ratio.
+      if (data.messageKey === 'complexTextShadows' || data.messageKey === 'engineError') data.expectedContrastRatio ??= `${required}:1`;
       if (data.expectedContrastRatio && parseFloat(data.expectedContrastRatio) !== required) {
         if (status === 'failed' && Number(data.contrastRatio) >= required) continue;
         data.expectedContrastRatio = `${required}:1`;

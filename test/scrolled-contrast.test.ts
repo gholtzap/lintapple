@@ -378,3 +378,31 @@ test('text-contrast measures scrolled cells with borders that are images', () =>
   { name: 'readable cells', html: ruled(''), expected: [] },
   { name: 'pale cells', html: ruled('td{color:#aaa}'), expected: Array.from({ length: 6 }, () => failed) },
 ]));
+
+// The letters of a logo fade out and in again. The delay puts the check at a moment without letters, or with letters.
+const logo = (delay: number) => html(`a span{animation:blink 20s linear ${delay}s infinite}@keyframes blink{0%,45%{opacity:0}55%,100%{opacity:1}}`, '<a href="#top" aria-label="Website logo"><span>North</span><span>wind</span></a>');
+test('label-consistency gives one result for text that never stops fading', () => auditCases('fading-logo', 'label-consistency', [
+  { name: 'moment without letters', html: logo(-2), expected: [failed] },
+  { name: 'moment with letters', html: logo(-14), expected: [failed] },
+]));
+
+// The background is a gradient, so the contrast comes from a picture of the page.
+const letters = (color: string, visible: string) => html(`a{display:block;padding:20px;background:linear-gradient(90deg,#fff,#f4f4f4);color:${color}}a span{animation:blink 9s linear -1s infinite}@keyframes blink{0%,${visible}{opacity:0}${visible},100%{opacity:1}}`, '<a href="#top"><span>North</span></a>');
+test('text-contrast measures fading text that shows for most of the time', () => auditCases('mostly-visible', 'text-contrast', [
+  { name: 'readable text', html: letters('#333', '25%'), expected: [] },
+  { name: 'pale text', html: letters('#bbb', '25%'), expected: [failed] },
+]));
+test('a page check lets endless fades continue', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(letters('#333', '25%'));
+    await checkPage(page);
+    const state = () => page.evaluate(() => document.getAnimations().map(({ playState, playbackRate, currentTime }) => ({ playState, playbackRate, time: Number(currentTime) })));
+    const [before] = await state();
+    await page.waitForTimeout(100);
+    const [after] = await state();
+    assert.deepEqual([after.playState, after.playbackRate], ['running', 1]);
+    assert.ok(after.time > before.time);
+  } finally { await browser.close(); }
+});
