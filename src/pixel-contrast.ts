@@ -542,7 +542,8 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           if (moved > seen / 20) return onEachShade();
           const unmeasured = (status: 'thin' | 'passed'): Result[] => [{ index: target.index, status, ratio: 0, foreground: '', background: '' }];
           // The browser can draw the part outside the window one frame late. The captures then show no glyph of a text that is there.
-          if (!strongest && scale === 1 && !late) return [{ index: target.index, status: 'absent', ratio: 0, foreground: '', background: '' }];
+          const outside = scrollX > 0 || scrollY > 0 || target.rects.some(rect => rect.bottom > innerHeight || rect.right > innerWidth);
+          if (!strongest && outside && scale === 1 && !late) return [{ index: target.index, status: 'absent', ratio: 0, foreground: '', background: '' }];
           // Less than 5% of the paint of the text is not visible.
           if (target.buried && scale === 1) return target.rects.every(rect => {
             const endX = Math.min(width, Math.ceil((rect.right - clip.x) * scaleX)), endY = Math.min(height, Math.ceil((rect.bottom - clip.y) * scaleY));
