@@ -93,3 +93,13 @@ test('text-overlap finds a collision while the picture behind the texts moves', 
   { name: 'two texts in two places', html: confetti('<p>Quick start guide</p><p>Detailed documentation</p>'), expected: [] },
   { name: 'one text behind a card', html: confetti('<p>Quick start guide</p><p style="margin-top:-24px;position:relative;background:#fff;width:200px">Detailed documentation</p>'), expected: [] },
 ]));
+
+// The card hides all letters of the first text, but not the free space above its small letters. The picture there changes in each frame.
+const noise = (card: string) => html('canvas{position:fixed;inset:0;z-index:-1}p{margin:0;width:max-content;font-size:16px;line-height:24px;color:#111}', `<canvas id="c" width="390" height="60"></canvas><div style="padding:20px;height:80px"><p>Hours on our menu are new</p><p style="margin-top:-24px;position:relative;${card}">we are on a sea cruise</p></div><script>
+  const paint = c.getContext('2d');
+  (function draw() { paint.clearRect(0, 0, 390, 60); paint.fillStyle = '#ffe9a8'; for (let x = 0; x < 390; x += 2) for (let y = 0; y < 60; y += 2) if (Math.random() < .5) paint.fillRect(x, y, 2, 2); requestAnimationFrame(draw); })();
+</script>`);
+test('text-overlap does not take a moving picture for letters', () => auditCases('noise', 'text-overlap', [
+  { name: 'card that hides the letters', html: noise('width:260px;background:linear-gradient(#fff,#fff) 0 0/16px 100% no-repeat,linear-gradient(#fff,#fff) 0 100%/100% 17px no-repeat'), expected: [] },
+  { name: 'no card', html: noise(''), expected: failed },
+]));

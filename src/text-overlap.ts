@@ -163,8 +163,18 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
         const { clip } = value[index];
         const left = Math.max(0, Math.round((clip.x - area.x) * scale)), top = Math.max(0, Math.round((clip.y - area.y) * scale));
         const right = Math.min(width, Math.round((clip.x + clip.width - area.x) * scale)), bottom = Math.min(height, Math.round((clip.y + clip.height - area.y) * scale));
-        // Letters keep their color from the first moment to the second. A background that changes does not.
-        const steady = (i: number, hidden: 1 | 2, limit: number) => !later || !differs(shown, later[0], i, 8) && differs(later[0], later[hidden], i, limit);
+        // Letters keep their color from the first moment to the second, and a pixel inside a letter is near the color of its text. A shape that moves past is not.
+        const colors = (['a', 'b'] as const).map(side => {
+          const { el } = value[index][side], color = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(getComputedStyle(el).webkitTextFillColor);
+          return color && tools.visibility.opacityOf(el) > .95 ? color.slice(1).map(Number) : null;
+        });
+        const far = (data: Uint8ClampedArray, i: number, color: number[]) => color.reduce((sum, channel, offset) => sum + Math.abs(data[i + offset] - channel), 0);
+        const steady = (i: number, hidden: 1 | 2, limit: number) => {
+          if (!later) return true;
+          const color = colors[hidden - 1];
+          return !!color && !differs(shown, later[0], i, 8) && differs(later[0], later[hidden], i, limit) &&
+            [[shown, pixels[hidden]], [later[0], later[hidden]]].every(([text, without]) => far(text, i, color) * 2 < far(without, i, color));
+        };
         const hasB = (x: number, y: number) => x >= left && y >= top && x < right && y < bottom && differs(shown, withoutB, (y * width + x) * 4, limitB) && steady((y * width + x) * 4, 2, limitB);
         // Small text in a pale color is there to be read, but it changes the picture only a little. Large pale text, such as a word behind a title, is often decoration.
         const limitOf = (side: 'a' | 'b', without: Uint8ClampedArray) => {

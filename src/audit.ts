@@ -1190,7 +1190,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   };
   // An icon button can keep its label outside its box, where no letter shows. The icon is then the content that people see.
   const iconLabel = (el: Element) => {
-    const button = closest(el, 'button, a[href], [role="button"], summary');
+    // The label of a field can be an icon that opens the field, such as the search of a page.
+    const button = closest(el, 'button, a[href], [role="button"], summary, label');
     if (!button || !['hidden', 'clip'].includes(styleOf(button).overflowX)) return false;
     const box = clientBounds(button), rects = textRects(el), width = box.right - box.left;
     const beside = (rect: Bounds) => rect.left >= box.right - 1 || rect.right <= box.left + 1 || rect.top >= box.bottom - 1 || rect.bottom <= box.top + 1;
@@ -1320,16 +1321,21 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // A table can have its header in a box of its own. A script moves this header when a user scrolls the rows, which have the same width.
   const followsRows = ({ element }: Pick<Clip, 'element'>) => element.scrollWidth > element.clientWidth && [...parent(element)?.children ?? []].some(rows => {
     const a = element.getBoundingClientRect(), b = rows.getBoundingClientRect();
-    return rows !== element && scrolls(rows, 'X') && Math.abs(rows.scrollWidth - element.scrollWidth) < 2 && Math.abs(a.left - b.left) < 2 && Math.abs(a.right - b.right) < 2;
+    if (rows === element || Math.abs(a.left - b.left) >= 2 || Math.abs(a.right - b.right) >= 2) return false;
+    // The part that scrolls can be inside the box of the rows, with the same width.
+    return [rows, ...rows.querySelectorAll(':scope > *, :scope > * > *')].some(part => scrolls(part, 'X') && Math.abs(part.scrollWidth - element.scrollWidth) < 2 && Math.abs(part.clientWidth - element.clientWidth) < 2);
   });
   // A row of tabs can have an arrow at each end. A user presses an arrow to move the hidden tabs into view.
   const hasArrows = ({ element }: Pick<Clip, 'element'>) => {
     if (!element.querySelector(':scope > [role="tablist"], :scope > [style*="transform"], :scope > [style*="translate"]')) return false;
     const box = element.getBoundingClientRect(), besides = [...parent(element)?.children ?? []].filter(arrow => {
       const { top, bottom, width } = arrow.getBoundingClientRect();
-      return arrow !== element && width > 0 && top < box.bottom && bottom > box.top && !/[\p{L}\p{N}]/u.test(arrow.textContent ?? '') && (arrow.matches('button, [role="button"]') || styleOf(arrow).cursor === 'pointer');
-    }).map(arrow => arrow.getBoundingClientRect());
-    return besides.some(({ right }) => Math.abs(right - box.left) < 8) && besides.some(({ left }) => Math.abs(left - box.right) < 8);
+      return arrow !== element && width > 0 && top < box.bottom && bottom > box.top && !/[\p{L}\p{N}]/u.test(arrow.textContent ?? '') && (arrow.matches('button, [role="button"]') || /^(?:pointer|not-allowed)$/.test(styleOf(arrow).cursor));
+    });
+    // The arrow at the start is off until a user moves the tabs. One arrow must work.
+    if (!besides.some(arrow => arrow.matches('button:enabled, [role="button"]:not([aria-disabled="true"])') || styleOf(arrow).cursor === 'pointer')) return false;
+    const places = besides.map(arrow => arrow.getBoundingClientRect());
+    return places.some(({ right }) => Math.abs(right - box.left) < 8) && places.some(({ left }) => Math.abs(left - box.right) < 8);
   };
   // When an outer box also cuts the moving box, a part of the content stays hidden at each position.
   const insideX = (inner: Element, outer: Element) => { const a = inner.getBoundingClientRect(), b = outer.getBoundingClientRect(); return a.left >= b.left - 1 && a.right <= b.right + 1; };
