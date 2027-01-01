@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/davidroyer/vue2-editor",
+ "commit": "f6ddbd29e9ed18951ae5ed7e5a3fcc86ffad7a8d",
+ "site": "vue2-editor",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

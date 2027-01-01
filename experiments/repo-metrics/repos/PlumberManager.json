@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/hasielhassan/PlumberManager",
+ "commit": "7434e656c0a9b17891479ce944799d985ce85cf0",
+ "site": "PlumberManager",
+ "base": "/PlumberManager",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/PlumberManager/",
+  "/PlumberManager/embed-example.html",
+  "/PlumberManager/widget/embed-example.html"
+ ]
+}

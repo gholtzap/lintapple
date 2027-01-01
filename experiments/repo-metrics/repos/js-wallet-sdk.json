@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/okx/js-wallet-sdk",
+ "commit": "dced7dd5541f9ab1d9c151024fd1f64ba691c1f6",
+ "site": "js-wallet-sdk",
+ "base": "/js-wallet-sdk",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/js-wallet-sdk/"
+ ]
+}

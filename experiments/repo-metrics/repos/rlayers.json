@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/mmomtchev/rlayers",
+ "commit": "2336dbac929490e8acb3292b6ba2eb44e20dda93",
+ "site": "rlayers",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/api/"
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/simonbengtsson/jsPDF-AutoTable",
+ "commit": "af6dd38ff6b2383069407ef352efcea127e2cb82",
+ "site": "jsPDF-AutoTable",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/examples/simple.html"
+ ]
+}

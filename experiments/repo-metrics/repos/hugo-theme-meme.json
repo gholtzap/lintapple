@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/reuixiy/hugo-theme-meme",
+ "commit": "dad396e5bdddc15e779a043ee306b9db512bf1ec",
+ "site": "hugo-theme-meme",
+ "base": "/hugo-theme-meme",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/hugo-theme-meme/",
+  "/hugo-theme-meme/posts/emoji-support/",
+  "/hugo-theme-meme/tags/privacy/",
+  "/hugo-theme-meme/tags/markdown/",
+  "/hugo-theme-meme/posts/",
+  "/hugo-theme-meme/fedishare.html"
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/azouaoui-med/pro-sidebar-template",
+ "commit": "ac68886a92b270808516d17ab8363efe94b22ecd",
+ "site": "pro-sidebar-template",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

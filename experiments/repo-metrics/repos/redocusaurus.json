@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/rohit-gohri/redocusaurus",
+ "commit": "64a5bd894564d28faed0f3576e3ccddc1f768536",
+ "site": "redocusaurus",
+ "base": "/redocusaurus",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/redocusaurus/",
+  "/redocusaurus/examples/using-multi-file-yaml/",
+  "/redocusaurus/__docusaurus/debug/routes/",
+  "/redocusaurus/docs/who-is-using-redocusaurus/",
+  "/redocusaurus/docs/nested/nested-2/",
+  "/redocusaurus/examples/using-swagger-json/"
+ ]
+}
