@@ -1292,8 +1292,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   };
   const emptyOutside = (el: Element) => {
     const { left, right, top, bottom } = el.getBoundingClientRect();
-    // A fixed box does not make the page larger, so its background does not show outside the window.
-    if (styleOf(el).position === 'fixed' && (bottom <= viewport.top || top >= viewport.bottom || right <= viewport.left || left >= viewport.right) && !el.textContent?.trim() &&
+    // An empty fixed bar can wait directly above or below the window. It does not make the page larger, so the user does not see it.
+    if (styleOf(el).position === 'fixed' && left <= viewport.left + 1 && right >= viewport.right - 1 && (Math.abs(bottom - viewport.top) <= 1 || Math.abs(top - viewport.bottom) <= 1) && !el.textContent?.trim() &&
       ![el, ...descendants(el)].some(node => node.matches('a[href], button, input, select, textarea, img, svg, video, canvas, iframe, [tabindex]') || (generatedTextRects(node) ?? []).length)) return true;
     return (bottom <= viewport.top || (scrollEdge === 'right' ? right <= viewport.left : left >= viewport.right)) && !el.childElementCount && !el.textContent?.trim() && !el.matches('a[href], button, [tabindex]') && paintsNothing(el);
   };
