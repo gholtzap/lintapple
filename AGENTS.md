@@ -24,5 +24,7 @@ The checker cannot prove visual quality, correct wording, or test coverage. Stat
 
 - The full CI system for this repository must run on GitHub and on Gavin's Mac mini. There must be no gaps: every workflow, job, check, and platform target must run on either host with the same result.
 - Do not add a CI job, step, check, secret, or dependency that only one host can run. When you change CI, prove it runs on both hosts, or report which host you could not test.
-- Switch a repository's CI host with `~/mini-ci/ci-host github --repo <owner>/<repo>` or `~/mini-ci/ci-host mini --repo <owner>/<repo>`.
+- GitHub runs the CI of each pull request and each push to `main`. Its standard runners are free because this repository is public. Do not use larger runners, which cost money.
+- To run the full CI on the Mac mini, commit your change and use `~/mini-ci/ci-host forgejo --repo gholtzap/lintapple`. To run it there for each pull request again, add `gholtzap/lintapple` to `~/mini-ci/forgejo/bridge.json`.
+- Keep each CI run on GitHub below 100 seconds. If a test file becomes slow, copy the `Test usage` durations from the CI logs to `scripts/test-timings.json`. The runner uses them to divide the tests between the computers.
 - If a GitHub billing problem or spending limit stops CI, switch this repository's CI to the Mac mini. If GitHub Actions cannot run at all, push to the git server hosted on the Mac mini and run the full CI there. Never skip or bypass CI because of a billing problem.

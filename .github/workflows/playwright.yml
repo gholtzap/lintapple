@@ -19,8 +19,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ui:
-    if: github.event.action != 'closed'
-    runs-on: ubuntu-latest
+    # GitHub runners are free only for a public repository. The Mac mini has no such limit.
+    if: github.event.action != 'closed' && (github.server_url != 'https://github.com' || !github.event.repository.private)
+    # Use the same system as the Mac mini. The tests measure text, so both need the same fonts.
+    runs-on: ubuntu-24.04
     env:
       LINTAPPLE_ORIGIN: ${{ github.event.inputs.origin }}
       # Pushes to main repeat the tests that depend on Node.js on the versions that pull requests do not use.
@@ -28,6 +30,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # GitHub divides the tests over eight computers. On main, three more computers each test another Node.js version.
+        # The Mac mini runs one job at a time, so it runs everything in one job.
+        part: ${{ fromJSON(github.server_url != 'https://github.com' && '["all"]' || github.event_name == 'push' && github.ref == 'refs/heads/main' && '["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8", "22", "22.0.0", "26"]' || '["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]') }}
         # Release tags and manual runs repeat the full suite on every supported version.
         # Pull requests and main run the full suite on one version.
         node: ${{ fromJSON((startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && '["22.0.0", "22", "24", "26"]' || '["24"]') }}
@@ -35,22 +40,22 @@ jobs:
       - uses: actions/checkout@v4
       # Install 22 before 22.0.0. If 22.0.0 is already installed, a request for 22 reuses it.
       - uses: actions/setup-node@v4
-        if: env.OTHER_VERSIONS == 'true'
+        if: env.OTHER_VERSIONS == 'true' && contains(fromJSON('["all", "22"]'), matrix.part)
         with:
           node-version: '22'
-      - if: env.OTHER_VERSIONS == 'true'
+      - if: env.OTHER_VERSIONS == 'true' && contains(fromJSON('["all", "22"]'), matrix.part)
         run: dirname "$(command -v node)" >> "$RUNNER_TEMP/other-node-versions"
       - uses: actions/setup-node@v4
-        if: env.OTHER_VERSIONS == 'true'
+        if: env.OTHER_VERSIONS == 'true' && contains(fromJSON('["all", "22.0.0"]'), matrix.part)
         with:
           node-version: '22.0.0'
-      - if: env.OTHER_VERSIONS == 'true'
+      - if: env.OTHER_VERSIONS == 'true' && contains(fromJSON('["all", "22.0.0"]'), matrix.part)
         run: dirname "$(command -v node)" >> "$RUNNER_TEMP/other-node-versions"
       - uses: actions/setup-node@v4
-        if: env.OTHER_VERSIONS == 'true'
+        if: env.OTHER_VERSIONS == 'true' && contains(fromJSON('["all", "26"]'), matrix.part)
         with:
           node-version: '26'
-      - if: env.OTHER_VERSIONS == 'true'
+      - if: env.OTHER_VERSIONS == 'true' && contains(fromJSON('["all", "26"]'), matrix.part)
         run: dirname "$(command -v node)" >> "$RUNNER_TEMP/other-node-versions"
       - uses: actions/setup-node@v4
         with:
@@ -60,21 +65,43 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      # The Mac mini keeps installed browsers between jobs.
+      # The Mac mini keeps installed browsers between jobs, and its image has the system packages.
       - uses: actions/cache@v4
+        id: browser
         if: github.server_url == 'https://github.com'
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
-      - name: Install Chromium and any missing system packages
+          path: |
+            ~/.cache/ms-playwright
+            ~/ci-fonts
+          key: browser-and-fonts-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+      - run: npx playwright install --only-shell chromium
+      # On GitHub, only fonts are missing, and the cache has them.
+      - name: Install any missing system packages
+        if: steps.browser.outputs.cache-hit != 'true'
         run: |
-          npx playwright install --only-shell chromium
           # The dry run fails if a package is missing. Without it, each run downloads the package lists.
           npx playwright install-deps --dry-run chromium || npx playwright install-deps chromium
+      # GitHub computers also have the DejaVu and Lato fonts. DejaVu then becomes the default font, and text gets another size.
+      - name: Use the same fonts as the Mac mini
+        if: github.server_url == 'https://github.com'
+        run: |
+          if [[ ! -d ~/ci-fonts ]]; then
+            mkdir ~/ci-fonts
+            cp -r /usr/share/fonts ~/ci-fonts/files
+            rm -r ~/ci-fonts/files/truetype/{dejavu,lato}
+            cp -rL /etc/fonts/conf.d ~/ci-fonts/settings
+          fi
+          sudo rm -r /usr/share/fonts /etc/fonts/conf.d
+          sudo cp -r ~/ci-fonts/files /usr/share/fonts
+          sudo cp -r ~/ci-fonts/settings /etc/fonts/conf.d
+          fc-cache
+          [[ "$(fc-match system-ui)" == wqy-zenhei.ttc:* ]]
       - name: Check types and build once
         run: bun run --parallel --no-exit-on-error typecheck build
       - name: Run every test, and on main the Node.js tests on the other versions
         shell: bash
+        env:
+          PART: ${{ matrix.part }}
         run: |
           mkdir -p test-results
           pids=()
@@ -83,8 +110,14 @@ jobs:
           directories=()
           copies=()
           if [[ "$OTHER_VERSIONS" == true ]]; then
+            touch "$RUNNER_TEMP/other-node-versions"
             mapfile -t directories < "$RUNNER_TEMP/other-node-versions"
-            [[ "${#directories[@]}" == 3 ]]
+            case "$PART" in
+              all) expected=3 ;;
+              */*) expected=0 ;;
+              *) expected=1 ;;
+            esac
+            [[ "${#directories[@]}" == "$expected" ]]
             for directory in "${directories[@]}"; do
               # Each version writes its results to its own copy of the checkout.
               copy="$RUNNER_TEMP/lintapple-$("$directory/node" --version)"
@@ -97,8 +130,15 @@ jobs:
           fi
           # Start the tests only after the last copy. They write to dist/test, and tar fails if a folder changes while it reads it.
           # More processes fill the 3 GB of the Mac mini job. Linux then reads program files again and again, and the tests take longer.
-          node dist/scripts/ci-tests.js --concurrency="$([[ "$OTHER_VERSIONS" == true ]] && echo 6 || echo 7)" > test-results/ci-tests-all.log 2>&1 &
-          pids+=("$!")
+          case "$PART" in
+            all) options=(--concurrency="$([[ "$OTHER_VERSIONS" == true ]] && echo 6 || echo 7)") ;;
+            */*) options=(--shard="$PART" --concurrency=4) ;;
+            *) options=() ;;
+          esac
+          if [[ "${#options[@]}" != 0 ]]; then
+            node dist/scripts/ci-tests.js "${options[@]}" > test-results/ci-tests-all.log 2>&1 &
+            pids+=("$!")
+          fi
           # Run these versions one after another. Together they fill the memory of the job, and their three browser downloads then take more than a minute.
           (
             result=0
@@ -116,11 +156,13 @@ jobs:
           cat test-results/ci-tests-*.log
           exit "$result"
       - name: Run Playwright against the same build
+        if: contains(fromJSON('["all", "5/8"]'), matrix.part)
         run: bun run test:playwright:built
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        # Free storage on GitHub has a limit, so GitHub keeps only the reports of failed parts. The log has the results of the other parts.
+        if: ${{ !cancelled() && (failure() || github.server_url != 'https://github.com') }}
         with:
-          name: playwright-report-node-${{ matrix.node }}
+          name: playwright-report-node-${{ matrix.node }}-${{ strategy.job-index }}
           path: |
             test-results/
             dist/test-results/

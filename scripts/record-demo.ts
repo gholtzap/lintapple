@@ -8,7 +8,7 @@ if (process.env.LINTAPPLE_ORIGIN) throw new Error('Remove LINTAPPLE_ORIGIN to re
 const root = new URL('../../', import.meta.url);
 const matrix = new URL('test-results/demo-matrix.json', root);
 await rm(matrix, { force: true });
-const result = spawnSync(process.execPath, ['--test', fileURLToPath(new URL('../test/demo.test.js', import.meta.url))], { cwd: root, stdio: 'inherit' });
+const result = spawnSync(process.execPath, ['--test', ...['demo', 'demo-navigation'].map(name => fileURLToPath(new URL(`../test/${name}.test.js`, import.meta.url)))], { cwd: root, stdio: 'inherit' });
 if (result.error) throw result.error;
 if (result.status !== 0) process.exitCode = result.status ?? 1;
 else {

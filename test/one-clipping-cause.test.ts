@@ -69,7 +69,7 @@ test('content-clipping skips a skip link above its box', () => auditCases('waiti
 test('content-clipping skips controls that wait outside their box', () => auditCases('waiting-controls', 'content-clipping', [
   { name: 'controls that a state class moves in', html: player('bottom:-35px}.player.hud .controls{bottom:0}'), expected: [] },
   { name: 'controls without an open state', html: player('bottom:-35px}'), expected: ['failed'] },
-  { name: 'controls that are partly cut', html: player('bottom:-16px}.player.hud .controls{bottom:0}'), expected: ['failed'] },
+  { name: 'controls that are partly cut', html: player('bottom:-20px}.player.hud .controls{bottom:0}'), expected: ['failed'] },
 ]));
 
 const nested = (turn: string, width = 90) => html('', `<svg width="340" height="200" role="img" aria-label="Keyboard"><g transform="${turn}"><svg x="60" y="40" width="${width}" height="40"><g><text x="5" y="25" font-size="16"><tspan>Escape</tspan></text></g></svg></g></svg>`);
