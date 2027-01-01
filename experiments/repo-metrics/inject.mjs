@@ -9,7 +9,7 @@ await pool(kinds, 3, async kind => {
   const pages = kind === 'label' ? routes : config.injectRoutes ?? routes.slice(0, 4);
   const c = await b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light', reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC', deviceScaleFactor: 1 }); await freeze(c); const p = await c.newPage(); const cdp = await c.newCDPSession(p);
   for (const [pi, route] of pages.entries()) {
-    await p.goto(s.origin + route, { waitUntil: 'load' }); await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(300);
+    await p.goto(s.origin + route, { waitUntil: 'load' }); /* A page can go to another address after it loads. */ await p.evaluate(() => document.fonts.ready.then(() => 0)).catch(() => p.waitForLoadState('load')); await p.waitForTimeout(300);
     const base = await checkPage(p).catch(() => null); if (!base) continue; const key = f => f.rule + f.selector + f.relatedSelector; const before = new Set(base.findings.map(key));
     const bad = base.findings.filter(f => rules[kind].includes(f.rule)).map(f => f.selector);
     const n = await p.evaluate(({ kind, bad }) => { const skip = new Set(bad.filter(q => !q.includes('>>')).map(q => document.querySelector(q))); const q = { clip: 'h1,h2,h3,p,a,th,button', contrast: 'h1,h2,h3,p,a,th,td,button', offscreen: 'h1,h2,h3,p,a,button', overlap: 'h1,h2,h3,p,a,th', image: 'img', name: 'button', label: 'select, input:not([type=hidden],[type=submit],[type=button]), textarea', tiny: 'button', text: 'h1,h2,h3,p,a,td', spill: 'button' }[kind];

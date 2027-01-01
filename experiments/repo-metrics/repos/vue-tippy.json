@@ -13,5 +13,11 @@
   "/vue-tippy/4.0/features/arrows.html",
   "/vue-tippy/4.0/features/animations.html",
   "/vue-tippy/4.0/migration.html"
+ ],
+ "injectRoutes": [
+  "/vue-tippy/4.0/features/triggers.html",
+  "/vue-tippy/2.1/features/interactivity.html",
+  "/vue-tippy/4.0/features/arrows.html",
+  "/vue-tippy/4.0/features/animations.html"
  ]
 }
