@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/mxswat/mx-division-builds",
+ "commit": "32a695791455a2ea6500c8c33bf38d7479db5646",
+ "site": "mx-division-builds",
+ "base": "/mx-division-builds",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/mx-division-builds/"
+ ]
+}

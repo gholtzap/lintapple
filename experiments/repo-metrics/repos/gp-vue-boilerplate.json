@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/GrabarzUndPartner/gp-vue-boilerplate",
+ "commit": "c7dbb37b7171d1ce2eda358488b5a9604df13212",
+ "site": "gp-vue-boilerplate",
+ "base": "/gp-vue-boilerplate",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/gp-vue-boilerplate/",
+  "/gp-vue-boilerplate/de/projekte/",
+  "/gp-vue-boilerplate/de/projekte/projekt-1/",
+  "/gp-vue-boilerplate/de/sitemap.xml/",
+  "/gp-vue-boilerplate/contact/",
+  "/gp-vue-boilerplate/legals/"
+ ]
+}

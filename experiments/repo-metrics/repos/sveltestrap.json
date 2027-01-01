@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/sveltestrap/sveltestrap",
+ "commit": "ca2739a6998246331ede71a154c8bac511d3b862",
+ "site": "sveltestrap",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/iframe.html"
+ ]
+}

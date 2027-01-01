@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/carbon-design-system/carbon-charts",
+ "commit": "5c867b8c4fd22d04812364c64062b1c5d00ce7d3",
+ "site": "carbon-charts",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/api/classes/TreemapChart.html",
+  "/api/variables/circlePack.html",
+  "/api/variables/boxplot.html",
+  "/api/enums/GaugeTypes.html",
+  "/api/classes/StackedAreaChart.html"
+ ]
+}

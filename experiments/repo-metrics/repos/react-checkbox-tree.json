@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/jakezatecky/react-checkbox-tree",
+ "commit": "f33ecc0445aa748b0ed462bfe243030268501b57",
+ "site": "react-checkbox-tree",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

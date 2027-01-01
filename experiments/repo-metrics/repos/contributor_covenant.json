@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/EthicalSource/contributor_covenant",
+ "commit": "07b4fc6cb1afee612c2e59d72d143679ee6b4044",
+ "site": "contributor_covenant",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/version/1/4/sv/",
+  "/version/1/4/bs/",
+  "/version/1/4/mk/",
+  "/version/1/4/ja/",
+  "/version/1/4/tw/"
+ ]
+}

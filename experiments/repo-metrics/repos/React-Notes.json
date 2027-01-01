@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/wx-chevalier/React-Notes",
+ "commit": "5a71137eb28b605bbd850c646f9a9e9692b1e367",
+ "site": "React-Notes",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

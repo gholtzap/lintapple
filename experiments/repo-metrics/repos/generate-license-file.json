@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/TobyAndToby/generate-license-file",
+ "commit": "f785ba12954325bc39d34cd4edf04fc61af1c683",
+ "site": "generate-license-file",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/docs/next/library/api.html",
+  "/docs/2.0.0/intro.html",
+  "/docs/next/cli.html",
+  "/docs/v1-to-v2.html",
+  "/docs/library/api.html"
+ ]
+}

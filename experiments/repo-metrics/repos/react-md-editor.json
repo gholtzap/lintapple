@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/uiwjs/react-md-editor",
+ "commit": "83cb701d14ef3280196c96d45eb7412a717ecff7",
+ "site": "react-md-editor",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/lcov-report/src/components/TextArea/index.tsx.html",
+  "/lcov-report/src/commands/fullscreen.tsx.html",
+  "/lcov-report/src/components/DragBar/index.tsx.html",
+  "/lcov-report/src/index.nohighlight.tsx.html",
+  "/lcov-report/src/components/DragBar/"
+ ]
+}
