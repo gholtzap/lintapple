@@ -19,6 +19,8 @@ test('content-clipping skips a closed section', () => auditCases('closed-section
   { name: 'no way to open', html: section(''), expected: ['failed'] },
   { name: 'section that is closed while a class is missing', html: html('.card:not(.open) .body{height:0;overflow:hidden}', '<div class="card"><h2>Delivery</h2><div class="body"><p>Orders arrive in two days.</p></div></div>'), expected: [] },
   { name: 'line box that is too low while a class is missing', html: html('.card:not(.open) .body{height:9px;overflow:hidden}', '<div class="card"><h2>Delivery</h2><div class="body"><p>Orders arrive in two days.</p></div></div>'), expected: ['failed'] },
+  { name: 'menu that is closed on a small screen', html: html('@media(max-width:3000px){.menu{height:0;overflow:hidden}}', '<button>Menu</button><div class="menu"><p>Orders</p></div>'), expected: [] },
+  { name: 'box that is closed from a width', html: html('@media(min-width:10px){.menu{height:0;overflow:hidden}}', '<button>Menu</button><div class="menu"><p>Orders</p></div>'), expected: ['failed'] },
   { name: 'rule that keeps the section closed', html: section('.card.open .body{height:0}'), expected: ['failed'] },
   { name: 'section that shows a part of its text', html: section('.body{height:10px}.card.open .body{height:auto}'), expected: ['failed'] },
 ]));
@@ -37,6 +39,44 @@ test('content-clipping skips text that a drawn scrollbar brings into view', () =
   { name: 'scrollbar away from the edge', html: grid('<div class="bar grid-scrollbar-h" style="bottom:20px"></div>'), expected: ['failed'] },
   { name: 'hidden scrollbar', html: grid('<div class="bar grid-scrollbar-h" style="display:none"></div>'), expected: ['failed'] },
   { name: 'no scrollbar', html: grid(''), expected: ['failed'] },
+]));
+
+// An editor draws its lines and its line numbers in two columns. One scrollbar at the side moves both.
+const editor = (bar: string, inner = '240px') => html('.editor{position:relative;width:300px;height:96px;overflow:hidden;font:14px/24px monospace}.numbers{position:absolute;left:0;top:0;bottom:0;width:40px;overflow:hidden}.scrollbar-v{position:absolute;right:0;top:0;bottom:0;width:16px;overflow-x:hidden;overflow-y:scroll}',
+  `<div class="editor"><div class="numbers">${Array.from({ length: 6 }, (_, index) => `<div>${index + 10}</div>`).join('')}</div>${bar}</div>`.replace('INNER', inner));
+const side = (css = '') => `<div class="scrollbar-v" style="${css}"><div style="width:1px;height:INNER"></div></div>`;
+test('content-clipping accepts line numbers that the scrollbar of an editor moves', () => auditCases('editor-scrollbar', 'content-clipping', [
+  { name: 'scrollbar at the other side', html: editor(side()), expected: [] },
+  { name: 'scrollbar that cannot scroll', html: editor(side(), '60px'), expected: ['failed', 'failed'] },
+  { name: 'scrollbar of a lower part', html: editor(side('top:40px')), expected: ['failed', 'failed'] },
+  { name: 'no scrollbar', html: editor(''), expected: ['failed', 'failed'] },
+]));
+
+// The header and the rows of a table are in two boxes. A script gives the header the scroll position of the rows.
+const table = (rows: string, width = 900) => html(`.table{width:300px}.head{overflow:hidden}.rows{height:60px;overflow:auto}.line{display:flex}.line span{flex:none;width:150px}${rows}`,
+  `<div class="table"><div class="head"><div class="line" style="width:900px">${['Order', 'Customer', 'Status'].map(name => `<span>${name}</span>`).join('')}</div></div><div class="rows"><div class="line" style="width:${width}px"><span>1204</span><span>Ada</span></div></div></div>`);
+test('content-clipping accepts a table header that moves with its rows', () => auditCases('moving-header', 'content-clipping', [
+  { name: 'rows that scroll', html: table(''), expected: [] },
+  { name: 'table in a box that fits', html: table('').replace('<div class="table">', '<div style="width:320px;overflow:hidden"><div class="table">') + '</div>', expected: [] },
+  { name: 'table that an outer box cuts', html: table('').replace('<div class="table">', '<div style="width:200px;overflow:hidden"><div class="table">') + '</div>', expected: ['failed', 'failed'] },
+  { name: 'rows that do not scroll', html: table('.rows{overflow:hidden}'), expected: ['failed'] },
+  { name: 'rows with another width', html: table('', 600), expected: ['failed'] },
+  { name: 'rows at another place', html: table('.rows{margin-left:40px}'), expected: ['failed'] },
+]));
+
+const tabs = (before: string, after: string, css = '') => html(`.tabs{display:flex;width:260px}.arrow{flex:none;width:20px;height:40px;cursor:pointer}.view{width:220px;overflow:hidden}.list{display:flex;width:360px}.list span{flex:none;width:120px}${css}`,
+  `<div class="tabs">${before}<div class="view"><div class="list" role="tablist" aria-label="Views"><span role="tab" aria-selected="true" tabindex="0">Orders</span><span role="tab" aria-selected="false" tabindex="-1">Returns</span><span role="tab" aria-selected="false" tabindex="-1">Customers</span></div></div>${after}</div>`);
+test('content-clipping accepts tabs that two arrows move', () => auditCases('tab-arrows', 'content-clipping', [
+  { name: 'arrow at each end', html: tabs('<div class="arrow">‹</div>', '<div class="arrow">›</div>'), expected: [] },
+  { name: 'arrow at one end', html: tabs('<div style="width:20px"></div>', '<div class="arrow">›</div>'), expected: ['failed'] },
+  { name: 'icons that a user cannot press', html: tabs('<div class="arrow">‹</div>', '<div class="arrow">›</div>', '.arrow{cursor:auto}'), expected: ['failed'] },
+  { name: 'words beside the tabs', html: tabs('<div class="arrow">A</div>', '<div class="arrow">B</div>'), expected: ['failed'] },
+]));
+
+test('content-clipping accepts a hidden copy of the page title', () => auditCases('hidden-title', 'content-clipping', [
+  { name: 'page name in a box without a height', html: html('', '<div style="height:0;overflow:hidden">Regression</div><p>Orders</p>'), expected: [] },
+  { name: 'other text in a box without a height', html: html('', '<div style="height:0;overflow:hidden">Regressions of March</div><p>Orders</p>'), expected: ['failed'] },
+  { name: 'page name that is cut in half', html: html('', '<div style="height:10px;overflow:hidden">Regression</div><p>Orders</p>'), expected: ['failed'] },
 ]));
 
 test('horizontal-overflow includes the margin of a reported box', () => auditCases('overflow-margin', 'horizontal-overflow', [
