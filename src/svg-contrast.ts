@@ -2,6 +2,7 @@ import type { Page, Frame, JSHandle } from 'playwright';
 import type { SvgContrast, Visibility } from './types.js';
 import { createVisibility } from './visibility.js';
 const changedReason = 'SVG background changed during measurement';
+const largestCapture = 4_000_000;
 
 // Rasterize only SVG text whose foreground has a known solid paint.
 // The black/white pair identifies glyph pixels; hidden text reveals their actual background.
@@ -17,17 +18,36 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
     const roots = visibility.scopeRoots(scope);
     return (element: Element) => roots.some(root => visibility.composedContains(root, element));
   }, { visibility, scope });
-  for (const svg of drawings) {
-    const targets = await svg.$$('text,tspan');
-    const selected = inScope && await svg.evaluate((_, { targets, inScope }) => targets.map(inScope), { targets, inScope });
-    const boxes = await Promise.all(targets.map((target, index) => selected?.[index] === false ? null : target.boundingBox()));
+  const inPage = !('parentFrame' in page && page.parentFrame());
+  const places = await page.evaluate(drawings => drawings.map(svg => {
+    const { left, top, width, height } = svg.getBoundingClientRect();
+    return { x: left + scrollX, y: top + scrollY, width, height };
+  }), drawings);
+  // A capture takes about the same time for one drawing or for several. Drawings near each other share their captures.
+  const batches: { svgs: typeof drawings; area: Clip }[] = [];
+  for (const [index, svg] of drawings.entries()) {
+    const place = places[index], last = batches.at(-1);
+    if (last && inPage && place.width * place.height > 0 && last.area.width * last.area.height > 0) {
+      const x = Math.min(last.area.x, place.x), y = Math.min(last.area.y, place.y);
+      const area = { x, y, width: Math.max(last.area.x + last.area.width, place.x + place.width) - x, height: Math.max(last.area.y + last.area.height, place.y + place.height) - y };
+      if ((area.width + 2) * (area.height + 2) <= largestCapture) { last.svgs.push(svg); last.area = area; continue; }
+    }
+    batches.push({ svgs: [svg], area: place });
+  }
+  for (const { svgs } of batches) {
+    const targets = (await Promise.all(svgs.map(svg => svg.$$('text,tspan')))).flat();
+    // An element that only holds other text elements has no letters of its own.
+    const selected = await page.evaluate(({ targets, inScope }) => targets.map(el => (!inScope || inScope(el)) &&
+      [...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())), { targets, inScope });
+    const boxes = await Promise.all(targets.map((target, index) => selected[index] ? target.boundingBox() : null));
     const overlaps = (a: number, b: number) => {
       const x = boxes[a], y = boxes[b];
-      return !!x && !!y && x.x < y.x + y.width && x.x + x.width > y.x && x.y < y.y + y.height && x.y + x.height > y.y;
+      // The line boxes of two lines can touch where they have no letters.
+      return !!x && !!y && Math.min(x.x + x.width, y.x + y.width) - Math.max(x.x, y.x) > 2 && Math.min(x.y + x.height, y.y + y.height) - Math.max(x.y, y.y) > 2;
     };
     const groups: number[][] = [];
     for (let index = 0; index < targets.length; index++) {
-      if (selected?.[index] === false) continue;
+      if (!selected[index]) continue;
       const group = groups.find(items => items.every(other => !overlaps(index, other)));
       if (group) group.push(index); else groups.push([index]);
     }
@@ -35,7 +55,7 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
     const childFrame = 'parentFrame' in page && page.parentFrame() ? page : null;
     // Labels in one capture must not remove each other's text backgrounds.
     for (const group of groups) {
-      const snapshot = await svg.evaluateHandle((svg, { targets, visibility, inChildFrame }) => {
+      const snapshot = await page.evaluateHandle(({ svgs, targets, visibility, inChildFrame }) => {
         const { selector, parent } = visibility;
         const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
         const context = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -46,8 +66,8 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
           const own = getComputedStyle(el), base = getComputedStyle(outer);
           return (['fill', 'fillOpacity', 'stroke', 'fontSize', 'fontWeight'] as const).every(name => own[name] === base[name]) && !el.hasAttribute('fill') && !(el as SVGElement).style.fill;
         };
-        const texts = [...svg.querySelectorAll<SVGTextContentElement>('text,tspan')].filter(el =>
-          targets.includes(el) && !el.closest('button:disabled, [aria-disabled="true"]') &&
+        const texts = targets.filter(el => el instanceof SVGTextContentElement).filter(el =>
+          !el.closest('button:disabled, [aria-disabled="true"]') &&
           [...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) &&
           el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && el.getBoundingClientRect().width > 0 &&
           // The page cannot scroll to text before its left or top edge.
@@ -71,15 +91,17 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
             rgba: [...rgba.slice(0, 3), alpha], rect: { x: bounds.x + scrollX, y: bounds.y + scrollY, width: bounds.width, height: bounds.height },
             required: size >= 24 || size >= 56 / 3 && parseFloat(style.fontWeight) >= 700 ? 3 : 4.5 };
         });
-        const box = svg.getBoundingClientRect();
-        const x = Math.floor(box.left), y = Math.floor(box.top);
-        const viewportClip = { x, y, width: Math.ceil(box.right) - x, height: Math.ceil(box.bottom) - y };
+        const boxes = svgs.map(svg => svg.getBoundingClientRect());
+        const left = Math.min(...boxes.map(box => box.left)), top = Math.min(...boxes.map(box => box.top));
+        const right = Math.max(...boxes.map(box => box.right)), bottom = Math.max(...boxes.map(box => box.bottom));
+        const x = Math.floor(left), y = Math.floor(top);
+        const viewportClip = { x, y, width: Math.ceil(right) - x, height: Math.ceil(bottom) - y };
         // Keep the sample rectangle in the same document coordinates as the text boxes.
         const clip = inChildFrame
           ? { ...viewportClip, x: x + scrollX, y: y + scrollY }
-          : { x: Math.max(0, Math.floor(box.x + scrollX)), y: Math.max(0, Math.floor(box.y + scrollY)), width: Math.ceil(box.width), height: Math.ceil(box.height) };
+          : { x: Math.max(0, Math.floor(left + scrollX)), y: Math.max(0, Math.floor(top + scrollY)), width: Math.ceil(right - left), height: Math.ceil(bottom - top) };
         return { texts, clip, viewportClip, inChildFrame };
-      }, { targets: group.map(index => targets[index]), visibility, inChildFrame: childFrame !== null });
+      }, { svgs, targets: group.map(index => targets[index]), visibility, inChildFrame: childFrame !== null });
       try {
         const info = await snapshot.evaluate(value => ({ clip: value.clip, viewportClip: value.viewportClip, count: value.texts.length, reviewed: value.texts.every(text => text.reason || text.shared) }));
         if (!info.count) continue;
@@ -88,7 +110,7 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
           results.push(...await snapshot.evaluate(value => value.texts.map((text): SvgContrast => text.shared ? { selector: text.selector, required: text.required, status: 'passed' } : { selector: text.selector, required: text.required, status: 'unresolved', reason: text.reason! })));
           continue;
         }
-        if (info.clip.width * info.clip.height > 4_000_000 || !info.clip.width || !info.clip.height) throw new Error('SVG capture size needs review');
+        if (info.clip.width * info.clip.height > largestCapture || !info.clip.width || !info.clip.height) throw new Error('SVG capture size needs review');
         const clip = childFrame ? await projectFrameClip(childFrame, info.viewportClip) : info.clip;
         if (!clip) throw new Error('SVG frame geometry needs review');
         const measure = async () => {
@@ -186,7 +208,7 @@ export async function svgTextContrast(page: Page | Frame, scope?: readonly strin
       }
     }
     await Promise.all(targets.map(target => target.dispose()));
-    await svg.dispose();
+    await Promise.all(svgs.map(svg => svg.dispose()));
   }
   } finally { await Promise.all([visibility.dispose(), inScope?.dispose()]); }
   return results;

@@ -193,7 +193,7 @@ test('scoped SVG sampling keeps outside paint in the page and captures only scop
     const scoped = await checkPage(page, {}, { scope: ['#selected', '#portal'] });
     assert.deepEqual(contrastKeys(scoped), ['[id=selected]', '[id=chart] >> [id=label]']);
     assert.equal(scoped.elements, full.elements);
-    assert.equal(captures, 8);
+    assert.equal(captures, 4);
     assert.equal(outsideTextPainted, false);
 
     captures = 0;
@@ -218,4 +218,28 @@ test('SVG text with its own opacity is measured on the main background, not on s
     assert.match(pale.actual, /^2\.3\d:1 .*background rgb\(255, 255, 255\)/);
     assert.deepEqual((await check('#222', '', 'opacity=".5"')).map(row => row.status), ['unresolved']);
   } finally { await browser.close(); }
+});
+
+test('charts near each other share their captures, and only crossing labels need more', async () => {
+  const browser = await chromium.launch({ channel: process.env.LINTAPPLE_BROWSER_CHANNEL || undefined });
+  try {
+    const page = await browser.newPage();
+    const label = (x: number, color: string, text: string) => `<text x="${x}" y="40" fill="${color}"><tspan x="${x}">${text}</tspan><tspan x="${x}" dy="1em">AM</tspan></text>`;
+    const charts = (crossing: string) => `<!doctype html><html lang="en"><title>Orders</title><body style="background:white;font:16px system-ui">
+      <svg width="300" height="100">${label(10, '#222', '7:00')}${label(120, '#bbb', '8:00')}${crossing}</svg>
+      <p style="margin:300px 0">Orders per hour</p><svg width="300" height="100">${label(10, '#bbb', '9:00')}</svg></body></html>`;
+    const screenshot = page.screenshot.bind(page);
+    let captures = 0;
+    page.screenshot = async options => { captures++; return screenshot(options); };
+    const failed = async () => (await checkPage(page)).findings.filter(({ rule, status }) => rule === 'text-contrast' && status === 'failed').length;
+    await page.setContent(charts(''));
+    assert.equal(await failed(), 4);
+    assert.equal(captures, 4);
+    captures = 0;
+    await page.setContent(charts('<text x="12" y="46" fill="#222">Peak</text>'));
+    await failed();
+    assert.ok(captures > 4, 'A label on another label needs its own captures.');
+  } finally {
+    await browser.close();
+  }
 });

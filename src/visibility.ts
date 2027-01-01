@@ -27,10 +27,25 @@ export function createVisibility() {
     }
     return parts.join(' > ');
   };
+  // A search for a long selector looks at each element of the page. Follow the path from parent to child, which is much faster on a large page.
+  const followPath = (root: Document | ShadowRoot, path: string): Element | null | undefined => {
+    let node: Element | null = null;
+    for (const [index, step] of path.split(' > ').entries()) {
+      if (index === 0 && step === 'html' && root === document) { node = document.documentElement; continue; }
+      const [, tag, place] = /^([a-z][\w-]*):nth-of-type\((\d+)\)$/.exec(step) ?? [];
+      if (!tag || index === 0 && root === document) return undefined;
+      let child: Element | null = (index ? node! : root).firstElementChild;
+      for (let left = Number(place); child; child = child.nextElementSibling) if (child.tagName.toLowerCase() === tag && --left === 0) break;
+      if (!child) return null;
+      node = child;
+    }
+    return node;
+  };
   const resolveSelector = (value: string): Element | null => {
     let root: Document | ShadowRoot | null = document, element: Element | null = null;
     for (const part of value.split(' >> ')) {
-      element = root?.querySelector(part.replace(/^:scope > /, '')) ?? null;
+      const path = part.replace(/^:scope > /, ''), found: Element | null | undefined = root && followPath(root, path);
+      element = found === undefined ? root?.querySelector(path) ?? null : found;
       root = element?.shadowRoot ?? null;
     }
     return element;

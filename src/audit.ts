@@ -1159,17 +1159,21 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const lines = textNodeRects([node]);
     const style = styleOf(el), transform = transformFor(el), text = node.textContent ?? '';
     glyphContext ??= document.createElement('canvas').getContext('2d');
+    // A turned line has a larger box. Its empty space above and below the glyphs turns with it.
+    const turned = Math.abs(transform.b) > 1e-8 || Math.abs(transform.c) > 1e-8, size = Math.hypot(transform.a, transform.b), cos = transform.a / size, sin = transform.b / size;
     if (!lines.length || !glyphContext || !(el instanceof HTMLElement) || style.writingMode !== 'horizontal-tb' || style.textDecorationLine !== 'none' ||
-        !transform.is2D || Math.abs(transform.b) > 1e-8 || Math.abs(transform.c) > 1e-8 || transform.d <= 0) return lines;
+        !transform.is2D || transform.d <= 0 || turned && (cos < .9 || Math.abs(transform.a - transform.d) > 1e-6 || Math.abs(transform.b + transform.c) > 1e-6)) return lines;
     glyphContext.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     const metrics = glyphContext.measureText(style.textTransform === 'none' ? text : text + text.toUpperCase());
     const height = metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
-    const scale = scaleFor(el).y;
+    const scale = turned ? size : scaleFor(el).y;
     return lines.map(line => {
       // Keep the full line when the measured font does not match the rendered line.
-      if (!(height > 0) || Math.abs(line.height - height * scale) > 2 * scale) return line;
+      const upright = turned ? (line.height * cos - line.width * Math.abs(sin)) / (cos ** 2 - sin ** 2) : line.height;
+      if (!(height > 0) || Math.abs(upright - height * scale) > 2 * scale) return line;
       const above = Math.max(0, metrics.fontBoundingBoxAscent - metrics.actualBoundingBoxAscent) * scale;
       const below = Math.max(0, metrics.fontBoundingBoxDescent - metrics.actualBoundingBoxDescent) * scale;
+      if (turned) return { left: line.left + (sin > 0 ? below : above) * Math.abs(sin), right: line.right - (sin > 0 ? above : below) * Math.abs(sin), top: line.top + above * cos, bottom: line.bottom - below * cos };
       return { left: line.left, right: line.right, top: line.top + above, bottom: line.bottom - below };
     });
   });
@@ -1418,6 +1422,26 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     return false;
   };
+  // A clock can roll its digits in a window. The strip moves, one digit fills the window, and the next digit waits outside.
+  const rolledOut = (el: Element, clip: Pick<Clip, 'element' | 'bounds'>) => {
+    for (let node: Element | null = el; node && node !== clip.element; node = parent(node)) {
+      const strip = parent(node);
+      if (!strip || strip === clip.element || !clip.element.contains(strip)) return false;
+      if (![...strip.children].every(digit => /^\d{1,2}$/.test(digit.textContent?.trim() ?? ''))) continue;
+      const box = node.getBoundingClientRect(), { bounds } = clip, window = clip.element;
+      const fills = [...strip.children].some(other => {
+        const shown = other.getBoundingClientRect();
+        return other !== node && Math.abs(shown.width - box.width) <= 1 && Math.abs(shown.height - box.height) <= 1 &&
+          [shown.left - bounds.left, shown.top - bounds.top, shown.right - bounds.right, shown.bottom - bounds.bottom].every(distance => Math.abs(distance) <= 1);
+      });
+      if (!fills || !(window instanceof HTMLElement)) continue;
+      // The boxes of two turned digits can share a corner. Measure the distance along the sides of the window.
+      const { a, b, c, d } = transformFor(window), x = (box.left + box.right - bounds.left - bounds.right) / 2, y = (box.top + box.bottom - bounds.top - bounds.bottom) / 2, area = a * d - b * c;
+      const waits = Math.abs((d * x - c * y) / area) >= window.offsetWidth - 2 || Math.abs((a * y - b * x) / area) >= window.offsetHeight - 2;
+      if (waits && (styleOf(strip).transform !== 'none' || styleOf(strip).translate !== 'none' || movedByRule(strip))) return true;
+    }
+    return false;
+  };
   // A user drags the content of a timeline or a map to see the other parts. This surface turns off the panning of the browser on that axis, and a script gives the content its place.
   const draggable = (el: Element, clip: Pick<Clip, 'element'>, axis: 'X' | 'Y') => {
     const shifted = (node: Element) => node instanceof HTMLElement && !!(node.style.transform || node.style.translate);
@@ -1578,7 +1602,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const outer = ancestor !== el && reportedCuts.get(ancestor);
       return !!outer && outer.container === tightest!.element && [...cuts].every(([edge, amount]) => outer.cuts.has(edge) && (inline || amount <= outer.cuts.get(edge)! + 1));
     });
-    if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip) || closedSection(clip) || repeatsTitle(el, clip) || growsOnFocus(clip) || wheelRow(el, clip)) && !(cuts.size === 1 && cuts.has('bottom') && fadesOut(el))) {
+    if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip) || rolledOut(el, clip) || closedSection(clip) || repeatsTitle(el, clip) || growsOnFocus(clip) || wheelRow(el, clip)) && !(cuts.size === 1 && cuts.has('bottom') && fadesOut(el))) {
       const before = findings.length;
       add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
       if (findings.length > before) {
@@ -1791,6 +1815,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const opacity = status === 'failed' && !steady ? opacityOf(el) : 1;
     if (opacity < 1) { fadedText.push({ el, data, reason, pseudo, opacity }); return; }
     if (!pseudo && (fadesOut(el) || fadesOut(el, true))) return;
+    if (status === 'unresolved' && contextFor(el).clips.some(clip => rolledOut(el, clip))) return;
     const required = parseFloat(data.expectedContrastRatio ?? '');
     const paint = getComputedStyle(el, pseudo);
     const textColor = data.textColor ?? (el instanceof SVGElement ? paint.fill : paint.webkitTextFillColor || paint.color);

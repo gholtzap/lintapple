@@ -156,6 +156,8 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
         if (rule.id === 'aria-valid-attr-value' && status === 'unresolved' && [...node.any, ...node.all, ...node.none].every(check => check.data?.messageKey === 'empty' && /^aria-sort/.test(check.data.needsReview ?? ''))) continue;
         // The engine reports a name on an element without a role for review when the element has text. A screen reader reads this text.
         if (rule.id === 'aria-prohibited-attr' && status === 'unresolved') continue;
+        // A name gives a part of an SVG picture a role. The engine does not know these roles.
+        if (rule.id === 'aria-prohibited-attr' && el instanceof SVGGraphicsElement && !el.getAttribute('role')?.trim()) continue;
         // The engine cannot tell if a dialog keeps the focus away from the hidden page. Focus guards do this.
         if (rule.id === 'aria-hidden-focus' && status === 'unresolved' && openModals().some(modal => !el.contains(modal) && guardsFocus(modal))) continue;
         const id = rules[rule.id];
