@@ -344,16 +344,19 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const columnNumbers = new Map<Element, Map<number, boolean>>();
   const inNumericColumn = (cell: Element) => {
     const body = cell.closest('tbody, thead, tfoot, table');
-    if (!(cell instanceof HTMLTableCellElement) || !(body instanceof HTMLTableSectionElement)) return true;
+    // A script can add rows to a table without a body.
+    if (!(cell instanceof HTMLTableCellElement) || !(body instanceof HTMLTableSectionElement || body instanceof HTMLTableElement)) return true;
     let columns = columnNumbers.get(body);
     if (!columns) columnNumbers.set(body, columns = new Map());
     let numeric = columns.get(cell.cellIndex);
     if (numeric === undefined) {
-      const values = [...body.rows].flatMap(row => row.cells[cell.cellIndex]?.textContent?.trim() ?? []).filter(text => /[\p{L}\p{N}]/u.test(text) && !/^(?:n\/?a|tbd)$/i.test(text));
+      // A table without a head can have its column names in the first row.
+      const table = body instanceof HTMLTableElement ? body : body.parentElement, top = table instanceof HTMLTableElement ? table.tHead?.rows[0] ?? table.rows[0] : null;
+      const names = top && (top.parentElement?.matches('thead') || [...top.cells].every(item => item.matches('th'))) ? top : null, name = names?.cells[cell.cellIndex]?.textContent?.trim() ?? '';
+      const values = [...body.rows].filter(row => row !== names).flatMap(row => row.cells[cell.cellIndex]?.textContent?.trim() ?? []).filter(text => /[\p{L}\p{N}]/u.test(text) && !/^(?:n\/?a|tbd)$/i.test(text));
       // The numbers of the rows and years are not amounts.
       const counter = values.length > (cell.cellIndex ? 3 : 1) && values.every((text, index) => /^\d+$/.test(text) && Number(text) === Number(values[0]) + index);
       const years = values.length > 1 && values.every(text => /^(?:19|20)\d\d$/.test(text));
-      const name = body.parentElement instanceof HTMLTableElement ? body.parentElement.tHead?.rows[0]?.cells[cell.cellIndex]?.textContent?.trim() ?? '' : '';
       columns.set(cell.cellIndex, numeric = !identifierColumn.test(name) && !counter && !years && values.filter(isNumber).length * 2 > values.length);
     }
     return numeric;
