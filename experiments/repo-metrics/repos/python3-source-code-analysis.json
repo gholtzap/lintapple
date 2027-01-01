@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/flaggo/python3-source-code-analysis",
+ "commit": "d605926bddc26ca62517b246b3713b147892dd60",
+ "site": "python3-source-code-analysis",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/objects/object/",
+  "/preface/unix-linux-build/",
+  "/preface/windows-build/",
+  "/objects/simple-interpreter/",
+  "/objects/list-object/"
+ ]
+}

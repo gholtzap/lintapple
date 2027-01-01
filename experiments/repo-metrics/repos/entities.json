@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/fb55/entities",
+ "commit": "ba282b3a25c6cf13f417d1affc12e955708bcc0a",
+ "site": "entities",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/functions/decodeHTML.html",
+  "/interfaces/EncodingOptions.html",
+  "/interfaces/DecodingOptions.html",
+  "/functions/decodeHTMLAttribute.html",
+  "/functions/decode.html"
+ ]
+}

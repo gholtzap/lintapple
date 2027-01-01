@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/pixelnull/sillytavern-DeepLore",
+ "commit": "3eaf542c351590001c1d7f19606e38df8440269d",
+ "site": "sillytavern-DeepLore",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/settings-popup.html"
+ ]
+}

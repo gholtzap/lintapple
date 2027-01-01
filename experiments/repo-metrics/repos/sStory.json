@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/ejfox/sStory",
+ "commit": "0bfcbe34e972da41b12bf0f0407f602224f072f5",
+ "site": "sStory",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/documentation/examples/beach_summer_2013.html",
+  "/documentation/"
+ ]
+}

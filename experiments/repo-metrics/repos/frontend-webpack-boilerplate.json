@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/WeAreAthlon/frontend-webpack-boilerplate",
+ "commit": "0fe986e36c0456f9bcb5271caf337eb3d36bd9b6",
+ "site": "frontend-webpack-boilerplate",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

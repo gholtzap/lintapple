@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/w3c-ccg/zcap-spec",
+ "commit": "2c7a4375b5a916eab50251bb3055105880421529",
+ "site": "zcap-spec",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/v0.4.0/",
+  "/v0.4.0-draft/",
+  "/v0.4.0-rc.6/",
+  "/v0.4.0-rc.5/",
+  "/v0.4/"
+ ]
+}

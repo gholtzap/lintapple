@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/YunYouJun/kotodama",
+ "commit": "9f0860a7a265a51199812a89813a4ad33ba599fe",
+ "site": "kotodama",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/dashboard.html",
+  "/login.html",
+  "/ui.html",
+  "/auth.html",
+  "/register.html"
+ ]
+}

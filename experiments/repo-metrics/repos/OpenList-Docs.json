@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/OpenListTeam/OpenList-Docs",
+ "commit": "d8606a42598aa5dc2e3d95cf930da4a6aa23c18b",
+ "site": "OpenList-Docs",
+ "base": "/OpenList-Docs",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/OpenList-Docs/",
+  "/OpenList-Docs/guide/advanced/sso/05-Casdoor.html",
+  "/OpenList-Docs/seeds/faq.html",
+  "/OpenList-Docs/seeds/background.html",
+  "/OpenList-Docs/guide/drivers/alias.html",
+  "/OpenList-Docs/guide/advanced/s3.html"
+ ]
+}

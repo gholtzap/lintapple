@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/microchad/borderwallets",
+ "commit": "ec6fac096a47dbfcdf8c302c5637c78df1921f36",
+ "site": "borderwallets",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/dist/borderwallets.html"
+ ]
+}
