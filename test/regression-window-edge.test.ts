@@ -15,3 +15,13 @@ test('viewport-bounds reports content outside the window, not empty space', () =
   { name: 'line that starts above the window', html: line(-3), expected: [] },
   { name: 'letters above the window', html: line(-24), expected: ['failed'] },
 ]));
+
+// A script draws the shadow of a dialog as the border image of an empty box that is larger than the dialog.
+const shadowed = (shadow: string, content = '', attributes = 'aria-hidden="true"') => html(`.window{position:fixed;right:25px;top:100px;width:340px;height:200px;background:#fff}.shadow{position:absolute;inset:-32px -64px -96px;border:solid transparent;border-width:41px 73px 105px;border-image:linear-gradient(#0003,#0003) 60;pointer-events:none;${shadow}}`,
+  `<div class="window"><div class="shadow" ${attributes}>${content}</div><p>Project notice</p></div>`);
+test('viewport-bounds accepts the soft shadow of a dialog', () => auditCases('dialog-shadow', 'viewport-bounds', [
+  { name: 'shadow', html: shadowed(''), expected: [] },
+  { name: 'shadow that makes the page wider', html: shadowed('').replace('position:fixed', 'position:absolute'), expected: ['failed'] },
+  { name: 'box with a background', html: shadowed('background-color:#ddd'), expected: ['failed'] },
+  { name: 'box with text', html: shadowed('', '<span>Notice from the project team</span>', ''), expected: ['failed'] },
+]));

@@ -51,7 +51,7 @@ export function createVisibility() {
     // Text that pulses stands still for a moment at the end of each cycle, so the end of a fade needs two equal steps.
     const last = new Map(elements.map(el => [el, opacityOf(el)])), still = new Map<Element, number>(), end = performance.now() + limit;
     // A fade that repeats without end does not settle. Do not wait for it.
-    const endless = new Set(document.getAnimations().flatMap(({ effect, playState }) => playState === 'running' && effect instanceof KeyframeEffect && effect.target && !effect.pseudoElement && effect.getTiming().iterations === Infinity && effect.getKeyframes().some(frame => 'opacity' in frame) ? [effect.target] : []));
+    const endless = new Set(document.getAnimations().flatMap(({ effect, playState, playbackRate }) => playState === 'running' && playbackRate !== 0 && effect instanceof KeyframeEffect && effect.target && !effect.pseudoElement && effect.getTiming().iterations === Infinity && effect.getKeyframes().some(frame => 'opacity' in frame) ? [effect.target] : []));
     const pulses = new Set(endless.size ? elements.filter(el => { for (let node: Element | null = el; node; node = parent(node)) if (endless.has(node)) return true; return false; }) : []);
     const settled = (el: Element) => pulses.has(el) || !el.isConnected || last.get(el) === 1 || (still.get(el) ?? 0) >= 2;
     const changed = new Set<Element>();
@@ -268,5 +268,30 @@ export function createVisibility() {
       throw new Error(`Page scope must match one visible element: ${value}`);
     return matches[0];
   });
-  return { visuallyHidden, clippedAway, opacityOf, settleOpacity, copies, openModals, guardsFocus, identityFilter, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, measureGeneratedText, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots, modalLayer };
+  // Text that never stops fading looks different at each moment. Hold it at one moment, so each check gives the same result.
+  // Use its faintest visible moment. Text that shows completely for more than half of the time is readable then, so use that moment.
+  const holdFades = () => {
+    const held: { animation: Animation; target: Element; time: CSSNumberish; rate: number; shown: boolean }[] = [], moment = new Map<string, { at: number | null; shown: boolean }>();
+    for (const animation of document.getAnimations()) {
+      const { effect, currentTime: time, playbackRate: rate } = animation, target = effect instanceof KeyframeEffect ? effect.target : null;
+      if (!(effect instanceof KeyframeEffect) || !target || effect.pseudoElement || time === null || animation.playState !== 'running' || animation.timeline !== document.timeline || !target.textContent?.trim()) continue;
+      const { iterations, duration, delay = 0, direction, easing } = effect.getTiming(), frames = effect.getKeyframes();
+      if (iterations !== Infinity || typeof duration !== 'number' || duration <= 0 || !frames.some(frame => 'opacity' in frame)) continue;
+      // A rate of zero stops the animation, but a later style change can still pause it.
+      animation.playbackRate = 0;
+      const key = JSON.stringify([duration, delay, direction, easing, frames, getComputedStyle(target).animationTimingFunction]);
+      if (!moment.has(key)) {
+        // A negative delay skips the start of the animation. Use the first cycle that shows completely.
+        const start = delay + duration * Math.ceil(Math.max(0, -delay) / duration);
+        const moments = Array.from({ length: 20 }, (_, index) => start + duration * index / 20).map(at => { animation.currentTime = at; return { at, opacity: parseFloat(getComputedStyle(target).opacity) }; });
+        const full = moments.filter(({ opacity }) => opacity >= .99), shown = full.length > moments.length / 2;
+        moment.set(key, { at: (shown ? full[full.length >> 1] : moments.filter(({ opacity }) => opacity >= .1).sort((a, b) => a.opacity - b.opacity)[0])?.at ?? null, shown });
+      }
+      const { at, shown } = moment.get(key)!;
+      animation.currentTime = at ?? time;
+      held.push({ animation, target, time, rate, shown });
+    }
+    return { targets: held.filter(({ shown }) => !shown).map(({ target }) => target), release: (all: boolean) => { for (const entry of held.splice(0)) { if (entry.shown && !all) { held.push(entry); continue; } entry.animation.playbackRate = entry.rate; entry.animation.currentTime = entry.time; } } };
+  };
+  return { holdFades, visuallyHidden, clippedAway, opacityOf, settleOpacity, copies, openModals, guardsFocus, identityFilter, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, measureGeneratedText, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots, modalLayer };
 }

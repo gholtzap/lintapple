@@ -16,3 +16,12 @@ test('Text contrast does not pass text that filters or blend modes repaint', () 
   { name: 'plain pale text', html: html('', '<p style="color:#aaa">Pale text</p>'), expected: ['failed'] },
   { name: 'ancestor opacity', html: html('', '<div style="opacity:0.2"><p>Faint text</p></div>'), expected: ['failed'] },
 ]));
+
+// Leaflet gives each tile of a map this blend mode. The accessibility engine does not know it.
+const tiles = (link: string, note: string) => html(`.map{position:relative;height:120px;background:#ddd}.tile{position:absolute;inset:0;background:#dfe8d8;mix-blend-mode:plus-lighter}.map a{position:absolute;left:12px;top:60px;color:${link}}.note{color:${note}}`,
+  '<div class="map"><div class="tile"></div><a href="#map">Map data</a></div><p class="note">Opening hours</p>');
+test('text-contrast checks all text when one text is on a map with blended tiles', () => auditCases('blended-tiles', 'text-contrast', [
+  { name: 'readable text', html: tiles('#111', '#111'), expected: [] },
+  { name: 'pale text below the map', html: tiles('#111', '#bbb'), expected: ['failed'] },
+  { name: 'pale text on the map', html: tiles('#aaa', '#111'), expected: ['failed'] },
+]));

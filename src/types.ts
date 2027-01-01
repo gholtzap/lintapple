@@ -177,6 +177,7 @@ export interface AxeResult { id: string; nodes: AxeNode[]; description: string; 
 export interface AxeEngine {
   run(context: Document | { include: Element[] }, options: { runOnly: string[]; iframes: boolean; elementRef: boolean; rules?: Record<string, { enabled: boolean }>; resultTypes: string[] }): Promise<{ violations: AxeResult[]; incomplete: AxeResult[] }>;
   configure(options: { checks: { id: string; options: { ignoreUnicode: boolean; ignoreLength: boolean; ignorePseudo: boolean; boldValue: number; boldTextPt: number; largeTextPt: number; contrastRatio: { normal: { expected: number }; large: { expected: number } }; pseudoSizeThreshold: number; shadowOutlineEmMax: number; textStrokeEmMin: number } }[] }): void;
+  _audit: { checks: Record<string, { evaluate(this: { data(value: unknown): void }, ...values: unknown[]): unknown }> };
   setup(document: Document): void;
   teardown(): void;
   reset(): void;
@@ -185,4 +186,4 @@ export interface AxeEngine {
 }
 export interface AccessibilityInput { elements: Element[]; controls: Element[]; visible: Visibility['visible']; hasVisibleContent: Visibility['hasVisibleContent']; parent: Visibility['parent']; descendants: Visibility['descendants']; generatedTextStyles: Visibility['generatedTextStyles']; openModals: Visibility['openModals']; guardsFocus: Visibility['guardsFocus']; add: AddFinding; engine: AxeEngine }
 export interface PageTools { contrast: AxeEngine; accessibility: typeof auditAccessibility; format: typeof finding; createVisibility: typeof createVisibility; audit: typeof audit }
-export interface AuditInput { policy: Policy; contrast: AxeEngine; accessibility: typeof auditAccessibility; format: typeof finding; visibility: Visibility; svgContrast?: SvgContrast[]; textOverlaps?: TextOverlap[] }
+export interface AuditInput { policy: Policy; contrast: AxeEngine; accessibility: typeof auditAccessibility; format: typeof finding; visibility: Visibility; svgContrast?: SvgContrast[]; textOverlaps?: TextOverlap[]; fades?: Element[] }
