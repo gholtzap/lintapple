@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/chalkpe/ffxiv-opener-overlay",
+ "commit": "9cf4d05bc0043ac1cf40b739423868dbb45bb7d7",
+ "site": "ffxiv-opener-overlay",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

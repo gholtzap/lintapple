@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/oracle/node-oracledb",
+ "commit": "67100cc509cc1fa9d74470341d18efb8b12be4bb",
+ "site": "node-oracledb",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

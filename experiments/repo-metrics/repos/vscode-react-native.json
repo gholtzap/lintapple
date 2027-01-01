@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/microsoft/vscode-react-native",
+ "commit": "b46c31a0d6b0503019d2ffe05269f464b37a358d",
+ "site": "vscode-react-native",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/mochawesome-report/Rn-Test-Report.html"
+ ]
+}

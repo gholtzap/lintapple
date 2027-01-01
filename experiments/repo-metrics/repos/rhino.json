@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/mozilla/rhino",
+ "commit": "76074a8d6ddfba5997e2202eb1cd4a9373cf9487",
+ "site": "rhino",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/javadoc/org/mozilla/javascript/xml/package-summary.html",
+  "/javadoc/org/mozilla/javascript/ObjToIntMap.html",
+  "/javadoc/org/mozilla/javascript/serialize/package-tree.html",
+  "/javadoc/org/mozilla/javascript/serialize/ScriptableInputStream.html",
+  "/javadoc/org/mozilla/javascript/typedarrays/NativeTypedArrayView.html"
+ ]
+}

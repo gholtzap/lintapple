@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/GoogleChromeLabs/web-audio-samples",
+ "commit": "a2228a1a81b3c45fe1d1910d2d055f9258ce11aa",
+ "site": "web-audio-samples",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/demos/visualizer/",
+  "/experiments/",
+  "/demos/pwa-audio-recorder/",
+  "/tests/playwright/pages/perf-gain-node/",
+  "/tests/setsinkid/"
+ ]
+}

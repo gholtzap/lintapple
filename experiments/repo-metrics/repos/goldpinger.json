@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/bloomberg/goldpinger",
+ "commit": "6e4da1289d5aff66fdb56cc04332ad4f77289dae",
+ "site": "goldpinger",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/tgdwyer/tgdwyer.github.io",
+ "commit": "a93419dfe3ccfeb63b0a8b3b2e4d16980156be7b",
+ "site": "tgdwyer.github.io",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/haskell0/",
+  "/parsercombinators/",
+  "/monad/",
+  "/haskell1/",
+  "/typescript1/"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/watch-connectivity/react-native-watch-connectivity",
+ "commit": "80159765a62357b916beb3c5ce96621c5b15533d",
+ "site": "react-native-watch-connectivity",
+ "base": "/react-native-watch-connectivity",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/react-native-watch-connectivity/",
+  "/react-native-watch-connectivity/docs/errors/",
+  "/react-native-watch-connectivity/docs/faq/",
+  "/react-native-watch-connectivity/docs/complications/",
+  "/react-native-watch-connectivity/docs/migrating-to-3/",
+  "/react-native-watch-connectivity/docs/installation/"
+ ]
+}

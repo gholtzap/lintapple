@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/xbsoftware/enjoyhint",
+ "commit": "7570693a0d8bfca4d378988d1452c3214e8c9c8c",
+ "site": "enjoyhint",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/example1.html"
+ ]
+}

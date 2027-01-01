@@ -1,0 +1,12 @@
+{
+  "url": "https://github.com/MicrosoftEdge/MSEdgeExplainers",
+  "commit": "3fd8f71da3dd53b6c3c701c0e75a58abcfd2c101",
+  "site": "MSEdgeExplainers",
+  "base": "",
+  "schemes": [
+    "light"
+  ],
+  "routes": [
+    "/origin-trials/"
+  ]
+}

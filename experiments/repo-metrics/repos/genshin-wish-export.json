@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/biuuu/genshin-wish-export",
+ "commit": "894737981aad3e32adc7a8d25d7451fe16a6fe08",
+ "site": "genshin-wish-export",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}
