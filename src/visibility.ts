@@ -148,7 +148,10 @@ export function createVisibility() {
     if (!modals.length || modals.some(modal => modal.contains(el)) || node.contains(el)) return false;
     if (modals.some(modal => modal.contains(node))) return true;
     const box = node.getBoundingClientRect();
-    return getComputedStyle(node).position === 'fixed' && box.left <= 0 && box.top <= 0 && box.right >= document.documentElement.clientWidth && box.bottom >= innerHeight;
+    if (box.left > 0 || box.top > 0 || box.right < document.documentElement.clientWidth || box.bottom < innerHeight) return false;
+    // The layer can also be a shape in a drawing. The box around the drawing then has the position.
+    for (let layer: Element | null = node; layer && !layer.contains(el); layer = parent(layer)) if (/^(?:fixed|absolute)$/.test(getComputedStyle(layer).position)) return true;
+    return false;
   };
   const identityFilter = (filter: string) => filter === 'none' || (filter.match(/[a-z-]+\([^()]*\)|\S+/g) ?? []).every(part =>
     /^(?:blur\(0(?:px)?\)|hue-rotate\(0(?:deg)?\)|(?:grayscale|invert|sepia)\(0%?\)|(?:brightness|contrast|opacity|saturate)\((?:1|100%)\))$/.test(part));
