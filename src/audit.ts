@@ -14,7 +14,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     document.querySelector(rule.before);
     document.querySelector(rule.after);
   }
-  const { visuallyHidden, clippedAway, settleOpacity, openModals, guardsFocus, identityFilter, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, measureGeneratedText, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, modalLayer } = visibility;
+  const { visuallyHidden, clippedAway, opacityOf, settleOpacity, openModals, guardsFocus, identityFilter, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, renderedTextRects, measureGeneratedText, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, modalLayer } = visibility;
   const roots = options?.scope && visibility.scopeRoots(options.scope);
   const inReportScope = (el: Element): boolean => {
     if (!roots) return true;
@@ -1353,6 +1353,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const scrollEdge = styleOf(document.body && styleOf(document.body).display !== 'contents' ? document.body : document.documentElement).direction === 'rtl' ? 'left' : 'right';
   let reportedOverflow = 0;
   const reportedCuts = new Map<Element, { container: Element; cuts: Map<string, number> }>();
+  // A script can move text into view and out of view, such as a headline that changes. A cut does not stay when the text moves in its container.
+  const placeIn = (el: Element, container: Element) => { const box = el.getBoundingClientRect(), outer = container.getBoundingClientRect(); return { x: box.left - outer.left, y: box.top - outer.top }; };
+  const slid: { finding: typeof findings[number]; el: Element; container: Element; x: number; y: number }[] = [];
   // A box can grow to show its text letter by letter. It does not have its final size, so it cannot prove that the text is cut.
   const growing = new Set(document.getAnimations().flatMap(({ effect, playState }) => playState === 'running' && effect instanceof KeyframeEffect && effect.target && !effect.pseudoElement &&
     effect.getKeyframes().some(frame => ['width', 'height', 'maxWidth', 'maxHeight', 'inlineSize', 'blockSize', 'maxInlineSize', 'maxBlockSize'].some(name => name in frame)) ? [effect.target] : []));
@@ -1451,7 +1454,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     if (tightest && !sameCut && !waitingSkipLink(el) && !context.clips.some(clip => waitsOutside(el, clip) || closedSection(clip) || growsOnFocus(clip) || wheelRow(el, clip))) {
       const before = findings.length;
       add('content-clipping', el, [...cuts].map(([edge, amount]) => `${edge} text clipping ${Number(amount.toFixed(2))}px`).join(', '), 'text lines inside the clipping area', 'Allow text to wrap, increase the container size, or provide a local scroll region. Use a reasoned exception for intentional truncation.', tightest.element);
-      if (findings.length > before) reportedCuts.set(el, { container: tightest.element, cuts });
+      if (findings.length > before) {
+        reportedCuts.set(el, { container: tightest.element, cuts });
+        const { element: container } = tightest;
+        if (context.ancestors.some(node => node !== container && composedContains(container, node) && node instanceof HTMLElement && ['transform', 'translate', 'left', 'top', 'marginLeft', 'marginTop'].some(name => node.style[name as 'left']))) slid.push({ finding: findings[findings.length - 1], el, container, ...placeIn(el, container) });
+      }
     }
   }
   const checked = new Set(elements);
@@ -1485,6 +1492,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const own = URL.canParse(el.currentSrc) && new URL(el.currentSrc).origin === location.origin && /\.(?:avif|jpe?g|png|svg|webp)$/i.test(new URL(el.currentSrc).pathname) && !['width', 'height'].some(side => { const size = sizes.get(side); return size instanceof CSSUnitValue && size.value <= 2; });
     return !!holder && visible(holder) && (own || ['width', 'height'].some(side => { const size = sizes.get(side); return size instanceof CSSUnitValue && (size.unit === 'px' ? size.value >= 12 : size.unit === 'percent' && size.value > 0); }));
   };
+  for (let look = 0; look < 2 && slid.length; look++) {
+    await new Promise(resolve => setTimeout(resolve, 80));
+    for (const { finding, el, container, x, y } of slid) {
+      const now = placeIn(el, container), at = findings.indexOf(finding);
+      if (at >= 0 && (!el.isConnected || Math.abs(now.x - x) > .5 || Math.abs(now.y - y) > .5)) findings.splice(at, 1);
+    }
+  }
   // An image without a source, or a lazy image that has not started, is not a failed image.
   const failedImages = await Promise.all([...elements.filter(el => el instanceof HTMLImageElement && Math.max(el.offsetWidth, el.offsetHeight) > 2), ...allElements.filter(lostPicture)].filter((el): el is HTMLImageElement => el instanceof HTMLImageElement && el.complete && !el.naturalWidth && !!el.currentSrc && !visuallyHidden(el))
     .map(async el => { try { await el.decode(); return null; } catch { return el; } }));
@@ -1622,14 +1636,16 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const failed = contrastResult.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => el.isConnected && !unsteady.has(el)), before = new Map(faint);
     const fades = await settleOpacity(failed);
     for (const [el, moving] of fades) if (moving) unsteady.add(el);
-    // A fade can also end after the engine reads the colors and before this wait starts.
-    for (const el of failed) if (!fades.has(el) && [...before].some(([box, opacity]) => box.isConnected && composedContains(box, el) && parseFloat(getComputedStyle(box).opacity) > opacity + .004)) fades.set(el, false);
+    // A fade in or out can also end after the engine reads the colors and before this wait starts.
+    for (const el of failed) if (!fades.has(el) && [...before].some(([box, opacity]) => box.isConnected && composedContains(box, el) && Math.abs(parseFloat(getComputedStyle(box).opacity) - opacity) > .004)) fades.set(el, false);
     if (attempt === 3) { for (const el of fades.keys()) unsteady.add(el); break; }
-    const include = [...new Set([...checked.filter(el => !el.isConnected).map(current), ...fades.keys()])].filter(el => el !== null).filter(el => el.isConnected && !unsteady.has(el)); // The page can remove an element while it fades.
+    // The page can replace a text that fades. The result of the removed element then shows a moment of the fade.
+    const gone = [...contrastResult.violations, ...contrastResult.incomplete].flatMap(result => result.nodes.map(node => node.element)).filter(el => !el.isConnected);
+    const include = [...new Set([...[...checked.filter(el => !el.isConnected), ...gone].map(current), ...fades.keys()])].filter(el => el !== null).filter(el => el.isConnected && !unsteady.has(el)); // The page can remove an element while it fades.
     if (!include.length) break;
     setPlaces([...include.map(parent).filter(el => el !== null), ...include.flatMap(el => [el, ...descendants(el)])]);
     const again = await measure({ include });
-    for (const result of [...contrastResult.violations, ...contrastResult.incomplete]) result.nodes = result.nodes.filter(node => !include.some(el => composedContains(el, node.element)));
+    for (const result of [...contrastResult.violations, ...contrastResult.incomplete]) result.nodes = result.nodes.filter(node => node.element.isConnected && !include.some(el => composedContains(el, node.element)));
     contrastResult.violations.push(...again.violations); contrastResult.incomplete.push(...again.incomplete);
     checked = include;
   }
@@ -1642,7 +1658,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const size = parseFloat(style.fontSize) * ((el as Element & { currentCSSZoom?: number }).currentCSSZoom ?? 1);
     return size >= 24 || (parseFloat(style.fontWeight) >= 700 && size >= 56 / 3) ? 3 : 4.5;
   };
-  const reportContrast = (el: Element, status: 'failed' | 'unresolved', data: ContrastData, reason?: string, pseudo?: string) => {
+  // A script can fade text while the check calculates its color. Keep these results until the fade ends.
+  const fadedText: { el: Element; data: ContrastData; reason?: string; pseudo?: string; opacity: number }[] = [];
+  const reportContrast = (el: Element, status: 'failed' | 'unresolved', data: ContrastData, reason?: string, pseudo?: string, steady = false) => {
+    const opacity = status === 'failed' && !steady ? opacityOf(el) : 1;
+    if (opacity < 1) { fadedText.push({ el, data, reason, pseudo, opacity }); return; }
     const required = parseFloat(data.expectedContrastRatio ?? '');
     const paint = getComputedStyle(el, pseudo);
     const textColor = data.textColor ?? (el instanceof SVGElement ? paint.fill : paint.webkitTextFillColor || paint.color);
@@ -2346,7 +2366,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       } catch (error) { reportContrast(el, 'unresolved', data, `boxless text calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
     }
     // axe does not check text that pseudo-elements paint.
-    const fadedText: { el: Element; pseudo: string; data: ContrastData; failure: ContrastData }[] = [];
     for (const el of present.filter(el => !visuallyHidden(el) && !(el instanceof SVGElement) && !el.closest(':disabled, [aria-disabled="true"]'))) {
       const style = styleOf(el);
       const ownColor = style.webkitTextFillColor || style.color;
@@ -2416,15 +2435,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
           const ratio = color.getContrast(background, blended);
           if (!Number.isFinite(ratio)) { reportContrast(el, 'unresolved', data, 'pseudo-element text color could not be parsed', pseudo); continue; }
           const failure = { ...data, contrastRatio: Math.floor(ratio * 100) / 100, fgColor: blended.toHexString(), bgColor: background.toHexString() };
-          if (ratio < required && faded) fadedText.push({ el, pseudo, data, failure });
-          else if (ratio < required) reportContrast(el, 'failed', failure, undefined, pseudo);
+          if (ratio < required) reportContrast(el, 'failed', failure, undefined, pseudo);
         } catch (error) { reportContrast(el, 'unresolved', data, `pseudo-element contrast calculation failed: ${error instanceof Error ? error.message : String(error)}`, pseudo); }
       }
     }
-    const fades = await settleOpacity(fadedText.map(item => item.el));
-    for (const { el, pseudo, data, failure } of fadedText)
-      if (fades.has(el)) reportContrast(el, 'unresolved', data, 'the opacity of the text changed during the check', pseudo);
-      else reportContrast(el, 'failed', failure, undefined, pseudo);
     // A mask can fade the ends of a scrolling row. A user can scroll the field to the part that the mask does not fade.
     const fadedEnds = (node: Element, style: CSSStyleDeclaration) => (scrolls(node, 'X') || scrolls(node, 'Y')) && /^linear-gradient\((?!.*gradient\()/.test(style.maskImage) &&
       (style.maskImage.match(/rgb\(/g) ?? []).length > 1;
@@ -2476,6 +2490,14 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         if (!Number.isFinite(ratio)) { reportContrast(el, 'unresolved', data, 'placeholder color could not be parsed'); continue; }
         if (ratio < required) reportContrast(el, 'failed', { ...data, contrastRatio: Math.floor(ratio * 100) / 100, fgColor: blended.toHexString(), bgColor: background.toHexString() });
       } catch (error) { reportContrast(el, 'unresolved', data, `placeholder calculation failed: ${error instanceof Error ? error.message : String(error)}`); }
+    }
+    const fades = await settleOpacity(fadedText.map(item => item.el));
+    for (const { el, data, reason, pseudo, opacity } of fadedText) {
+      const shown = current(el);
+      if (!shown) continue;
+      if (shown === el && !fades.has(el) && Math.abs(opacityOf(el) - opacity) <= .004) reportContrast(el, 'failed', data, reason, pseudo, true);
+      // Text that the page hides at the end of a fade does not need a color.
+      else if (opacityOf(shown) > .004) reportContrast(shown, 'unresolved', { expectedContrastRatio: data.expectedContrastRatio }, 'the opacity of the text changed during the check', pseudo);
     }
   } finally { contrast.teardown(); }
   readLooseCells();

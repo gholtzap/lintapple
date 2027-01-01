@@ -21,3 +21,12 @@ test('text-contrast measures a message again when its fade ends during the check
   { name: 'dark message', html: late('#333'), expected: [] },
   { name: 'pale message', html: late('#aaa'), expected: ['failed'] },
 ]));
+
+// An empty section lies over this text while the text is partly transparent. The check then calculates the color of the text from the styles of the page.
+const section = '<div style="position:relative;margin-top:-30px;height:60px"></div>';
+const beside = (color: string, after: string) => page(after).replace('<p id="message">Saved</p>', `<div id="message" style="position:relative;color:${color}"><a style="position:relative;z-index:3">Saved</a></div>${section}`).replace('.7+.2*', '.4+.2*');
+test('text-contrast waits for the end of a fade before it reports a calculated color', () => auditCases('faded-calculation', 'text-contrast', [
+  { name: 'dark text', html: beside('#333', "clearInterval(fade);message.style.opacity='1'"), expected: [] },
+  { name: 'pale text', html: beside('#aaa', "clearInterval(fade);message.style.opacity='1'"), expected: ['failed'] },
+  { name: 'text that stays pale', html: html('', `<div style="position:relative;color:#333;opacity:.4"><a style="position:relative;z-index:3">Saved</a></div>${section}`), expected: ['failed'] },
+]));

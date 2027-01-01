@@ -150,6 +150,7 @@
     "regression-shadow-summary.test.js": 6456,
     "regression-shadow-text-pseudos.test.js": 3530,
     "regression-shadow-tooltips.test.js": 6444,
+    "regression-sliding-text.test.js": 3000,
     "regression-stacked-modals.test.js": 1399,
     "regression-svg-clipping.test.js": 1406,
     "regression-svg-style.test.js": 3858,
