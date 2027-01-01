@@ -21,7 +21,8 @@ const engineFile = readFileSync(fileURLToPath(import.meta.resolve('axe-core/axe.
 // Keep the engine out of the page's global object.
 const engineSource = engineFile.replace('window.axe=axe', 'void 0');
 if (engineSource === engineFile) throw new Error('The accessibility engine export could not be isolated.');
-const defaultPageTimeout = 15000;
+// A slow page can reach its time limit during the last captures. All other checks are then complete, so wait a short time for the captures to end.
+const defaultPageTimeout = 15000, captureGrace = 5000;
 
 // Chromium stores a text with other characters at double size, and then sends and reads each character more slowly.
 // An escape after a backslash has another meaning, so leave a source with that combination unchanged.
@@ -163,13 +164,15 @@ async function checkDocument(page: Page | Frame, policy: Policy, options: PageCh
   if (remaining < 1) throw new Error('Page checks exceeded the time limit.');
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([auditPage(page, policy, options, performance.now() + remaining), new Promise<never>((_, reject: (reason?: unknown) => void) => {
-      timer = setTimeout(() => reject(new Error('Page checks exceeded the time limit.')), remaining);
+    const progress = { audited: false };
+    return await Promise.race([auditPage(page, policy, options, performance.now() + remaining, progress), new Promise<never>((_, reject: (reason?: unknown) => void) => {
+      const stop = () => reject(new Error('Page checks exceeded the time limit.'));
+      timer = setTimeout(() => { if (progress.audited) timer = setTimeout(stop, captureGrace); else stop(); }, remaining);
     })]);
   } finally { clearTimeout(timer); }
 }
 
-async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckOptions, deadline = Infinity): Promise<PageReport> {
+async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckOptions, deadline = Infinity, progress = { audited: false }): Promise<PageReport> {
   const svgContrast = await svgTextContrast(page, options.scope);
   const textOverlaps = await findTextOverlaps(page);
   const frame = 'mainFrame' in page ? page.mainFrame() : page;
@@ -188,6 +191,7 @@ async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckO
     // Text on other text has no single background, also in the captured pixels. The overlap is the problem to fix.
     const overlapping = new Set(result.findings.filter(item => item.rule === 'text-overlap').flatMap(item => [item.selector, item.relatedSelector]));
     result.findings = result.findings.filter(item => item.rule !== 'text-contrast' || item.status !== 'unresolved' || !overlapping.has(item.selector));
+    progress.audited = true;
     result.findings = await measureTextContrast(page, result.findings, deadline);
     const descendants = (parent: Frame): Frame[] => parent.childFrames().flatMap(child => [child, ...descendants(child)]);
     const path = (frame: Frame): string => {

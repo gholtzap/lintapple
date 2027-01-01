@@ -41,10 +41,19 @@ test('text contrast measures a faded symbol on the card below it', () => auditCa
   { name: 'dark symbol on a light card', html: corner('#eee', '#000'), expected: [] },
 ]));
 
+// A soft shadow lies around the icon.
+const shadowed = (background: string, color: string, shadow: string) => html(`body{background:${background}}button{border:0;background:none;color:${color};font:16px/1.5 system-ui;filter:drop-shadow(0 0 2px ${shadow})}button::before{content:"\\2715"}`, '<button aria-label="Close"></button>');
+test('text contrast measures a symbol with a drop shadow when the shadow cannot change the result', () => auditCases('shadowed-symbol', 'text-contrast', [
+  { name: 'dark symbol on a dark page', html: shadowed('#171717', '#444', '#000'), expected: ['failed'] },
+  { name: 'light symbol on a dark page', html: shadowed('#171717', '#ddd', '#000'), expected: [] },
+  { name: 'light symbol on a light page', html: shadowed('#fff', '#ddd', '#000'), expected: ['unresolved'] },
+]));
+
 // The same character can come from a style rule. These fonts use private characters for their icons.
 const generated = (color: string, body: string) => html(`body{background:#fff}button{border:0;background:none;font:16px/1.5 system-ui}i::before{content:"\\e001";font-style:normal;color:${color}}`, body);
 test('text contrast measures a private character that is the only content of a control', () => auditCases('private-icon-contrast', 'text-contrast', [
   { name: 'faint icon button', html: generated('#ccc', '<button aria-label="Close"><i aria-hidden="true"></i></button>'), expected: ['failed'] },
   { name: 'icon button above 3:1', html: generated('#888', '<button aria-label="Close"><i aria-hidden="true"></i></button>'), expected: [] },
   { name: 'faint icon beside text', html: generated('#ccc', '<button><i aria-hidden="true"></i> Close</button>'), expected: [] },
+  { name: 'faint icon beside the text of its element', html: generated('#ccc', '<p><i title="Opens in a new window">Order history</i></p>'), expected: [] },
 ]));
