@@ -124,6 +124,7 @@ test('URL checks wait for a page that says it is busy', async t => {
   const pages: Record<string, string> = {
     '/busy-region': html('', '<main aria-busy="true"><p style="color:#ccc">Loading</p></main><script>setTimeout(()=>{const main=document.querySelector("main");main.removeAttribute("aria-busy");main.firstElementChild.style.color="#111"},900)</script>'),
     '/progress': html('', '<main><div role="progressbar" aria-label="Loading"><p style="color:#ccc">Loading</p></div></main><script>setTimeout(()=>{document.querySelector("main").innerHTML="<p>Orders</p>"},900)</script>'),
+    '/top-line': html('#nprogress .bar{position:fixed;top:0;left:0;width:60%;height:2px;background:#15c}', '<main><p style="color:#ccc">Loading</p></main><div id="nprogress"><div class="bar" role="bar"></div></div><script>setTimeout(()=>{document.querySelector("#nprogress").remove();document.querySelector("p").style.color="#111"},900)</script>'),
     '/always': html('', '<main aria-busy="true"><p>Orders</p></main><script></script>'),
   };
   const server = createServer((request, response) => { response.setHeader('content-type', 'text/html'); response.end(pages[request.url!] ?? ''); });
@@ -132,7 +133,7 @@ test('URL checks wait for a page that says it is busy', async t => {
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   await Promise.all(Object.keys(pages).map(async path => {
     const report = await checkUrl(origin + path, { viewports: [{ width: 390, height: 844 }], colorSchemes: ['light'] });
-    assert.deepEqual(report.findings.filter(item => item.rule === 'text-contrast'), [], path);
+    assert.deepEqual(report.findings.filter(item => ['text-contrast', 'control-state'].includes(item.rule)), [], path);
   }));
 });
 

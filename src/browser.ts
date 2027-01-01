@@ -55,8 +55,8 @@ export async function openPage(page: Page, url: string, timeout: number, { quiet
         // A page without scripts does not change after its animations.
         if (!document.scripts.length && !moving().length) return resolve();
         const finish = () => { observer.disconnect(); clearTimeout(timer); clearTimeout(last); resolve(); };
-        // A page that says it is busy still waits for its content.
-        const busy = () => [...document.querySelectorAll('[aria-busy="true"], [role="progressbar"]:not([aria-valuenow])')].some(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getClientRects().length > 0);
+        // A page that says it is busy still waits for its content. NProgress shows a thin line at the top of the page and removes it at the end.
+        const busy = () => [...document.querySelectorAll('[aria-busy="true"], [role="progressbar"]:not([aria-valuenow]), #nprogress > .bar')].some(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getClientRects().length > 0);
         const check = () => {
           clearTimeout(timer);
           if (busy()) { timer = setTimeout(check, wait); return; }
