@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/teojs/clock-dashboard",
+ "commit": "ce22aa25176d16684dc24e69844bc85436239677",
+ "site": "clock-dashboard",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/kdheepak/panvimdoc",
+ "commit": "71fd5ec9847f7da005e04e684ff7737b23ffb25a",
+ "site": "panvimdoc",
+ "base": "/panvimdoc",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/panvimdoc/"
+ ]
+}

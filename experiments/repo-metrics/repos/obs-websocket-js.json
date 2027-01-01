@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/obs-websocket-community-projects/obs-websocket-js",
+ "commit": "7d7316dd21bf84306ce9d51e0ee3f928eeada3fd",
+ "site": "obs-websocket-js",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/samples/web-tester/dist/tester.html"
+ ]
+}

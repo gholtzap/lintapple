@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/Lruihao/vue-el-demo",
+ "commit": "7ff19c4556fa54e200420785921bd6786ba6c804",
+ "site": "vue-el-demo",
+ "base": "/vue-el-demo",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/vue-el-demo/"
+ ]
+}

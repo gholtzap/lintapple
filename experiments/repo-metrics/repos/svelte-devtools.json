@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/sveltejs/svelte-devtools",
+ "commit": "2b3b84242343bacc20538a66c84522ef2702d941",
+ "site": "svelte-devtools",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

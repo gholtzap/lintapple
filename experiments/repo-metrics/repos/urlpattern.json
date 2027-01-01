@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/whatwg/urlpattern",
+ "commit": "eec4282846007781339076c040fbce94fc9e1991",
+ "site": "urlpattern",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/"
+ ]
+}

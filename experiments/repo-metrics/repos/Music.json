@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/1727533196/Music",
+ "commit": "829c765764916d110fc7c64c45b409e67f949dd8",
+ "site": "Music",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/"
+ ]
+}

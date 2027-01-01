@@ -1,0 +1,14 @@
+{
+ "url": "https://github.com/joequant/bitquant",
+ "commit": "83a44d2f3163fedeeefa81c8b1d3b849250d6853",
+ "site": "bitquant",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/web/bitquant/",
+  "/web/bittrader/sandbox.html",
+  "/web/bitquant/networking.html"
+ ]
+}

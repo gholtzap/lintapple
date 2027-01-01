@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/juba/pyobsplot",
+ "commit": "c430274dd2cd3994817a44dd4c7bc1508c507dee",
+ "site": "pyobsplot",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/gallery_interaction.html",
+  "/usage.html",
+  "/gallery_themes.html",
+  "/development.html",
+  "/getting_started.html"
+ ]
+}

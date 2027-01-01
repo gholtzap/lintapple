@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/WebAssembly/website",
+ "commit": "d71be667bc98f0cc0bf93f7a2ec7f2975360ba05",
+ "site": "website",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/news/2026-01-21-states-of-webassembly/",
+  "/docs/high-level-goals/",
+  "/news/2025-03-19-new-news-section/",
+  "/js/wasm-compat-test.html",
+  "/news/2025-09-17-wasm-compat/"
+ ]
+}
