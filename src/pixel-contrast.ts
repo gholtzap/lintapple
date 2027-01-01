@@ -45,11 +45,13 @@ export async function measureTextContrast(page: Page | Frame, findings: Finding[
     const reported = findings.filter(item => item.rule === 'text-contrast').map(({ selector, status, contrastRatio = 0, foreground = '', background = '' }) => ({ selector, failed: status === 'failed', ratio: contrastRatio, foreground: String(foreground), background: String(background) }));
     const first = await measureSteady(tools, take, pending, reported, { until, last }), behind = first.filter(result => result.status === 'behind').map(result => result.index);
     if (!behind.length) return first;
-    // The text behind an open dialog is measured as it looks after the dialog closes.
+    // The text behind an open dialog is measured as it looks after the dialog closes. Text under a see-through button is measured as it looks after the user scrolls.
     await tools.evaluate(({ visibility, painter }, selectors) => {
-      const { resolveSelector, textRects, modalLayer, openModals, selector } = visibility, modals = openModals(), layers = new Set(modals);
-      for (const el of selectors.map(resolveSelector)) if (el) for (const line of [...textRects(el), ...el.matches('input, textarea') ? [el.getBoundingClientRect()] : []])
+      const { resolveSelector, ownTextRects, modalLayer, floatingLayer, linePoints, openModals, selector } = visibility, modals = openModals(), layers = new Set(modals);
+      for (const el of selectors.map(resolveSelector)) if (el) for (const line of [...ownTextRects(el), ...el.matches('input, textarea') ? [el.getBoundingClientRect()] : []]) {
         for (const node of document.elementsFromPoint((line.left + line.right) / 2, (line.top + line.bottom) / 2)) if (modalLayer(node, el, modals)) layers.add(node);
+        for (const node of linePoints(line).flat()) { const layer = floatingLayer(node, el); if (layer) layers.add(layer); }
+      }
       painter.hide([...layers].map(selector));
     }, behind.map(index => elementOf(pending[index])));
     const second = await measureTargets(tools, take, behind.map(index => pending[index]), reported, { until, last });
@@ -122,11 +124,11 @@ async function measureSteady(tools: JSHandle<TextTools>, take: (clip: Clip, scal
 async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, scale?: number) => Promise<string>, pending: Finding[], reported: Reported[], { until, last }: Limits): Promise<Result[]> {
   const state = await tools.evaluateHandle(({ visibility, painter }, { selectors, required, reported, bandPixels, maximumBands, emptyPixels, longestSide }) => {
     painter.clear();
-    const { copies, resolveSelector, textRects, parent, identityFilter } = visibility, modals = visibility.openModals();
+    const { copies, resolveSelector, ownTextNodes, ownTextRects, parent, identityFilter } = visibility, modals = visibility.openModals();
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
     type Target = { panel: Element | null; away: boolean; buried: boolean; index: number; nodes: Node[]; root: Node; field: string; soft: string; color: number[]; alpha: number; opacity: number; glow: boolean; halo: boolean; sharp: boolean; exact: boolean; gradient: boolean; twin: boolean; tucked: boolean; leaves: number[] | null; alone: boolean; single: boolean; renewed: boolean; unclear: boolean; covers: { left: number; top: number; right: number; bottom: number }[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
     // Text outside the window has no pixels. It can only get the result of other text in its panel.
-    const targets: Target[] = [], beyond: Target[] = [], behind: number[] = [];
+    const targets: Target[] = [], beyond: Target[] = [], behind: number[] = [], hidden: number[] = [], sunk = new Set<number>();
     // A user can scroll a wide page sideways to its other text.
     const root = document.documentElement, cuts = [root, document.body].some(box => /^(?:hidden|clip)$/.test(getComputedStyle(box).overflowX));
     const pageWidth = cuts ? root.clientWidth : Math.max(root.clientWidth, Math.min(root.scrollWidth, 4000));
@@ -156,6 +158,8 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         return [{ left, top, right: left + width, bottom: top + height }];
       });
     };
+    // The page finds a web component at a point, and not the parts inside it.
+    const pageElement = (el: Element): Element => { const root = el.getRootNode(); return root instanceof ShadowRoot ? pageElement(root.host) : el; };
     const pinned = (el: Element) => { for (let node: Element | null = el; node; node = parent(node)) if (/^(?:fixed|sticky)$/.test(getComputedStyle(node).position)) return true; return false; };
     const meets = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
     const moving = [...document.querySelectorAll('[style*="fixed"]')].flatMap(photo => {
@@ -194,9 +198,10 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       const generated = pseudo ? generatedRects(el, pseudo) : [];
       // The backdrop of an open modal dialog changes the pixels of the page behind it. Measure this text again without the dialog.
       const field = el.matches('input, textarea, select') ? [el.getBoundingClientRect()] : generated;
-      if ([...field, ...textRects(el)].some(line => {
-        const stack = document.elementsFromPoint((line.left + line.right) / 2, (line.top + line.bottom) / 2), own = stack.indexOf(el);
-        return own > 0 && stack.slice(0, own).some(node => visibility.modalLayer(node, el, modals));
+      if ([...field, ...ownTextRects(el)].some(line => {
+        const stack = document.elementsFromPoint((line.left + line.right) / 2, (line.top + line.bottom) / 2), own = stack.indexOf(pageElement(el));
+        return own > 0 && stack.slice(0, own).some(node => visibility.modalLayer(node, el, modals)) ||
+          visibility.linePoints(line).some(stack => stack.slice(0, Math.max(0, stack.indexOf(pageElement(el)))).some(node => visibility.floatingLayer(node, el)));
       })) { behind.push(index); continue; }
       // The text of a field has no text node. Its placeholder has a style of its own.
       // A closed select also shows one line that no range can reach.
@@ -228,7 +233,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         shown = shown.filter(line => line.width > 0 && line.height > 0);
         return shown.length ? shown : lines;
       };
-      const lines = pseudo ? generated : input ? fieldBox() : cut(textRects(el));
+      const lines = pseudo ? generated : input ? fieldBox() : cut(ownTextRects(el));
       // A photo that a script moves behind the text comes to its place only when the page scrolls there.
       if (moving.some(({ photo, place }) => !place.contains(el) && lines.some(line => meets(place.getBoundingClientRect(), line) && !meets(photo.getBoundingClientRect(), line)))) continue;
       // The computed text color must be the painted color.
@@ -282,11 +287,12 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       if (images.some(image => lines.some(line => image.left < line.right && image.right > line.left && image.top < line.bottom && image.bottom > line.top))) continue;
       // An opaque box can hide a part of the text. The border and the shadow of that box are not the background of the other part.
       let twin = false;
+      const hit = pageElement(el);
       const above = lines.flatMap(line => [.05, .2, .35, .5, .65, .8, .95].flatMap(part => {
-        const stack = document.elementsFromPoint(line.left + (line.right - line.left) * part, (line.top + line.bottom) / 2);
+        const stack = document.elementsFromPoint(line.left + (line.right - line.left) * part, (line.top + line.bottom) / 2), own = stack.indexOf(hit);
         // The glyphs of an exact copy below this text are not its background.
-        twin ||= stack.slice(stack.indexOf(el) + 1).some(node => copies(node, el));
-        return stack.slice(0, Math.max(0, stack.indexOf(el))).filter(node => !node.contains(el) && !el.contains(node));
+        twin ||= stack.slice(own + 1).some(node => copies(node, el));
+        return stack.slice(0, Math.max(0, own)).filter(node => !node.contains(hit) && !hit.contains(node));
       }));
       const covers = [...new Set(above)].filter(node => { const box = getComputedStyle(node); return /^rgb\(/.test(box.backgroundColor) && box.opacity === '1'; })
         .map(node => node.getBoundingClientRect()).map(box => ({ left: box.left + scrollX - 4, top: box.top + scrollY - 4, right: box.right + scrollX + 4, bottom: box.bottom + scrollY + 4 }));
@@ -304,10 +310,12 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       const sticks = (node: Element) => { for (let box: Element | null = node; box && box !== scroller; box = parent(box)) if (getComputedStyle(box).position === 'sticky') return !box.contains(el); return false; };
       const away = !!view && (above.some(node => ownPaint(node) && (!scroller!.contains(node) || sticks(node))) || lines.some(line => line.top < view.top - 1 || line.bottom > view.bottom + 1 || line.left < view.left - 1 || line.right > view.right + 1));
       // A box that moves with the text can hide all of it, such as one fixed bar on another. The pixels show if the text is hidden.
-      const buried = lines.every(line => [...new Set(above)].some(node => {
+      const over = (test: (node: Element) => boolean) => lines.every(line => [...new Set(above)].some(node => {
         const box = node.getBoundingClientRect();
-        return ownPaint(node) && pinned(node) === pinned(el) && box.left <= line.left && box.right >= line.right && box.top <= line.top && box.bottom >= line.bottom;
+        return ownPaint(node) && pinned(node) === pinned(el) && box.left <= line.left && box.right >= line.right && box.top <= line.top && box.bottom >= line.bottom && test(node);
       }));
+      const buried = over(() => true);
+      if (buried && over(node => /^rgb\(/.test(getComputedStyle(node).backgroundColor) && visibility.opacityOf(node) >= .95)) sunk.add(index);
       // Text can be behind a drawing that moves with it, or almost fully outside the page. The pixels show if a part of it is visible.
       const drawn = [...new Set(above)].filter(node => (ownPaint(node) || node.matches('canvas, img, video, iframe, svg')) && pinned(node) === pinned(el)).map(node => node.getBoundingClientRect());
       tucked ||= lines.every(line => {
@@ -322,7 +330,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         }
         return null;
       })() || null;
-      const nodes = [...el.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
+      const nodes = ownTextNodes(el);
       if (rects.length || away) (rects.length ? targets : beyond).push({ panel: view ? scroller : null, away, buried, index, nodes, root: el.getRootNode(), soft: soft ? selector.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', field: pseudo || input ? `${selector}${placeholder ? '::placeholder' : ''}`.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', color, alpha, opacity, glow, halo, sharp, exact, gradient, twin, tucked, leaves, alone: false, single: false, renewed: false, unclear: false, rects, covers, top, bottom });
     }
     // Text that overlaps other measured text would remove part of its background.
@@ -330,6 +338,8 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       const width = Math.min(a.right, b.right) - Math.max(a.left, b.left), height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
       return width > 0 && height > 0 && width * height > Math.min((a.right - a.left) * (a.bottom - a.top), (b.right - b.left) * (b.bottom - b.top)) / 4;
     })));
+    // A box with almost full opacity hides the text below it. These texts share one capture, which is not necessary when such a box covers all of them.
+    if (targets.every(target => !target.buried || sunk.has(target.index))) for (const target of targets.filter(target => target.buried)) { hidden.push(target.index); targets.splice(targets.indexOf(target), 1); }
     const separate = targets.filter(target => !target.buried && !overlaps(target));
     const bands: { targets: Target[]; clip: { x: number; y: number; width: number; height: number } }[] = [];
     let group: Target[] = [];
@@ -368,7 +378,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       if (target.nodes.every(node => node.isConnected)) return target.nodes;
       target.renewed = true;
       const el = resolveSelector(selectors[target.index]);
-      return target.nodes = el ? [...el.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) : [];
+      return target.nodes = el ? ownTextNodes(el) : [];
     };
     // Prepare close captures of these targets. Small texts beside each other share one capture. Text on other text gets its own capture.
     const near = (indexes: number[], largest: number) => {
@@ -426,7 +436,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       const items = mates(target).map(node => open.get(node)).filter(item => !item || item.failed);
       return items.length > 2 && items.every(item => item?.failed) ? items.reduce((a, b) => a!.ratio >= b!.ratio ? a : b)! : null;
     };
-    const state = { agrees, fails, behind, targets, beyond, crowded: targets.filter(target => !separate.includes(target)).map(target => target.index), required, painter, refresh, near, bands: bands.slice(0, maximumBands) };
+    const state = { agrees, fails, behind, hidden, targets, beyond, crowded: targets.filter(target => !separate.includes(target)).map(target => target.index), required, painter, refresh, near, bands: bands.slice(0, maximumBands) };
     return state;
   }, { selectors: pending.map(item => item.selector), required: pending.map(item => item.requiredContrastRatio!), reported, bandPixels, maximumBands, emptyPixels, longestSide });
   const results: Result[] = [];
@@ -628,6 +638,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         });
       }, { band, images, scale, late });
     };
+    results.push(...(await state.evaluate(value => value.hidden)).map((index): Result => ({ index, status: 'passed', ratio: 0, foreground: '', background: '' })));
     results.push(...(await state.evaluate(value => value.behind)).map((index): Result => ({ index, status: 'behind', ratio: 0, foreground: '', background: '' })));
     const clips = await state.evaluate(value => value.bands.map(band => band.clip));
     for (const [band, clip] of clips.entries()) {
@@ -673,7 +684,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     // The glyphs of other text are not the background. The pixels cannot show a problem where another text crosses this text.
     const failed = results.slice(0, seen).filter(result => result.status === 'failed').map(result => result.index);
     const crossed = failed.length ? await state.evaluate(({ targets }, { failed, tools }) => {
-      const { visible, textRects, parent, descendants, opacityOf } = tools.visibility;
+      const { visible, ownTextRects, parent, descendants, opacityOf } = tools.visibility;
       type Box = { left: number; top: number; right: number; bottom: number };
       const shown = (el: Element) => {
         const boxes: Box[] = [];
@@ -686,11 +697,11 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       const checked = targets.filter(target => failed.includes(target.index) && target.nodes.every(node => node.isConnected)), found = new Set<number>();
       for (const el of descendants(document.body)) {
         if (![...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())) continue;
-        const lines = textRects(el).map(({ left, top, right, bottom }) => ({ left: left + scrollX, top: top + scrollY, right: right + scrollX, bottom: bottom + scrollY }));
+        const lines = ownTextRects(el).map(({ left, top, right, bottom }) => ({ left: left + scrollX, top: top + scrollY, right: right + scrollX, bottom: bottom + scrollY }));
         const meets = (a: Box, b: Box) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > Math.min(a.bottom - a.top, b.bottom - b.top) / 2;
         const near = checked.filter(target => !found.has(target.index) && !target.nodes.some(node => node.parentElement === el) && target.rects.some(rect => lines.some(line => meets(line, rect))));
         if (!near.length || !visible(el) || !paints(el)) continue;
-        const clip = shown(el), painted = textRects(el).map(clip).map(({ left, top, right, bottom }) => ({ left: left + scrollX, top: top + scrollY, right: right + scrollX, bottom: bottom + scrollY }));
+        const clip = shown(el), painted = ownTextRects(el).map(clip).map(({ left, top, right, bottom }) => ({ left: left + scrollX, top: top + scrollY, right: right + scrollX, bottom: bottom + scrollY }));
         for (const target of near) if (target.rects.some(rect => painted.some(line => meets(line, rect)))) found.add(target.index);
       }
       return [...found];
