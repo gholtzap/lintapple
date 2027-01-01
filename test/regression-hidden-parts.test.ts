@@ -48,6 +48,21 @@ test('text-contrast measures a select with an arrow and an empty image', () => a
 
 // A formula library gives each letter a place of its own and a clip. A long formula can go past the edge of a small screen.
 const formula = (color: string) => html(`.formula{position:relative;display:inline-block;width:20px;height:24px;margin-left:500px}.place{position:absolute;left:0;top:0;clip:rect(0,20px,24px,0);color:${color}}`, '<p style="white-space:nowrap">Let <span class="formula"><span class="place"><span>\u210E</span></span></span> be the angle.</p>');
+// The screenshots of a check can also measure this text. The limit of time for a long page makes a result from the layout necessary.
+const sidebar = (css: string, color = '#335') => html(`body{margin:0}nav{position:fixed;top:0;left:0;bottom:0;width:240px;padding:20px 0 0 42px;overflow:auto;background:#f7f8f9 ${arrow} no-repeat fixed 0 0/25px auto}nav a{display:block;color:${color}}${css}`, '<nav aria-label="Contents"><a href="#a">Roles</a><a href="#b">States</a></nav>');
+test('text-contrast measures links beside a fixed image of their sidebar', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    for (const [name, content, expected] of [['image beside the links', sidebar(''), []], ['pale links', sidebar('', '#aaa'), ['failed', 'failed']], ['image on the links', sidebar('nav{padding-left:4px;background-size:120px auto}'), ['unresolved', 'unresolved']], ['links that scroll sideways', sidebar('nav a{width:400px}'), ['unresolved', 'unresolved']]] as const) {
+      await page.setContent(content);
+      // A check of a frame takes no screenshots, so only the layout gives a result.
+      const { findings } = await checkPage(page.mainFrame());
+      assert.deepEqual(findings.filter(({ rule }) => rule === 'text-contrast').map(({ status }) => status), expected, name);
+    }
+  } finally { await browser.close(); }
+});
+
 test('text-contrast measures the letters of a formula', () => auditCases('formula-letters', 'text-contrast', [
   { name: 'dark letter', html: formula('#111'), expected: [] },
   { name: 'pale letter', html: formula('#aaa'), expected: ['failed'] },

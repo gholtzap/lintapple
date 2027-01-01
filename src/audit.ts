@@ -1793,8 +1793,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const own = style.backgroundSize === 'auto' ? style.backgroundImage.match(/^url\("data:image\/svg\+xml[^>]*?\swidth=\\?['"]([\d.]+)(?:px)?\\?['"]/)?.[1] : undefined;
     const width = parseFloat(own ?? style.backgroundSize), images = own ? '' : style.backgroundImage.replace(/(?:, none)+$/, '');
     if (/,(?![^(]*\))/.test(images) || first(style.backgroundRepeat) !== 'no-repeat' || !own && !/^[\d.]+px\b/.test(style.backgroundSize) || first(style.backgroundOrigin) !== 'padding-box') return false;
-    // A fixed image of the page keeps its place in the window.
-    const fixed = first(style.backgroundAttachment) === 'fixed' && (node === document.body || node === document.documentElement);
+    // A fixed image keeps its place in the window. In a box that moves with a transform, it does not.
+    const fixed = first(style.backgroundAttachment) === 'fixed';
+    for (let box: Element | null = node; fixed && box; box = parent(box)) if (['transform', 'translate', 'rotate', 'scale', 'filter', 'perspective'].some(name => styleOf(box!).getPropertyValue(name) !== 'none')) return false;
     if (!fixed && first(style.backgroundAttachment) !== 'scroll') return false;
     const area = fixed ? viewport : clientBounds(node), free = area.right - area.left - width, position = first(style.backgroundPositionX);
     const end = position.match(/^(?:right |calc\(100% - )([\d.]+)px\)?$/), share = position.match(/^([\d.]+)%$/), start = position.match(/^([\d.]+)px$/);
@@ -1828,9 +1829,15 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (!generated.every(style => strokeBehind(node!, style))) return null;
       // A part of the text, or all of it, can be on the stroke.
       for (const style of generated) { const stroke = new color.Color().parseString(style.backgroundColor); stroke.alpha *= parseFloat(style.opacity); layers.push({ color: stroke, partial: true }); }
-      // After scrolling, the text can be anywhere in the visible part of the scroll region.
-      if (scrolls(node, 'X') || scrolls(node, 'Y')) rects = [clientBounds(node)];
-      else {
+      // After scrolling, the text can be anywhere in the visible part of the scroll region. It keeps its place on an axis that does not scroll.
+      if (scrolls(node, 'X') || scrolls(node, 'Y')) {
+        const area = clientBounds(node), sideways = scrolls(node, 'X') && node.scrollWidth > node.clientWidth, upright = scrolls(node, 'Y') && node.scrollHeight > node.clientHeight;
+        rects = rects.map(rect => ({
+          left: sideways ? area.left : Math.max(rect.left, area.left), right: sideways ? area.right : Math.min(rect.right, area.right),
+          top: upright ? area.top : Math.max(rect.top, area.top), bottom: upright ? area.bottom : Math.min(rect.bottom, area.bottom),
+        })).filter(rect => rect.left < rect.right && rect.top < rect.bottom);
+        if (!rects.length) return null;
+      } else {
         // Only the part that the box shows needs a background.
         const clip = contextFor(el).clips.find(item => item.element === node);
         if (clip) rects = rects.map(rect => ({
