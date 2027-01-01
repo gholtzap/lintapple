@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/haiwen/seafile-user-manual",
+ "commit": "6dde1b59be8d4e56817a005c6ae54ee4d5cd5702",
+ "site": "seafile-user-manual",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/file_folder_managing/setting_library_history/",
+  "/syncing_client/setting_sync_interval/",
+  "/syncing_client/selective_sync_sub-folders/",
+  "/wiki/polish_and_share_wiki/",
+  "/metadata/gallery_view/"
+ ]
+}

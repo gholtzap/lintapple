@@ -1,0 +1,15 @@
+{
+ "url": "https://github.com/vscode-kubernetes-tools/vscode-kubernetes-tools",
+ "commit": "b4e958e5d338fbd6b0c18c3a1297381b9027dfe3",
+ "site": "vscode-kubernetes-tools",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/tags/",
+  "/categories/",
+  "/coming-soon/"
+ ]
+}

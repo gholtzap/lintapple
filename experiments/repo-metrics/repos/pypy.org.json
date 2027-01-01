@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/pypy/pypy.org",
+ "commit": "e5a4d6b82e345793f2a4a08fbf667f0518de3ce0",
+ "site": "pypy.org",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/posts/2008/04/trying-to-get-pypy-to-run-on-python-30-5082015544752137606.html",
+  "/posts/2023/12/pypy-moved-to-git-github.html",
+  "/posts/2022/11/pypy-and-conda-forge.html",
+  "/posts/2009/06/jit-progress-7289127796450840053.html",
+  "/posts/2007/12/german-slides-of-talk-at-python-user-3715884461725333051.html"
+ ]
+}

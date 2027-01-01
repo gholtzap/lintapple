@@ -1,0 +1,13 @@
+{
+  "url": "https://github.com/varkor/quiver",
+  "commit": "41c82f4dc61fa939fd9e604bd6cbe9ba6e968a44",
+  "site": "quiver",
+  "base": "",
+  "schemes": [
+    "light"
+  ],
+  "routes": [
+    "/",
+    "/dev/"
+  ]
+}

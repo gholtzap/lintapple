@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/js-primer/js-primer",
+ "commit": "555ca48106fa859b29e8d937a1cc7dfbc8852907",
+ "site": "js-primer",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/basic/other-parts/",
+  "/basic/wrapper-object/",
+  "/basic/module/",
+  "/use-case/todoapp/final/create-view/",
+  "/use-case/todoapp/update-delete/update-feature/"
+ ]
+}

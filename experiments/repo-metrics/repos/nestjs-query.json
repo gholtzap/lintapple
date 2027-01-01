@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/TriPSs/nestjs-query",
+ "commit": "4a135bce235a5d390ec53982929d6e973036505d",
+ "site": "nestjs-query",
+ "base": "/nestjs-query",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/nestjs-query/",
+  "/nestjs-query/docs/introduction/getting-started/",
+  "/nestjs-query/docs/migration-guides/v0.22.x-to-v0.23.x/",
+  "/nestjs-query/docs/graphql/subscriptions/",
+  "/nestjs-query/docs/rest/hooks/",
+  "/nestjs-query/docs/graphql/hooks/"
+ ]
+}

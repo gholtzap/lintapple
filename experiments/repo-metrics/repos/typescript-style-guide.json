@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/mkosir/typescript-style-guide",
+ "commit": "9d4018240e0ba8b71497dcd11560ee8f80554465",
+ "site": "typescript-style-guide",
+ "base": "/typescript-style-guide",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/typescript-style-guide/",
+  "/typescript-style-guide/search.html"
+ ]
+}

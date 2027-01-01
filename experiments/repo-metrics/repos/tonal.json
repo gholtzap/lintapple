@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/tonaljs/tonal",
+ "commit": "3efe533df29e712ff0f4f3584591959b58487a5f",
+ "site": "tonal",
+ "base": "/tonal",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/tonal/",
+  "/tonal/docs/voicings/voicings/",
+  "/tonal/apps/song-roadmap/",
+  "/tonal/docs/time/duration/",
+  "/tonal/docs/time/beat-map/",
+  "/tonal/docs/voicings/dictionary/"
+ ]
+}
