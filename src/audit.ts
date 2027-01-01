@@ -361,6 +361,20 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     }
     return numeric;
   };
+  // When the numbers of a column have the same width and fill it, they end at the same place with each alignment.
+  const evenColumns = new Map<Element, Map<number, boolean>>();
+  const endsEven = (cell: Element) => {
+    const body = cell.closest('tbody, tfoot, table');
+    if (!(cell instanceof HTMLTableCellElement) || !(body instanceof HTMLTableSectionElement || body instanceof HTMLTableElement)) return false;
+    let columns = evenColumns.get(body);
+    if (!columns) evenColumns.set(body, columns = new Map());
+    let even = columns.get(cell.cellIndex);
+    if (even === undefined) {
+      const ends = [...body.rows].flatMap(row => row.cells[cell.cellIndex] ?? []).filter(item => isNumber(item.textContent ?? '')).map(item => Math.max(...[item, ...descendants(item)].flatMap(renderedTextRects).map(rect => rect.right)));
+      columns.set(cell.cellIndex, even = ends.length > 1 && Math.max(...ends) - Math.min(...ends) <= 1);
+    }
+    return even;
+  };
   let numericElements = 0;
   for (const el of elements) {
     const style = styles.get(el)!;
@@ -389,7 +403,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       }
       if (numericCell) {
         const alignment = numericAlignment(el, style);
-        if ('declared' in alignment || Math.abs(alignment.gap) > 1)
+        if ('declared' in alignment ? !endsEven(el) : Math.abs(alignment.gap) > 1)
           add('numeric-alignment', el, 'declared' in alignment ? alignment.declared : `digits end ${Number(Math.abs(alignment.gap).toFixed(2))}px ${alignment.gap < 0 ? 'after' : 'before'} the right content edge`, 'right-aligned numeric table cells', 'Set text-align: right on the numeric column. Remove offsets that move the digits away from the right content edge.');
       }
     }
@@ -1779,8 +1793,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const own = style.backgroundSize === 'auto' ? style.backgroundImage.match(/^url\("data:image\/svg\+xml[^>]*?\swidth=\\?['"]([\d.]+)(?:px)?\\?['"]/)?.[1] : undefined;
     const width = parseFloat(own ?? style.backgroundSize), images = own ? '' : style.backgroundImage.replace(/(?:, none)+$/, '');
     if (/,(?![^(]*\))/.test(images) || first(style.backgroundRepeat) !== 'no-repeat' || !own && !/^[\d.]+px\b/.test(style.backgroundSize) || first(style.backgroundOrigin) !== 'padding-box') return false;
-    // A fixed image of the page keeps its place in the window.
-    const fixed = first(style.backgroundAttachment) === 'fixed' && (node === document.body || node === document.documentElement);
+    // A fixed image keeps its place in the window. In a box that moves with a transform, it does not.
+    const fixed = first(style.backgroundAttachment) === 'fixed';
+    for (let box: Element | null = node; fixed && box; box = parent(box)) if (['transform', 'translate', 'rotate', 'scale', 'filter', 'perspective'].some(name => styleOf(box!).getPropertyValue(name) !== 'none')) return false;
     if (!fixed && first(style.backgroundAttachment) !== 'scroll') return false;
     const area = fixed ? viewport : clientBounds(node), free = area.right - area.left - width, position = first(style.backgroundPositionX);
     const end = position.match(/^(?:right |calc\(100% - )([\d.]+)px\)?$/), share = position.match(/^([\d.]+)%$/), start = position.match(/^([\d.]+)px$/);
@@ -1814,9 +1829,15 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (!generated.every(style => strokeBehind(node!, style))) return null;
       // A part of the text, or all of it, can be on the stroke.
       for (const style of generated) { const stroke = new color.Color().parseString(style.backgroundColor); stroke.alpha *= parseFloat(style.opacity); layers.push({ color: stroke, partial: true }); }
-      // After scrolling, the text can be anywhere in the visible part of the scroll region.
-      if (scrolls(node, 'X') || scrolls(node, 'Y')) rects = [clientBounds(node)];
-      else {
+      // After scrolling, the text can be anywhere in the visible part of the scroll region. It keeps its place on an axis that does not scroll.
+      if (scrolls(node, 'X') || scrolls(node, 'Y')) {
+        const area = clientBounds(node), sideways = scrolls(node, 'X') && node.scrollWidth > node.clientWidth, upright = scrolls(node, 'Y') && node.scrollHeight > node.clientHeight;
+        rects = rects.map(rect => ({
+          left: sideways ? area.left : Math.max(rect.left, area.left), right: sideways ? area.right : Math.min(rect.right, area.right),
+          top: upright ? area.top : Math.max(rect.top, area.top), bottom: upright ? area.bottom : Math.min(rect.bottom, area.bottom),
+        })).filter(rect => rect.left < rect.right && rect.top < rect.bottom);
+        if (!rects.length) return null;
+      } else {
         // Only the part that the box shows needs a background.
         const clip = contextFor(el).clips.find(item => item.element === node);
         if (clip) rects = rects.map(rect => ({
