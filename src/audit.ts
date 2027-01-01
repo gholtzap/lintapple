@@ -1205,6 +1205,15 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const bounds = link.getBoundingClientRect();
     return positioned && (bounds.right <= viewport.left || bounds.left >= viewport.right || bounds.bottom <= viewport.top);
   };
+  const someRule = (el: Element, accepts: (selector: string, style: CSSStyleDeclaration) => boolean) => {
+    const applies = (rules: CSSRuleList): boolean => [...rules].some(rule => {
+      if (rule instanceof CSSMediaRule && !matchMedia(rule.conditionText).matches) return false;
+      if (rule instanceof CSSStyleRule && rule.selectorText.split(/,(?![^(]*\))/).some(selector => accepts(selector.trim(), rule.style))) return true;
+      return 'cssRules' in rule && applies(rule.cssRules as CSSRuleList);
+    });
+    const root = el.getRootNode() as Document | ShadowRoot;
+    return [...root.styleSheets, ...root.adoptedStyleSheets].some(sheet => { try { return applies(sheet.cssRules); } catch { return false; } });
+  };
   // Find a CSS rule that changes the element in its open state.
   const openedByRule = (el: Element, changes: (style: CSSStyleDeclaration) => boolean) => {
     // The state can be on the element, such as .drawer.open, or before it, such as .open .drawer.
@@ -1223,13 +1232,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         return matched.some(part => /^[.#[]/.test(part)) && matched.length >= parts.length - 1;
       } catch { return false; }
     };
-    const applies = (rules: CSSRuleList): boolean => [...rules].some(rule => {
-      if (rule instanceof CSSMediaRule && !matchMedia(rule.conditionText).matches) return false;
-      if (rule instanceof CSSStyleRule && changes(rule.style) && rule.selectorText.split(/,(?![^(]*\))/).some(selector => opens(selector.trim()))) return true;
-      return 'cssRules' in rule && applies(rule.cssRules as CSSRuleList);
-    });
-    const root = el.getRootNode() as Document | ShadowRoot;
-    return [...root.styleSheets, ...root.adoptedStyleSheets].some(sheet => { try { return applies(sheet.cssRules); } catch { return false; } });
+    return someRule(el, (selector, style) => changes(style) && opens(selector));
   };
   // A closed drawer waits outside the viewport. A transform moves it by its own size, or a CSS rule for its open state moves it back.
   const movedByRule = (el: Element) => openedByRule(el, style => /translate|matrix/.test(style.transform) || ['translate', 'left', 'right', 'top', 'bottom', 'inset-inline-start', 'inset-inline-end'].some(name => style.getPropertyValue(name)));
@@ -1260,7 +1263,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const resizes = (el: Element) => { const { transitionProperty, transitionDuration } = styleOf(el); return /[1-9]/.test(transitionDuration) && transitionProperty.split(', ').some(name => names.includes(name)); };
     // The grid around the section can change the size of its row.
     const boxes = [element, parent(element)].filter(el => el !== null);
-    const closed = boxes.some(el => resizes(el) || openedByRule(el, style => names.some(name => { const size = style.getPropertyValue(name); return !!size && parseFloat(size) !== 0; })));
+    // A rule can also close the section only while a class or an attribute is missing, such as .panel:not(.open) .body.
+    const closes = (el: Element) => someRule(el, (selector, style) => names.some(name => parseFloat(style.getPropertyValue(name)) === 0) && /:not\([.[]/.test(selector) && el.matches(selector));
+    const closed = boxes.some(el => resizes(el) || closes(el) || openedByRule(el, style => names.some(name => { const size = style.getPropertyValue(name); return !!size && parseFloat(size) !== 0; })));
     closedSections.set(element, closed);
     return closed;
   };
@@ -1757,6 +1762,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     return /^["']{2}$/.test(style.content) && parseFloat(style.zIndex) < 0 && style.position !== 'static' && own.position !== 'static' && own.zIndex !== 'auto' &&
       style.backgroundImage === 'none' && style.mixBlendMode === 'normal' && style.filter === 'none' && style.backdropFilter === 'none';
   };
+  // A scroll region can fade its two ends. A user can scroll the text to the middle, where no mask changes it.
+  const fadedEnds = (node: Element, style: CSSStyleDeclaration) => (scrolls(node, 'X') || scrolls(node, 'Y')) && /^linear-gradient\((?!.*gradient\()/.test(style.maskImage) &&
+    (style.maskImage.match(/rgb\(/g) ?? []).length > 1;
   // Text that leaves a box can have the color of the box and the color behind it.
   const layeredBackgrounds = (el: Element, rects: Bounds[]) => {
     const color = contrast.commons.color;
@@ -1765,7 +1773,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const nodeStyle = styleOf(node);
       // The background of a table does not reach its caption.
       if (nodeStyle.display === 'contents' || node instanceof HTMLTableElement && node.caption?.contains(el)) continue;
-      if (parseFloat(nodeStyle.opacity) !== 1 || !identityFilter(nodeStyle.filter) || nodeStyle.mixBlendMode !== 'normal' || nodeStyle.maskImage !== 'none' || nodeStyle.clipPath !== 'none') return null;
+      if (parseFloat(nodeStyle.opacity) !== 1 || !identityFilter(nodeStyle.filter) || nodeStyle.mixBlendMode !== 'normal' || nodeStyle.maskImage !== 'none' && !fadedEnds(node, nodeStyle) || nodeStyle.clipPath !== 'none') return null;
       const generated = paintedPseudos(node).map(pseudo => getComputedStyle(node!, pseudo)).filter(style => { const place = generatedBox(node!, style); return !(onlyLines(style) && clearColor(style.backgroundColor)) && (!place || rects.some(rect => meets(place, rect))); });
       if (!generated.every(style => strokeBehind(node!, style))) return null;
       // A part of the text, or all of it, can be on the stroke.
@@ -1828,8 +1836,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       ? new contrast.commons.color.Color().parseString(barStyle.backgroundColor) : null;
   };
   const paints = (node: Element) => node.matches('img, video, canvas, iframe, object, embed, svg') || paintsBackground(styleOf(node)) || generatedPaints(node);
-  // A box on a negative layer, such as a glow, paints behind each card in the page. It cannot change the background of text on an opaque card.
-  const behindCard = (node: Element, el: Element, rects: Bounds[]) => {
+  // The browser paints a box on a negative layer before the boxes beside it.
+  const lowerLayer = (node: Element, el: Element) => {
     const layer = (from: Element, until: Element) => {
       let behind = false;
       for (let item: Element | null = from; item && !item.contains(until); item = parent(item)) {
@@ -1839,7 +1847,11 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       }
       return behind;
     };
-    if (!layer(node, el) || layer(el, node)) return false;
+    return layer(node, el) && !layer(el, node);
+  };
+  // A box on a negative layer, such as a glow, paints behind each card in the page. It cannot change the background of text on an opaque card.
+  const behindCard = (node: Element, el: Element, rects: Bounds[]) => {
+    if (!lowerLayer(node, el)) return false;
     for (let card = parent(el); card && !card.contains(node); card = parent(card)) {
       const style = styleOf(card);
       if (/^rgb\(/.test(style.backgroundColor) && style.opacity === '1' && rects.every(rect => !outside(boxOf(card!), rect, true, true).length)) return true;
@@ -2128,7 +2140,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const alone = (el: Element) => { const rects: Bounds[] = el instanceof HTMLSelectElement ? [optionBounds(el)] : cutTextRects(el); return rects.length > 0 && !someNear(presentNear(rects), node => rects.some(rect => meets(boxOf(node), rect)) && !node.contains(el) && !el.contains(node) && (paints(node) || !!ownText(node).trim() && textRects(node).some(line => rects.some(rect => meets(line, rect)))) &&
     !modalLayer(node, el) && !behindCard(node, el, rects) && !scrollsAway(node, el, rects) && !separated(node, el, rects)); };
   const panelText = (el: Element, required: number) => {
-    const color = contrast.commons.color, style = styleOf(el), rects: Bounds[] = textRects(el);
+    const color = contrast.commons.color, style = styleOf(el), rects: Bounds[] = el instanceof HTMLSelectElement ? [optionBounds(el)] : textRects(el);
     if (!(el instanceof HTMLElement) || !rects.length || style.textShadow !== 'none' || parseFloat(style.webkitTextStrokeWidth) > 0 || style.backgroundClip.includes('text')) return null;
     // A panel can scroll. Text outside the part that shows comes into view at the same place as the other text.
     const scroller = contextFor(el).ancestors.find(node => node !== el && !node.matches('html, body') && (scrolls(node, 'X') || scrolls(node, 'Y')));
@@ -2157,13 +2169,16 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const covers = (node: Element) => !node.contains(el) && !el.contains(node) && !(hidden && scroller!.contains(node)) && draws(node);
     const stacks = shown.flatMap(rect => [rect.left + 1, (rect.left + rect.right) / 2, rect.right - 1].map(x => document.elementsFromPoint(x, (rect.top + rect.bottom) / 2)));
     // A box that ignores the pointer, or that is behind an open dialog, is not in these lists. It can be above or below the panel.
-    if (someNear(presentNear(shown), node => shown.some(rect => meets(boxOf(node), rect)) && covers(node) && !stacks.some(stack => stack.includes(node)))) return null;
+    // A box on a lower layer is behind each panel that does not contain it.
+    const lower: Element[] = [];
+    if (someNear(presentNear(shown), node => shown.some(rect => meets(boxOf(node), rect)) && covers(node) && !stacks.some(stack => stack.includes(node)) && !(lowerLayer(node, el) && lower.push(node)))) return null;
     // These lists are empty outside the window, such as in a closed menu. The search above found no other box at the place of the text.
     const away = shown.every(rect => rect.right <= 0 || rect.left >= innerWidth || rect.bottom <= 0 || rect.top >= innerHeight);
     const text = new color.Color().parseString(style.webkitTextFillColor || style.color);
     text.alpha *= fade;
     for (const [index, { node }] of panels.entries()) {
       if (hidden && !node.contains(scroller!)) continue;
+      if (lower.some(box => node.contains(box))) return null;
       // Each other box at the place of the text must be behind the panel.
       if (!away && stacks.some(stack => !stack.includes(node) || stack.slice(0, stack.indexOf(node)).some(covers))) return null;
       // The page behind the panel has a color between black and white.
@@ -2490,9 +2505,6 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
         } catch (error) { reportContrast(el, 'unresolved', data, `pseudo-element contrast calculation failed: ${error instanceof Error ? error.message : String(error)}`, pseudo); }
       }
     }
-    // A mask can fade the ends of a scrolling row. A user can scroll the field to the part that the mask does not fade.
-    const fadedEnds = (node: Element, style: CSSStyleDeclaration) => (scrolls(node, 'X') || scrolls(node, 'Y')) && /^linear-gradient\((?!.*gradient\()/.test(style.maskImage) &&
-      (style.maskImage.match(/rgb\(/g) ?? []).length > 1;
     const coversPlaceholder = (node: Element, style: CSSStyleDeclaration, content: Bounds) => {
       if (!(node instanceof HTMLElement) || node.getClientRects().length !== 1 ||
           style.backgroundImage !== 'none' || style.clipPath !== 'none' ||

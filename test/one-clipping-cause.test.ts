@@ -17,6 +17,8 @@ test('content-clipping skips a closed section', () => auditCases('closed-section
   { name: 'closed grid row in a selected line', html: html('.row{cursor:pointer}.row>span{display:grid;grid-template-rows:0fr}.row.on>span{grid-template-rows:1fr}i{min-height:0;overflow:hidden}', '<div class="row">Format<span><i>The version of the format.</i></span></div>'), expected: [] },
   { name: 'grid row without an open state', html: html('.row>span{display:grid;grid-template-rows:0fr}i{min-height:0;overflow:hidden}', '<div class="row">Format<span><i>The version of the format.</i></span></div>'), expected: ['failed'] },
   { name: 'no way to open', html: section(''), expected: ['failed'] },
+  { name: 'section that is closed while a class is missing', html: html('.card:not(.open) .body{height:0;overflow:hidden}', '<div class="card"><h2>Delivery</h2><div class="body"><p>Orders arrive in two days.</p></div></div>'), expected: [] },
+  { name: 'line box that is too low while a class is missing', html: html('.card:not(.open) .body{height:9px;overflow:hidden}', '<div class="card"><h2>Delivery</h2><div class="body"><p>Orders arrive in two days.</p></div></div>'), expected: ['failed'] },
   { name: 'rule that keeps the section closed', html: section('.card.open .body{height:0}'), expected: ['failed'] },
   { name: 'section that shows a part of its text', html: section('.body{height:10px}.card.open .body{height:auto}'), expected: ['failed'] },
 ]));
