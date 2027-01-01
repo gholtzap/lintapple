@@ -81,6 +81,37 @@ test('numeric-alignment accepts numbers that all fill their column', () => audit
   { name: 'space after the numbers', html: rates(['286.95', '288.15', '292.25'], 'td{width:200px}'), expected: ['failed', 'failed', 'failed'] },
 ]));
 
+test('a button with a picture and a label outside its box does not stop the check', () => auditCases('icon-label-outside', 'content-clipping', [
+  { name: 'visible icon', html: html('button{position:relative;width:40px;height:40px;padding:8px;overflow:hidden;border:0}svg{display:block;width:24px;height:24px}span{position:absolute;left:60px;top:8px;white-space:nowrap}', '<button aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/></svg><span>Search</span></button>'), expected: [] },
+  { name: 'no icon', html: html('button{position:relative;width:40px;height:40px;padding:8px;overflow:hidden;border:0}span{position:absolute;left:60px;top:8px;white-space:nowrap}', '<button aria-label="Search"><span>Search</span></button>'), expected: ['failed'] },
+]));
+
+const outlined = (fill: string, stroke: string) => html('svg{display:block}text{font-size:20px}', `<svg width="300" height="60" role="img" aria-label="Chart"><rect width="300" height="60" fill="#fff"/><text x="10" y="40" fill="${fill}" stroke="${stroke}" stroke-width="1">Monthly total</text></svg>`);
+test('text-contrast measures SVG text with a stroke in its own color', () => auditCases('same-stroke', 'text-contrast', [
+  { name: 'dark text', html: outlined('#522', '#522'), expected: [] },
+  { name: 'pale text', html: outlined('#ccc', '#ccc'), expected: ['failed'] },
+  { name: 'another stroke color', html: outlined('#87cefa', '#4169e1'), expected: ['unresolved'] },
+]));
+
+const crossed = (css: string) => html(`p{margin:0;width:max-content}.under{color:#cbcfd7}.over{margin-top:-20px;color:#111}${css}`, '<div style="background:#f8fafc;padding:20px;font-size:16px;line-height:24px"><p class="under">Image processing</p><p class="over">Downsample</p></div>');
+test('the measurement of SVG text puts its stroke back', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(outlined('#522', '#522').replace('<text ', '<text style="stroke: #522 !important" '));
+    const before = await page.content();
+    const { findings } = await checkPage(page);
+    assert.deepEqual(findings.filter(({ rule }) => rule === 'text-contrast'), []);
+    assert.equal(await page.content(), before);
+  } finally { await browser.close(); }
+});
+
+test('text-overlap reports small text on a pale label', () => auditCases('pale-overlap', 'text-overlap', [
+  { name: 'pale label', html: crossed(''), expected: ['failed'] },
+  { name: 'large pale word behind a title', html: crossed('.under{font-size:60px;line-height:60px;color:#e4e7ec}.over{margin-top:-40px;font-size:24px}'), expected: [] },
+  { name: 'almost invisible label', html: crossed('.under{color:#f0f2f4}'), expected: [] },
+]));
+
 test('control-state accepts the generic role', () => auditCases('generic-role', 'control-state', [
   { name: 'generic', html: html('', '<div role="generic">Total</div>'), expected: [] },
   { name: 'unknown role', html: html('', '<div role="general">Total</div>'), expected: ['failed'] },

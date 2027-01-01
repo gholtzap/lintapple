@@ -162,13 +162,21 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
         const { clip } = value[index];
         const left = Math.max(0, Math.round((clip.x - area.x) * scale)), top = Math.max(0, Math.round((clip.y - area.y) * scale));
         const right = Math.min(width, Math.round((clip.x + clip.width - area.x) * scale)), bottom = Math.min(height, Math.round((clip.y + clip.height - area.y) * scale));
-        const hasB = (x: number, y: number) => x >= left && y >= top && x < right && y < bottom && differs(shown, withoutB, (y * width + x) * 4, 48);
+        const hasB = (x: number, y: number) => x >= left && y >= top && x < right && y < bottom && differs(shown, withoutB, (y * width + x) * 4, limitB);
+        // Small text in a pale color is there to be read, but it changes the picture only a little. Large pale text, such as a word behind a title, is often decoration.
+        const limitOf = (side: 'a' | 'b', without: Uint8ClampedArray) => {
+          if (parseFloat(getComputedStyle(value[index][side].el).fontSize) >= 24) return 48;
+          let most = 0;
+          for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) for (let i = (y * width + x) * 4, end = i + 3; i < end; i++) most = Math.max(most, Math.abs(shown[i] - without[i]));
+          return Math.min(48, Math.max(24, most / 2));
+        };
+        const limitA = limitOf('a', withoutA), limitB = limitOf('b', withoutB);
         let touching = 0, changed = 0, showsA = false, showsB = false;
         for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
           const i = (y * width + x) * 4;
-          const inkA = differs(shown, withoutA, i, 48);
+          const inkA = differs(shown, withoutA, i, limitA);
           // The browser can paint an edge near the texts again in another shade. Only the pixels of the two texts show movement, and large changes beside them.
-          if (again && differs(shown, again, i, inkA || differs(shown, withoutB, i, 48) ? 8 : 48)) changed++;
+          if (again && differs(shown, again, i, inkA || differs(shown, withoutB, i, limitB) ? 8 : 48)) changed++;
           showsB ||= hasB(x, y);
           if (!inkA) continue;
           showsA = true;

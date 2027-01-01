@@ -1196,7 +1196,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     return ['::before', '::after'].some(pseudo => {
       const style = getComputedStyle(button, pseudo);
       return !['none', 'normal'].includes(style.content) && style.display !== 'none' && style.visibility === 'visible' && parseFloat(style.opacity) > 0 && parseFloat(style.width) >= 8 && parseFloat(style.height) >= 8 && (style.maskImage !== 'none' || style.backgroundImage !== 'none');
-    }) || [...button.querySelectorAll('svg, img')].some(icon => visible(icon) && !beside(boxOf(icon)));
+    }) || [...button.querySelectorAll('svg, img')].some(icon => visible(icon) && !beside(icon.getBoundingClientRect()));
   };
   const hasFocusStyle = (el: Element, changes = (_style: CSSStyleDeclaration) => true) => {
     const applies = (rules: CSSRuleList): boolean => [...rules].some(rule => {
