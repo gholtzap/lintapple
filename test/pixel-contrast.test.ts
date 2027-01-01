@@ -97,11 +97,12 @@ test('contrast measurement covers open shadow roots and leaves the page unchange
   } finally { await browser.close(); }
 });
 
+// Two colors that do not depend on each other prevent equal captures at two moments.
 test('contrast stays unresolved when the background moves', async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-    await page.setContent(html('', '<p id="text" style="color:#111">Project details</p><script>let hue=0;setInterval(()=>{hue+=7;document.querySelector("#text").style.background=`linear-gradient(hsl(${hue} 80% 60%),hsl(${hue+40} 80% 60%))`},4)</script>'));
+    await page.setContent(html('', '<p id="text" style="color:#111">Project details</p><script>const color=()=>`hsl(${Math.random()*360} 80% 60%)`;setInterval(()=>{document.querySelector("#text").style.background=`linear-gradient(${color()},${color()})`},4)</script>'));
     const report = await checkPage(page);
     assert.deepEqual(report.findings.filter(item => item.rule === 'text-contrast').map(item => item.status), ['unresolved']);
   } finally { await browser.close(); }

@@ -1274,6 +1274,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const words = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `, own = words(el.textContent ?? '');
     return bounds.bottom - bounds.top < 1 && !!own.trim() && words(document.title).includes(own);
   };
+  // A switch can hold a word for each of its two states. It shows one word and hides the other.
+  const otherState = ({ element, bounds }: Pick<Clip, 'element' | 'bounds'>, rect: Bounds) => {
+    if (rect.right > bounds.left + 1 && rect.left < bounds.right - 1) return false;
+    const label = closest(element, 'label'), field = label instanceof HTMLLabelElement ? label.control : null;
+    if (!(field instanceof HTMLInputElement && /^(?:checkbox|radio)$/.test(field.type)) && !closest(element, '[role="switch"]')) return false;
+    return [element, ...descendants(element)].some(node => visible(node) && [...textRects(node), ...generatedTextRects(node) ?? []].some(word => word.left >= bounds.left - 1 && word.right <= bounds.right + 1));
+  };
   // A skip button can have almost no width until it has focus.
   const growsOnFocus = ({ element, bounds }: Pick<Clip, 'element' | 'bounds'>) => element.matches('a[href], button') && !element.matches(':focus-within') && (bounds.right - bounds.left < 4 || bounds.bottom - bounds.top < 4) &&
     hasFocusStyle(element, style => ['width', 'min-width', 'height', 'min-height', 'clip', 'clip-path'].some(name => style.getPropertyValue(name)));
@@ -1347,6 +1354,9 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const closedDrawer = (el: Element) => {
     const style = styleOf(el), { left, right, top, bottom, width, height } = el.getBoundingClientRect();
     if (!['absolute', 'fixed'].includes(style.position) || !(right <= viewport.left || left >= viewport.right || bottom <= viewport.top || style.position === 'fixed' && top >= viewport.bottom)) return false;
+    // A dialog can also turn off its fields while it waits. No user can reach it there.
+    const fields = el.querySelectorAll('input, select, textarea, button');
+    if (style.position === 'fixed' && fields.length && [...fields].every(field => field.matches(':disabled')) && !el.querySelector('a[href], [tabindex]')) return true;
     const { m41, m42 } = new DOMMatrix(style.transform === 'none' ? '' : style.transform);
     const [x = 0, y = 0] = style.translate === 'none' ? [] : style.translate.split(' ').map((value, axis) => parseFloat(value) * (value.endsWith('%') ? [width, height][axis] / 100 : 1));
     const moveX = m41 + x, moveY = m42 + y;
@@ -1506,9 +1516,10 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     })) continue;
     const glyphs = context.clips.some(clip => clip.y && rects.some(rect => outside(clip.bounds, rect, false, true).length)) ? [...textGlyphRects(el), ...(generated ?? [])] : rects;
     // A large negative indent hides the text of an icon button or an image link on purpose.
-    const shown = parseFloat(styleOf(el).textIndent) > -900 && !iconLabel(el) ? glyphs : glyphs.filter(rect => {
+    const indented = parseFloat(styleOf(el).textIndent) <= -900 || iconLabel(el);
+    const shown = glyphs.filter(rect => {
       const painted = clippedRect(rect, context.clips, el, true);
-      return painted.left < painted.right;
+      return !(indented && painted.left >= painted.right) && !context.clips.some(clip => otherState(clip, rect));
     });
     // A list hides the separator at the start of each line on purpose, when the separator is completely outside.
     const marks = (generated ?? []).length > 0 && generatedTextStyles(el).every(({ text }) => /^[\s|\/·•,;:‐-―›»→>]+$/.test(text)) ? new Set(generated) : null;
@@ -1763,13 +1774,15 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // A small image can sit beside the text, such as the arrow of a select.
   const imageBeside = (node: Element, style: CSSStyleDeclaration, rects: Bounds[]) => {
     // An inline svg without a background size keeps its own width.
+    // A list of images can end with empty ones. The values of the first image are then the first in each list.
+    const first = (value: string) => value.split(', ')[0];
     const own = style.backgroundSize === 'auto' ? style.backgroundImage.match(/^url\("data:image\/svg\+xml[^>]*?\swidth=\\?['"]([\d.]+)(?:px)?\\?['"]/)?.[1] : undefined;
-    const width = parseFloat(own ?? style.backgroundSize), images = own ? '' : style.backgroundImage;
-    if (/,(?![^(]*\))/.test(images) || style.backgroundRepeat !== 'no-repeat' || !own && !/^[\d.]+px\b/.test(style.backgroundSize) || style.backgroundOrigin !== 'padding-box') return false;
+    const width = parseFloat(own ?? style.backgroundSize), images = own ? '' : style.backgroundImage.replace(/(?:, none)+$/, '');
+    if (/,(?![^(]*\))/.test(images) || first(style.backgroundRepeat) !== 'no-repeat' || !own && !/^[\d.]+px\b/.test(style.backgroundSize) || first(style.backgroundOrigin) !== 'padding-box') return false;
     // A fixed image of the page keeps its place in the window.
-    const fixed = style.backgroundAttachment === 'fixed' && (node === document.body || node === document.documentElement);
-    if (!fixed && style.backgroundAttachment !== 'scroll') return false;
-    const area = fixed ? viewport : clientBounds(node), free = area.right - area.left - width, position = style.backgroundPositionX;
+    const fixed = first(style.backgroundAttachment) === 'fixed' && (node === document.body || node === document.documentElement);
+    if (!fixed && first(style.backgroundAttachment) !== 'scroll') return false;
+    const area = fixed ? viewport : clientBounds(node), free = area.right - area.left - width, position = first(style.backgroundPositionX);
     const end = position.match(/^(?:right |calc\(100% - )([\d.]+)px\)?$/), share = position.match(/^([\d.]+)%$/), start = position.match(/^([\d.]+)px$/);
     if (!end && !share && !start) return false;
     const left = area.left + (end ? free - Number(end[1]) : share ? free * Number(share[1]) / 100 : Number(start![1]));
@@ -2280,6 +2293,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       // Text in an empty clip or a transparent color is not shown. A gradient or a shadow can still draw transparent text.
       const paint = styleOf(el);
       if (clippedAway(el) || !el.matches('input, textarea, select') && clearColor(paint.webkitTextFillColor || paint.color) && !paint.backgroundClip.includes('text') && paint.textShadow === 'none' && parseFloat(paint.webkitTextStrokeWidth) === 0) continue;
+      // A skip link that waits above the page comes into view on focus. Its background there is not known now.
+      if (layered && waitingSkipLink(el)) continue;
       const check = [...node.any, ...node.all, ...node.none].find(check => check.id === 'color-contrast');
       const data = { ...check?.data };
       let required = requiredContrast(el, styleOf(el));
@@ -2323,7 +2338,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (status === 'unresolved' && !unsteady.has(el)) {
         // axe does not measure text that shares its place with another box, also when that box is transparent.
         let known: ReturnType<typeof layeredColors> = null;
-        try { known = gradientText(el, required) ?? shadowedText(el, required) ?? layeredColors(el, (el instanceof HTMLInputElement ? /^(?:elmPartially|bgImage$|pseudoContent|bgOverlap)/ : /^(?:elmPartially|bgImage$|imgNode|pseudoContent)/).test(data.messageKey ?? '') || data.messageKey === 'bgOverlap' && alone(el), required) ?? panelText(el, required); } catch { /* An unparsed color stays unresolved. */ }
+        try { known = gradientText(el, required) ?? shadowedText(el, required) ?? layeredColors(el, (el instanceof HTMLInputElement ? /^(?:elmPartially|bgImage$|pseudoContent|bgOverlap|nonBmp)/ : /^(?:elmPartially|bgImage$|imgNode|pseudoContent|nonBmp)/).test(data.messageKey ?? '') || data.messageKey === 'bgOverlap' && alone(el), required) ?? panelText(el, required); } catch { /* An unparsed color stays unresolved. */ }
         if (known && Number.isFinite(known.ratio)) {
           if (known.ratio < required) reportContrast(el, 'failed', { expectedContrastRatio: `${required}:1`, contrastRatio: Math.floor(known.ratio * 100) / 100, fgColor: known.foreground, bgColor: known.background });
           continue;
@@ -2354,7 +2369,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (nodeStyle.backdropFilter !== 'none' && !covered) repainted = true;
     }
     // A fixed layer is behind each part of the page in turn. The first screen shows if it changes the result of text that passed.
-    const layered = !repainted && rects.some(rect => rect.top < innerHeight) && apart(el, rects);
+    const layered = !repainted && rects.some(rect => rect.top < innerHeight) && !waitingSkipLink(el) && apart(el, rects);
     if (!repainted && !layered) continue;
     axeReported.add(el);
     const symbol = symbols(ownText(el)) && !el.matches('input, textarea, select');
