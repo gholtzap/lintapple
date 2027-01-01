@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/acteng/atip",
+ "commit": "3d34b92b1702e14ac1800e9f316b00d59c5c8d7e",
+ "site": "atip",
+ "base": "/atip",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/atip/",
+  "/atip/infrastructure-taxonomy-crossings/privacy.html",
+  "/atip/update-svelte-maplibre/privacy.html",
+  "/atip/update-svelte-maplibre/local_storage.html",
+  "/atip/infrastructure-taxonomy/",
+  "/atip/infrastructure-taxonomy-crossings/files.html"
+ ]
+}

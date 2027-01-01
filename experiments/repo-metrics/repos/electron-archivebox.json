@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/ArchiveBox/electron-archivebox",
+ "commit": "94f3a6d122e4202b628e269817f15b3f12bfaf6b",
+ "site": "electron-archivebox",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/screenshots/"
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/buqiyuan/vue3-antdv-admin",
+ "commit": "45c4c5050297ad25fd9b5bc0ad22fd29b77f2524",
+ "site": "vue3-antdv-admin",
+ "base": "/vue3-antdv-admin",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/vue3-antdv-admin/"
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/mourner/rbush",
+ "commit": "39bf2b1a3098fd90a3fd6a789f580f1892d9b0ad",
+ "site": "rbush",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/viz/viz-cluster.html",
+  "/viz/viz-uniform.html"
+ ]
+}

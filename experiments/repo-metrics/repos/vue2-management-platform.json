@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/suweiteng/vue2-management-platform",
+ "commit": "8f7ea867e2c3acf791153ce40ff71f1ab6eaa505",
+ "site": "vue2-management-platform",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

@@ -1,0 +1,15 @@
+{
+ "url": "https://github.com/jejacks0n/mercury",
+ "commit": "5ac8f44586dea61c3a67ae2ff6a230da2f6d30c7",
+ "site": "mercury",
+ "base": "/mercury",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/mercury/",
+  "/mercury/walkthrough/",
+  "/mercury/documentation/",
+  "/mercury/downloads/"
+ ]
+}

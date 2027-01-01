@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/alexeisavca/keyframes.js",
+ "commit": "8d981dc1c73b3f8d110e007d85603173cb22dbc9",
+ "site": "keyframes.js",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

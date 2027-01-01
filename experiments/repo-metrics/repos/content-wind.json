@@ -1,0 +1,15 @@
+{
+ "url": "https://github.com/atinux/content-wind",
+ "commit": "4e7f37ee2961d816893c4fb20b709241144d25a9",
+ "site": "content-wind",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/200.html",
+  "/about/"
+ ]
+}
