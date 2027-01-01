@@ -126,6 +126,7 @@
     "regression-readonly-engine.test.js": 1242,
     "regression-reflected-references.test.js": 1887,
     "regression-removed-elements.test.js": 1965,
+    "regression-removed-fade.test.js": 2500,
     "regression-rendered-font-family.test.js": 622,
     "regression-rendered-font-size.test.js": 2864,
     "regression-rendered-numeric-alignment.test.js": 1910,

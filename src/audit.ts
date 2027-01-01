@@ -1544,7 +1544,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     // Letters that join, such as in Arabic, have the same effect. The name of an icon has only ASCII letters. axe does not do this test on text with a private-use character.
     const text = Object.getOwnPropertyDescriptor(Node.prototype, 'nodeValue')!;
     const words = elements.flatMap(el => [...el.childNodes]).filter(node => node instanceof Text && /[^\P{L}\x00-\x7F]/u.test(node.data));
-    for (const node of words) Object.defineProperty(node, 'nodeValue', { configurable: true, get() { return `${text.get!.call(this)}\uE000`; }, set(value) { text.set!.call(this, value); } });
+    for (const node of words) Object.defineProperty(node, 'nodeValue', { configurable: true, get() { return `${text.get!.call(this)}\uE000`; }, set(value: string | null) { text.set!.call(this, value); } });
     for (const [box, place] of places) Object.defineProperties(box, { getBoundingClientRect: { configurable: true, value: () => place }, getClientRects: { configurable: true, value: () => [place] } });
     try {
       return await contrast.run(context, {
@@ -1618,7 +1618,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   for (let attempt = 0, checked = elements; attempt < 3; attempt++) {
     const fades = await settleOpacity(contrastResult.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => el.isConnected && !unsteady.has(el)));
     for (const [el, moving] of fades) if (moving) unsteady.add(el);
-    const include = [...new Set([...checked.filter(el => !el.isConnected).map(current), ...fades.keys()])].filter(el => el !== null).filter(el => !unsteady.has(el));
+    const include = [...new Set([...checked.filter(el => !el.isConnected).map(current), ...fades.keys()])].filter(el => el !== null).filter(el => el.isConnected && !unsteady.has(el)); // The page can remove an element while it fades.
     if (!include.length) break;
     setPlaces([...include.map(parent).filter(el => el !== null), ...include.flatMap(el => [el, ...descendants(el)])]);
     const again = await measure({ include });
