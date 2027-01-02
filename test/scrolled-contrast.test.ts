@@ -95,6 +95,8 @@ test('text-contrast gives one result for text that never stops fading', () => au
   { name: 'near its strongest moment', html: pulse(.3, .9, -.8), expected: [unresolved] },
   { name: 'readable at each moment', html: pulse(.7, 1, -2), expected: [] },
   { name: 'fade that starts from nothing', html: pulse(0, 1, -.8), expected: [unresolved] },
+  { name: 'pale at each moment', html: pulse(.5, 1, -.8).replace('color:#000', 'color:#999'), expected: [failed] },
+  { name: 'pale text in a fade that starts from nothing', html: pulse(0, 1, -2).replace('color:#000', 'color:#999'), expected: [failed] },
 ]));
 
 const nested = (outer: string, inner = '') => html('', `<svg width="200" height="60" role="img" aria-label="Orders"><rect width="200" height="60" fill="#fff"/><text x="10" y="30" font-size="14" fill="${outer}">All <tspan ${inner}>orders</tspan></text></svg>`);

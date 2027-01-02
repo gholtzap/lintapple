@@ -308,7 +308,7 @@ export function createVisibility() {
   // Text that never stops fading looks different at each moment. Hold it at one moment, so each check gives the same result.
   // Use its faintest visible moment. Text that shows completely for more than half of the time is readable then, so use that moment.
   const holdFades = () => {
-    const held: { animation: Animation; target: Element; time: CSSNumberish; rate: number; shown: boolean }[] = [], moment = new Map<string, { at: number | null; shown: boolean }>();
+    const held: { animation: Animation; target: Element; time: CSSNumberish; rate: number; shown: boolean; at: CSSNumberish; best: CSSNumberish }[] = [], moment = new Map<string, { at: number | null; best: number; shown: boolean }>();
     for (const animation of document.getAnimations()) {
       const { effect, currentTime: time, playbackRate: rate } = animation, target = effect instanceof KeyframeEffect ? effect.target : null;
       if (!(effect instanceof KeyframeEffect) || !target || effect.pseudoElement || time === null || animation.playState !== 'running' || animation.timeline !== document.timeline || !target.textContent?.trim()) continue;
@@ -322,13 +322,15 @@ export function createVisibility() {
         const start = delay + duration * Math.ceil(Math.max(0, -delay) / duration);
         const moments = Array.from({ length: 20 }, (_, index) => start + duration * index / 20).map(at => { animation.currentTime = at; return { at, opacity: parseFloat(getComputedStyle(target).opacity) }; });
         const full = moments.filter(({ opacity }) => opacity >= .99), shown = full.length > moments.length / 2;
-        moment.set(key, { at: (shown ? full[full.length >> 1] : moments.filter(({ opacity }) => opacity >= .1).sort((a, b) => a.opacity - b.opacity)[0])?.at ?? null, shown });
+        moment.set(key, { at: (shown ? full[full.length >> 1] : moments.filter(({ opacity }) => opacity >= .1).sort((a, b) => a.opacity - b.opacity)[0])?.at ?? null, best: moments.reduce((a, b) => b.opacity > a.opacity ? b : a).at, shown });
       }
-      const { at, shown } = moment.get(key)!;
+      const { at, best, shown } = moment.get(key)!;
       animation.currentTime = at ?? time;
-      held.push({ animation, target, time, rate, shown });
+      held.push({ animation, target, time, rate, shown, at: at ?? time, best });
     }
-    return { targets: held.filter(({ shown }) => !shown).map(({ target }) => target), release: (all: boolean) => { for (const entry of held.splice(0)) { if (entry.shown && !all) { held.push(entry); continue; } entry.animation.playbackRate = entry.rate; entry.animation.currentTime = entry.time; } } };
+    // Text that is not readable at its strongest moment is never readable.
+    const strongest = (on: boolean) => { for (const { animation, shown, at, best } of held) if (!shown) animation.currentTime = on ? best : at; };
+    return { strongest, targets: held.filter(({ shown }) => !shown).map(({ target }) => target), release: (all: boolean) => { for (const entry of held.splice(0)) { if (entry.shown && !all) { held.push(entry); continue; } entry.animation.playbackRate = entry.rate; entry.animation.currentTime = entry.time; } } };
   };
   return { holdFades, visuallyHidden, clippedAway, opacityOf, settleOpacity, copies, openModals, guardsFocus, identityFilter, parent, closest, composedContains, descendants, renderedChildNodes, selector, resolveSelector, textNodeRects, textRects, ownTextNodes, ownTextRects, renderedTextRects, measureGeneratedText, generatedTextRects, visible, hasRenderedText, hasVisibleContent, generatedTextStyles, scopeRoots, modalLayer, floatingLayer, linePoints };
 }

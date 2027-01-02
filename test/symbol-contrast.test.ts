@@ -41,6 +41,16 @@ test('text contrast measures a faded symbol on the card below it', () => auditCa
   { name: 'dark symbol on a light card', html: corner('#eee', '#000'), expected: [] },
 ]));
 
+// The link to the note is beside the box of the note. The box cuts it.
+const noteLink = (place: string) => html(`body{background:#fff;padding:0 40px}.note{position:relative;overflow:auto;width:240px;height:60px;background:#fbe9e9}.note div{height:200px}.self{position:absolute;${place};color:#bbb;opacity:.5}.self::before{content:"¶"}`, '<div class="note"><div>Check the order.</div><a class="self" href="#note" aria-label="Link to this note"></a></div>');
+test('text contrast skips a symbol that no scroll brings into view', () => auditCases('symbol-before-scroll-region', 'text-contrast', [
+  { name: 'symbol to the left of the box', html: noteLink('left:-30px;top:0'), expected: [] },
+  { name: 'link that is wider than its symbol', html: noteLink('left:-22px;top:0;width:30px;text-align:center'), expected: [] },
+  { name: 'symbol below the visible part', html: noteLink('left:8px;top:150px'), expected: ['failed'] },
+  { name: 'symbol above the view of a region in another region', html: html('body{margin:0;background:#fff}.outer{overflow:auto;height:200px}.inner{overflow:auto;height:200px}.inner div{height:600px}a{color:#ccc}a::before{content:"★"}', '<div class="outer"><div class="inner"><a href="#save" aria-label="Save"></a><div>Orders</div></div></div><script>document.querySelector(".inner").scrollTop=100</script>'), expected: ['failed'] },
+  { name: 'symbol in a region that runs from right to left', html: noteLink('left:-30px;top:0').replace('class="note"', 'class="note" dir="rtl"'), expected: ['failed'] },
+]));
+
 test('text contrast measures a symbol that a style rule adds to a button with a title', () => auditCases('titled-sort-symbol', 'text-contrast', [
   { name: 'faint sort arrow', html: html('body{background:#fff}button{border:0;background:none;color:#222;font:16px/1.5 system-ui}button::after{content:" ↕";color:#bbb}', '<button title="Sort by date">Date</button>'), expected: ['failed'] },
 ]));

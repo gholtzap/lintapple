@@ -183,7 +183,7 @@ async function auditPage(page: Page | Frame, policy: Policy, options: PageCheckO
     await waitForSlides(page);
     fades = await page.evaluateHandle(tools => tools.createVisibility().holdFades(), tools);
     const result = await page.evaluate(async ({ fades, tools, ...input }) => {
-      try { return await tools.audit({ ...input, contrast: tools.contrast, accessibility: tools.accessibility, format: tools.format, visibility: tools.createVisibility(), fades: fades.targets }); }
+      try { return await tools.audit({ ...input, contrast: tools.contrast, accessibility: tools.accessibility, format: tools.format, visibility: tools.createVisibility(), fades: fades.targets, strongest: fades.strongest }); }
       finally { fades.release(false); }
     },
       { tools, fades, policy, svgContrast, textOverlaps, options });

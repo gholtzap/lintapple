@@ -186,4 +186,4 @@ export interface AxeEngine {
 }
 export interface AccessibilityInput { elements: Element[]; controls: Element[]; visible: Visibility['visible']; hasVisibleContent: Visibility['hasVisibleContent']; parent: Visibility['parent']; descendants: Visibility['descendants']; generatedTextStyles: Visibility['generatedTextStyles']; openModals: Visibility['openModals']; guardsFocus: Visibility['guardsFocus']; add: AddFinding; engine: AxeEngine }
 export interface PageTools { contrast: AxeEngine; accessibility: typeof auditAccessibility; format: typeof finding; createVisibility: typeof createVisibility; audit: typeof audit }
-export interface AuditInput { policy: Policy; contrast: AxeEngine; accessibility: typeof auditAccessibility; format: typeof finding; visibility: Visibility; svgContrast?: SvgContrast[]; textOverlaps?: TextOverlap[]; fades?: Element[] }
+export interface AuditInput { policy: Policy; contrast: AxeEngine; accessibility: typeof auditAccessibility; format: typeof finding; visibility: Visibility; svgContrast?: SvgContrast[]; textOverlaps?: TextOverlap[]; fades?: Element[]; strongest?: (on: boolean) => void }

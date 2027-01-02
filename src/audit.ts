@@ -2,7 +2,7 @@ import type { AuditInput, PageReport, Finding, SuppressedFinding, AddFinding, Ru
 type Bounds = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
 interface Clip { element: Element; bounds: Bounds; x: boolean; y: boolean }
 // Runs in the browser. Use one report shape for all design rules.
-export async function audit({ policy, contrast, accessibility, format, visibility, svgContrast = [], textOverlaps = [], fades = [], options }: AuditInput & { options?: PageCheckOptions }): Promise<Omit<PageReport, 'frameCoverage'>> {
+export async function audit({ policy, contrast, accessibility, format, visibility, svgContrast = [], textOverlaps = [], fades = [], strongest, options }: AuditInput & { options?: PageCheckOptions }): Promise<Omit<PageReport, 'frameCoverage'>> {
   for (const rule of [...policy.typeRules, ...policy.controlSizeRules, ...policy.iconSizeRules, ...policy.exceptions]) document.querySelector(rule.selector);
   for (const rule of policy.controlGapRules) document.querySelector(rule.selector);
   for (const container of policy.controlContainers) document.querySelector(container);
@@ -1838,6 +1838,18 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     contrastResult.violations.push(...again.violations); contrastResult.incomplete.push(...again.incomplete);
     checked = include;
   }
+  // Text that also fails at its strongest moment is never readable. Report the contrast of that moment.
+  const pulsing = [...unsteady].filter(el => el.isConnected && fades.some(target => composedContains(target, el)));
+  if (strongest && pulsing.length) {
+    strongest(true);
+    try {
+      const best = await measure({ include: pulsing }), failing = new Set(best.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => pulsing.includes(el)));
+      for (const el of failing) unsteady.delete(el);
+      for (const result of contrastResult.violations) result.nodes = result.nodes.filter(node => !failing.has(node.element));
+      for (const result of best.violations) result.nodes = result.nodes.filter(node => failing.has(node.element));
+      contrastResult.violations.push(...best.violations);
+    } finally { strongest(false); }
+  }
   // The remaining checks use the elements that are still present.
   const known = new Set(elements);
   const present = [...new Set(elements.map(current))].filter(el => el !== null).filter(el => known.has(el) || visible(el));
@@ -2649,8 +2661,19 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       ].filter(({ style }) => style.display !== 'none' && style.visibility === 'visible' && parseFloat(style.opacity) > 0 && parseFloat(style.fontSize) > 0);
       if (!pseudos.length) continue;
       // A box can cut all of the generated text. Text in a scroll region can come into view.
-      const lines = [...el.getClientRects()], context = contextFor(el);
-      const scrollable = context.ancestors.some(node => scrolls(node, 'X') || scrolls(node, 'Y'));
+      // The box of a link can be wider than its symbol, so use the place of the symbol when it is known.
+      const places = pseudos.every(({ pseudo }) => pseudo === '::before' || pseudo === '::after') ? generatedTextRects(el) : null;
+      const lines = places?.length ? places : [...el.getClientRects()], context = contextFor(el);
+      // A scroll region cuts the text before its start, and a user cannot scroll to it. A region that runs the other way can show this text.
+      const unreachable = (node: Element) => {
+        const { direction, writingMode, flexDirection, flexWrap } = styleOf(node);
+        if (direction !== 'ltr' || writingMode !== 'horizontal-tb' || `${flexDirection} ${flexWrap}`.includes('reverse')) return false;
+        const { left, top } = clientBounds(node);
+        return lines.every(line => node.scrollLeft === 0 && line.right <= left || node.scrollTop === 0 && line.bottom <= top);
+      };
+      // The nearest region moves the text inside each region around it.
+      const scrollable = context.ancestors.find(node => scrolls(node, 'X') || scrolls(node, 'Y'));
+      if (lines.length && !textRects(el).length && scrollable && unreachable(scrollable)) continue;
       if (!scrollable && lines.length && !textRects(el).length && lines.every(line => { const shown = clippedRect(line, context.clips, el, true); return shown.left >= shown.right || shown.top >= shown.bottom; })) continue;
       // Opacity fades only the text, when no box inside the faded group paints a background.
       let effects = false, opacity = 1, painting = false, faded: Element | null = null;
