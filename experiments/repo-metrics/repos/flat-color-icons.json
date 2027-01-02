@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/icons8/flat-color-icons",
+ "commit": "089b1c77567c173ead13c6b2d2e616082f452218",
+ "site": "flat-color-icons",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

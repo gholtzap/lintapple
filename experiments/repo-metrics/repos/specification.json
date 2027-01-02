@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/solid/specification",
+ "commit": "b737b65584d414968bc3b9d6bdb0284a95f33886",
+ "site": "specification",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/forms/",
+  "/wac/",
+  "/main/",
+  "/footprints/",
+  "/pod-management/"
+ ]
+}

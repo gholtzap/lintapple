@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/brunnolou/react-morph",
+ "commit": "ff54f00bd8d8d49bad87df3fb56fef463224e5ae",
+ "site": "react-morph",
+ "base": "/react-morph",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/react-morph/"
+ ]
+}

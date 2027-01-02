@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/euvl/vue-js-modal",
+ "commit": "c26683fe60051e1cc5257f17c255455438c45567",
+ "site": "vue-js-modal",
+ "base": "/vue-js-modal",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/vue-js-modal/",
+  "/vue-js-modal/Intro.html",
+  "/vue-js-modal/Other.html",
+  "/vue-js-modal/Slots.html",
+  "/vue-js-modal/Examples.html",
+  "/vue-js-modal/Properties.html"
+ ]
+}

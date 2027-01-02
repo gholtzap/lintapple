@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/asmyshlyaev177/react-horizontal-scrolling-menu",
+ "commit": "09d7bc8ffb51c60e984d2a5067ce7ff702637e66",
+ "site": "react-horizontal-scrolling-menu",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/iframe.html"
+ ]
+}

@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/ZestfulNation/vue-hotel-datepicker",
+ "commit": "8cbc7af26bed629cebad2c7c4dfea0c88c567984",
+ "site": "vue-hotel-datepicker",
+ "base": "/vue-hotel-datepicker",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/vue-hotel-datepicker/",
+  "/vue-hotel-datepicker/docs/"
+ ]
+}

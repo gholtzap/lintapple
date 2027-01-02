@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/ros-industrial/ros2_i_training",
+ "commit": "b9baa4e99b73e4e002814dd37b59d72d1f8b8c82",
+ "site": "ros2_i_training",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/robots/manipulators-user-guide/micro_ros.html",
+  "/_source/getting_started/docker.html",
+  "/manipulators/09_tesseract.html",
+  "/slides/Basics/source/ros2_control.html",
+  "/manipulators/08_moveit.html"
+ ]
+}
