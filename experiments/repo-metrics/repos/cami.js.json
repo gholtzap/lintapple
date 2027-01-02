@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/kennyfrc/cami.js",
+ "commit": "4435eaafb9505e92ac8ac9c20c7a7f9330994fac",
+ "site": "cami.js",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/features/features/",
+  "/tutorials/first-island/",
+  "/learn_by_example/todo_list_simple/",
+  "/how-to/async-ui/",
+  "/features/async_state_management/"
+ ]
+}

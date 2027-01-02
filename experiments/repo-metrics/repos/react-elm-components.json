@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/cultureamp/react-elm-components",
+ "commit": "1bf343dbc46db6cb4f55b7841ac8a4b7e3df3978",
+ "site": "react-elm-components",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

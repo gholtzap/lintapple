@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/pdsuwwz/chatgpt-vue3-light-mvp",
+ "commit": "5a6f3d03bceefdcc99f57ef4c98444c71f6e0909",
+ "site": "chatgpt-vue3-light-mvp",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

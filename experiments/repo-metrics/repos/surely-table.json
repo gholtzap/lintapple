@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/surely-vue/surely-table",
+ "commit": "c1be45bc4c79e69e762b59b7b3cfad57e0310773",
+ "site": "surely-table",
+ "base": "/surely-table",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/surely-table/",
+  "/surely-table/doc/edit/",
+  "/surely-table/test/",
+  "/surely-table/doc/export/",
+  "/surely-table/doc/dragable/",
+  "/surely-table/doc/tree/"
+ ]
+}

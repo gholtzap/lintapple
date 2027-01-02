@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/DevExpress/devextreme-angular-template",
+ "commit": "2fa0794d58d64b90cc86c3169a69a4582769a9f8",
+ "site": "devextreme-angular-template",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

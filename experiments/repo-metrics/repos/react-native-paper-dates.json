@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/web-ridge/react-native-paper-dates",
+ "commit": "698612d99a5e2359a1db020b02892860928cbd39",
+ "site": "react-native-paper-dates",
+ "base": "/react-native-paper-dates",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/react-native-paper-dates/",
+  "/react-native-paper-dates/guide/date-picker/range-date-picker.html",
+  "/react-native-paper-dates/guide/showcase.html",
+  "/react-native-paper-dates/guide/time-picker.html",
+  "/react-native-paper-dates/guide/installation.html",
+  "/react-native-paper-dates/guide/date-picker/input-date-picker.html"
+ ]
+}

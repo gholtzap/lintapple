@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/vincentarelbundock/modelsummary",
+ "commit": "62181d3aae8b655af3e2e58a86523fb2df2e6c4c",
+ "site": "modelsummary",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/reference/map_estimates.html",
+  "/dev/reference/Var.html",
+  "/reference/Percent.html",
+  "/reference/P75.html",
+  "/reference/get_vcov.html"
+ ]
+}

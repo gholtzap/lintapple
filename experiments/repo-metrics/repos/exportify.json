@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/watsonbox/exportify",
+ "commit": "48db98bab78c7b258800bb45242e00bb3cdbb1bb",
+ "site": "exportify",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

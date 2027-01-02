@@ -1,0 +1,14 @@
+{
+  "url": "https://github.com/OneKeyHQ/hardware-js-sdk",
+  "commit": "bbc9cfc6c063b44d80bf54737f72046e3e4c8eb3",
+  "site": "hardware-js-sdk",
+  "base": "",
+  "schemes": [
+    "light"
+  ],
+  "routes": [
+    "/expo-playground/",
+    "/expo-example/commits/459dc95/",
+    "/expo-example/"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/sapegin/tamia",
+ "commit": "2e73bd52d1e2a6387c215db31a70e94623de538d",
+ "site": "tamia",
+ "base": "/tamia",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/tamia/",
+  "/tamia/spacing/",
+  "/tamia/fonts/",
+  "/tamia/radii/",
+  "/tamia/playground/typography/",
+  "/tamia/text-styles/"
+ ]
+}

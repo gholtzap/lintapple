@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/w3c/wai-wcag-em-report-tool",
+ "commit": "4b0d8ebf92f44dcb8855b2c2bbc85b1850036592",
+ "site": "wai-wcag-em-report-tool",
+ "base": "/WAI/eval/report-tool",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/WAI/eval/report-tool/"
+ ]
+}

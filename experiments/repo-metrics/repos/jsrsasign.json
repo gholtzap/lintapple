@@ -1,0 +1,15 @@
+{
+  "url": "https://github.com/kjur/jsrsasign",
+  "commit": "0da653f48c4793c7978ae5bc810221803f817f0b",
+  "site": "jsrsasign",
+  "base": "",
+  "schemes": [
+    "light"
+  ],
+  "routes": [
+    "/",
+    "/api/symbols/KJUR.asn1.tsp.html",
+    "/api/symbols/KJUR.asn1.x509.OCSPNonce.html",
+    "/api/symbols/KJUR.asn1.tsp.Accuracy.html"
+  ]
+}
