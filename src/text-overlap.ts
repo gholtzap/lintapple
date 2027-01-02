@@ -62,7 +62,9 @@ async function findPairs(page: Page, tools: JSHandle<TextTools>, capture: (clip:
       if (!clip) continue;
       const container = block(el), modal = closest(el, 'dialog:modal, [aria-modal="true"]') ?? layers.find(layer => layer.contains(el)) ?? null;
       // A block without width waits for its layout. A carousel can stack all its slides before its script runs.
-      if (container.getBoundingClientRect().width < 1) continue;
+      // In a box that has its width, a column without width is the final layout, and its text goes over the next column.
+      const around = parent(container);
+      if (container.getBoundingClientRect().width < 1 && !(around && around.getBoundingClientRect().width >= 1)) continue;
       for (const node of nodes) {
         range.selectNodeContents(node);
         for (const { left, top, right, bottom } of range.getClientRects()) {

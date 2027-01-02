@@ -257,7 +257,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   const placeholderStyle = (el: Element) => {
     if (!el.matches('input:placeholder-shown, textarea:placeholder-shown') || !el.getAttribute('placeholder')?.trim()) return null;
     const style = getComputedStyle(el, '::placeholder');
-    return style.display !== 'none' && style.visibility === 'visible' && parseFloat(style.opacity) > 0 && parseFloat(style.fontSize) > 0 ? style : null;
+    // A page can hide the placeholder with a transparent color and show its own text in the same place.
+    return style.display !== 'none' && style.visibility === 'visible' && parseFloat(style.opacity) > 0 && parseFloat(style.fontSize) > 0 && (!clearColor(style.webkitTextFillColor || style.color) || parseFloat(style.webkitTextStrokeWidth) > 0) ? style : null;
   };
   const hasTextMarker = (el: Element, style: CSSStyleDeclaration) => {
     if (style.display !== 'list-item') return false;
@@ -1475,14 +1476,22 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const chosen = list.querySelector('[role="option"][aria-selected="true"]')?.getBoundingClientRect();
     return !!chosen && chosen.height > 0 && chosen.top >= clip.bounds.top - 1 && chosen.bottom <= clip.bounds.bottom + 1;
   };
-  // A ribbon is a strip that goes past its parent by the same small distance on the left and the right. The end of the ribbon can go past the edge of the page. This cuts nothing when its text, images, and controls stay inside the parent.
+  // A ribbon is a strip that goes past its parent by the same small distance on the left and the right. The end of the ribbon can go past the edge of the page. This cuts nothing when its text, images, and controls stay inside the parent or the page.
   const ribbon = (el: Element) => {
     const around = parent(el);
     if (!around || !['static', 'relative'].includes(styleOf(el).position) || paintsNothing(el) || !el.textContent?.trim()) return false;
     const box = el.getBoundingClientRect(), outer = around.getBoundingClientRect(), left = outer.left - box.left, right = box.right - outer.right;
-    const cut = (rect: Bounds) => rect.left < outer.left - 1 || rect.right > outer.right + 1;
+    const cut = (rect: Bounds) => rect.left < Math.min(outer.left, viewport.left) - 1 || rect.right > Math.max(outer.right, viewport.right) + 1;
     return left > 1 && left <= 32 && Math.abs(left - right) <= 1 && ![el, ...descendants(el)].some(node => visible(node) && (textRects(node).some(cut) || (generatedTextRects(node) ?? []).some(cut) ||
       node.matches('a[href], button, input, select, textarea, img, svg, video, canvas, iframe') && cut(node.getBoundingClientRect())));
+  };
+  // A band that turns across a corner of the page has corners outside the page on purpose. The page cannot scroll there. This cuts nothing when its text and images stay in view.
+  const cornerBand = (el: Element) => {
+    const { transform, rotate } = styleOf(el), turn = new DOMMatrix(transform === 'none' ? '' : transform), angle = Math.abs(Math.atan2(turn.b, turn.a) * 180 / Math.PI + (rotate === 'none' ? 0 : parseFloat(rotate)));
+    if (!turn.is2D || !(Math.abs(angle % 90 - 45) <= 30)) return false;
+    const box = el.getBoundingClientRect(), shown = [el, ...descendants(el)].filter(visible), words = shown.flatMap(textRects);
+    const cut = (rect: Bounds) => rect.left < viewport.left - 1 || rect.right > viewport.right + 1 || rect.top < viewport.top - 1;
+    return box.top <= viewport.top && words.length > 0 && !words.some(cut) && !shown.some(node => node.matches('button, input, select, textarea, img, svg, video, canvas, iframe') && cut(node.getBoundingClientRect()));
   };
   // A bar that turns in 3D is nearer to the user, so the browser draws it larger than the window. The bar is fixed, so it does not make the page wider. This cuts nothing when its content stays in the window.
   const nearBar = (el: Element) => {
@@ -1559,6 +1568,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       for (const [edge] of ends) escaped.delete(edge);
       if (known && wider && reportedOverflow) reportedOverflow = Math.max(reportedOverflow, wider);
     }
+    const start = scrollEdge === 'right' ? 'left' : 'right';
+    if (escaped.has(start) && cornerBand(el)) { outsideEdges.set(el, new Map([...outsideEdges.get(el) ?? [], [start, escaped.get(start)!]])); escaped.delete(start); }
     const waiting = escaped.size > 0 && (emptyOutside(el) || closedDrawer(el));
     if (waiting) outsideEdges.set(el, new Map([...escaped.keys()].map(edge => [edge, Infinity])));
     if (escaped.size && !waiting && !visuallyHidden(el) && !waitingSkipLink(el)) {
