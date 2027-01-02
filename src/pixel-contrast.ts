@@ -18,7 +18,7 @@ interface Reported { selector: string; failed: boolean; ratio: number; foregroun
 
 // No capture starts after `until`. After `last`, the measurement stops.
 interface Limits { until: number; last: number }
-interface Result { index: number; status: 'passed' | 'failed' | 'thin' | 'moving' | 'behind' | 'absent' | 'unseen'; ratio: number; foreground: string; background: string }
+interface Result { index: number; status: 'passed' | 'failed' | 'thin' | 'moving' | 'behind' | 'absent' | 'unseen' | 'stale' | 'blank'; ratio: number; foreground: string; background: string }
 
 // The result of the work, or null when the work is not ready in time.
 async function before<Value>(time: number, work: Promise<Value>): Promise<Value | null> {
@@ -498,19 +498,19 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
   }, { selectors: pending.map(item => item.selector), required: pending.map(item => item.requiredContrastRatio!), reported, bandPixels, maximumBands, emptyPixels, longestSide });
   const results: Result[] = [];
   try {
-    const measureBand = async (band: number, clip: Clip, scale: number, late = false): Promise<Result[]> => {
+    const measureBand = async (band: number, clip: Clip, scale: number, late: boolean, slow: boolean): Promise<Result[]> => {
       const images: string[] = [];
       for (const paint of ['transparent', 'black', 'white', 'transparent']) {
         await state.evaluate((value, { band, paint }) => value.painter.paint(value.bands[band].targets.flatMap(value.refresh), paint, value.bands[band].targets.flatMap(({ root, field, soft }) => field || soft ? { root, selector: field || soft, glows: !!soft } : [])), { band, paint });
         // A page with large blurred layers can need seconds for one capture. Do not wait for a capture that is too late.
         // Without these results, the text stays unresolved. The other results of the page are kept.
-        if (late) await state.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+        if (late || slow) await state.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
         const started = performance.now(), image = await before(last, take(clip, scale));
         if (image === null) return [];
         images.push(image);
         if (images.length < 4 && 2 * performance.now() - started > last) return [];
       }
-      return state.evaluate(async (value, { band, images, scale, late }) => {
+      return state.evaluate(async (value, { band, images, scale, late, slow }) => {
         const { targets, clip } = value.bands[band];
         const { width, height, pixels } = await value.painter.decode(images);
         const [hidden, black, white, again] = pixels;
@@ -549,8 +549,12 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           type Sample = { ratio: number; foreground: number[]; background: number[] };
           const samples: Sample[] = [], around: Sample[] = [], drift: Sample[] = [];
           const known = new Map<number, Sample>();
-          // The black capture can still show the page before the paint. The text then has the color of its background.
-          const unpainted = (i: number) => Math.max(hidden[i], hidden[i + 1], hidden[i + 2]) > 40 && [0, 1, 2].every(channel => Math.abs(black[i + channel] - hidden[i + channel]) <= 4);
+          // A capture can still show the page before the paint. One of the two colors then changes a pixel that the other color did not change.
+          // White text on a white box below a dark layer also does not change. The slow captures show this correctly.
+          const unpainted = (i: number) => {
+            const channel = hidden[i] < hidden[i + 1] ? i : i + 1, behind = hidden[channel], lighter = white[channel] - behind, darker = behind - black[channel];
+            return lighter > 4 && darker <= 4 && lighter / Math.max(1, 255 - behind) * behind >= 16 || !slow && darker > 4 && lighter <= 4 && darker / behind * (255 - behind) >= 16;
+          };
           const painted = (i: number) => Math.min(white[i] - black[i], white[i + 1] - black[i + 1], white[i + 2] - black[i + 2]);
           const sampleOf = (data: Uint8ClampedArray, i: number) => {
             const key = data[i] << 16 | data[i + 1] << 8 | data[i + 2];
@@ -577,6 +581,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
               const change = Math.max(...[0, 1, 2].map(channel => Math.abs(hidden[i + channel] - again[i + channel])));
               if (change > 24) return [{ index: target.index, status: 'moving', ratio: 0, foreground: '', background: '' }];
               seen++;
+              if (unpainted(i)) stale++;
               // A slow background changes a few pixels a little. The other pixels give the result.
               const paint = painted(i);
               if (change > 4) {
@@ -588,7 +593,6 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
               if (paint <= 25 && !beside) continue;
               strongest = Math.max(strongest, paint);
               const sample = sampleOf(hidden, i);
-              if (!beside && unpainted(i)) stale++;
               (beside ? around : samples).push(sample);
               if (target.halo) {
                 const letter = `${line}:${Math.floor((x / scaleX + clip.x - rect.left) * 2 / (rect.bottom - rect.top))}`, count = shaded.get(letter) ?? [0, 0];
@@ -639,8 +643,8 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           if (target.tucked && !strongest && !samples.length && target.nodes.length && target.nodes.every(node => node.isConnected)) return unmeasured('passed');
           // The page created the text again between two captures.
           if (samples.length < 8 && target.renewed && scale === 1) return [{ index: target.index, status: 'moving', ratio: 0, foreground: '', background: '' }];
-          if (samples.length < 8) return [];
-          if (stale * 2 > samples.length) return [{ index: target.index, status: 'moving', ratio: 0, foreground: '', background: '' }];
+          if (stale >= 8 && stale * 20 > samples.length) return [{ index: target.index, status: 'stale', ratio: 0, foreground: '', background: '' }];
+          if (samples.length < 8) return [{ index: target.index, status: 'blank', ratio: 0, foreground: '', background: '' }];
           // Each still text has pixels beside its glyphs that do not change. Without them, the background moved between two captures and came back.
           if (!around.length && strongest >= 230 * target.opacity) { const [result] = onEachShade(); if (result.status !== 'moving') return [result]; }
           // Thin glyphs do not fill a pixel. The text is readable when it has enough contrast even if a pale layer gave it this strength.
@@ -697,7 +701,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           target.unclear = true;
           return scale === 1 ? unmeasured('thin') : [];
         });
-      }, { band, images, scale, late });
+      }, { band, images, scale, late, slow });
     };
     results.push(...(await state.evaluate(value => value.hidden)).map((index): Result => ({ index, status: 'passed', ratio: 0, foreground: '', background: '' })));
     const waiting = await state.evaluate(value => value.behind);
@@ -708,9 +712,20 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     // A large page has slow captures. A capture starts only when the slowest one before it also fits in the time that is left.
     let slowest = 0;
     const outOfTime = () => performance.now() > end || performance.now() + slowest * 1.25 > last + lastPart / 2;
-    const timed = async (...input: Parameters<typeof measureBand>) => {
-      const started = performance.now();
-      try { return await measureBand(...input); } finally { slowest = Math.max(slowest, performance.now() - started); }
+    const timed = async (band: number, clip: Clip, scale: number, late = false): Promise<Result[]> => {
+      const capture = async (slow: boolean) => {
+        const started = performance.now();
+        try { return await measureBand(band, clip, scale, late, slow); } finally { slowest = Math.max(slowest, performance.now() - started); }
+      };
+      let measured = await capture(false);
+      // On a busy computer, a capture can show the page before the last paint. Then look again after more frames. This is slow on a large page, so a few texts in the first capture wait for their larger capture.
+      // The first capture showed the text of a larger capture.
+      const stale = measured.filter(({ status }) => status === 'stale').length;
+      if ((scale > 1 ? stale || measured.some(({ status }) => status === 'blank') : stale && stale * 4 >= measured.length) && !outOfTime()) {
+        const again = await capture(true);
+        if (again.length) measured = again;
+      }
+      return measured.filter(({ status }) => status !== 'blank').map(result => result.status === 'stale' ? { ...result, status: 'moving' } : result);
     };
     // Text that is not visible now has the contrast of its own box when it comes into view.
     const seen = (result: Result): Result => result.status === 'unseen' ? { ...result, status: 'passed' } : result;
