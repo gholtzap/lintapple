@@ -355,3 +355,8 @@ test('text under a fixed column has the contrast of its own box', () => auditCas
   { name: 'pale text above text that is not visible', html: pinnedColumn('#222', '#fff', '#bbb', 'linear-gradient(#fff,#fff)', ['1200px']), expected: Array(4).fill('failed') },
   { name: 'text on a see-through box', html: pinnedColumn('#222', '#fff8'), expected: Array(8).fill('unresolved') },
 ]));
+
+// The heading starts above the page and ends after the right edge, and the cover is a drawing. The captures show no part of the heading.
+test('text-contrast accepts a heading that a cover hides', () => auditCases('covered-heading', 'text-contrast', [
+  { name: 'heading behind a cover', html: html('html{background:none}body{margin:0;min-height:1400px}main{position:fixed;inset:0 0 auto;height:400px}h1{position:absolute;margin:0;top:-60px;right:-40px;width:max-content;font:40px/60px Arial,sans-serif;color:#000}canvas{position:fixed;top:0;left:0;width:100%;height:100%}', '<main><h1>Make<br>wallpapers<br>for each day</h1></main><canvas></canvas><script>{const pen=document.querySelector("canvas").getContext("2d");pen.fillStyle="#e32030";pen.fillRect(0,0,300,150)}</script>'), expected: [] },
+]));
