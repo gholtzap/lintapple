@@ -2667,12 +2667,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       // A scroll region cuts the text before its start, and a user cannot scroll to it. A region that runs the other way can show this text.
       const unreachable = (node: Element) => {
         const { direction, writingMode, flexDirection, flexWrap } = styleOf(node);
-        if (!scrolls(node, 'X') && !scrolls(node, 'Y') || direction !== 'ltr' || writingMode !== 'horizontal-tb' || `${flexDirection} ${flexWrap}`.includes('reverse')) return false;
+        if (direction !== 'ltr' || writingMode !== 'horizontal-tb' || `${flexDirection} ${flexWrap}`.includes('reverse')) return false;
         const { left, top } = clientBounds(node);
         return lines.every(line => node.scrollLeft === 0 && line.right <= left || node.scrollTop === 0 && line.bottom <= top);
       };
-      if (lines.length && !textRects(el).length && context.ancestors.some(unreachable)) continue;
-      const scrollable = context.ancestors.some(node => scrolls(node, 'X') || scrolls(node, 'Y'));
+      // The nearest region moves the text inside each region around it.
+      const scrollable = context.ancestors.find(node => scrolls(node, 'X') || scrolls(node, 'Y'));
+      if (lines.length && !textRects(el).length && scrollable && unreachable(scrollable)) continue;
       if (!scrollable && lines.length && !textRects(el).length && lines.every(line => { const shown = clippedRect(line, context.clips, el, true); return shown.left >= shown.right || shown.top >= shown.bottom; })) continue;
       // Opacity fades only the text, when no box inside the faded group paints a background.
       let effects = false, opacity = 1, painting = false, faded: Element | null = null;

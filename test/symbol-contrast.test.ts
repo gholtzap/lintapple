@@ -47,6 +47,7 @@ test('text contrast skips a symbol that no scroll brings into view', () => audit
   { name: 'symbol to the left of the box', html: noteLink('left:-30px;top:0'), expected: [] },
   { name: 'link that is wider than its symbol', html: noteLink('left:-22px;top:0;width:30px;text-align:center'), expected: [] },
   { name: 'symbol below the visible part', html: noteLink('left:8px;top:150px'), expected: ['failed'] },
+  { name: 'symbol above the view of a region in another region', html: html('body{margin:0;background:#fff}.outer{overflow:auto;height:200px}.inner{overflow:auto;height:200px}.inner div{height:600px}a{color:#ccc}a::before{content:"★"}', '<div class="outer"><div class="inner"><a href="#save" aria-label="Save"></a><div>Orders</div></div></div><script>document.querySelector(".inner").scrollTop=100</script>'), expected: ['failed'] },
   { name: 'symbol in a region that runs from right to left', html: noteLink('left:-30px;top:0').replace('class="note"', 'class="note" dir="rtl"'), expected: ['failed'] },
 ]));
 
