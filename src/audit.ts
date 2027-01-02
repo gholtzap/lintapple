@@ -1595,9 +1595,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const glyphs = context.clips.some(clip => clip.y && rects.some(rect => outside(clip.bounds, rect, false, true).length)) ? [...textGlyphRects(el), ...(generated ?? [])] : rects;
     // A large negative indent hides the text of an icon button or an image link on purpose.
     const indented = parseFloat(styleOf(el).textIndent) <= -900 || iconLabel(el);
+    // A box with a picture, such as a logo, can also push its text out with its padding.
+    const pictured = context.clips.some(({ element }) => styleOf(element).backgroundImage.includes('url(') && element.textContent?.trim() === el.textContent?.trim()) &&
+      glyphs.every(rect => { const painted = clippedRect(rect, context.clips, el, true); return painted.left >= painted.right || painted.top >= painted.bottom; });
     const shown = glyphs.filter(rect => {
       const painted = clippedRect(rect, context.clips, el, true);
-      return !(indented && painted.left >= painted.right) && !context.clips.some(clip => otherState(clip, rect));
+      return !(indented && painted.left >= painted.right) && !pictured && !context.clips.some(clip => otherState(clip, rect));
     });
     // A list hides the separator at the start of each line on purpose, when the separator is completely outside.
     const marks = (generated ?? []).length > 0 && generatedTextStyles(el).every(({ text }) => /^[\s|\/·•,;:‐-―›»→>]+$/.test(text)) ? new Set(generated) : null;
@@ -1957,6 +1960,15 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   // The background behind one part of an element, when no other box paints there.
   const boxBackground = (el: Element, bounds: Bounds, inside = false) =>
     someNear(paintedNear([bounds]), node => meets(boxOf(node), bounds) && !node.contains(el) && (inside || !el.contains(node))) ? null : layeredBackground(el, [bounds]);
+  // A faded element can be on a box beside it, such as a card below the link in its corner.
+  const besideBackground = (behind: Element, bounds: Bounds, faded: Element) => {
+    const near = [...paintedNear([bounds])].filter(node => meets(boxOf(node), bounds) && !node.contains(behind) && !faded.contains(node));
+    if (!near.length) return layeredBackground(behind, [bounds]);
+    const [card] = near;
+    if (near.length > 1 || !behind.contains(card) || outside(boxOf(card), bounds, true, true).length || !(card.compareDocumentPosition(faded) & Node.DOCUMENT_POSITION_FOLLOWING)) return null;
+    for (let node: Element | null = card; node && node !== behind; node = parent(node)) if (styleOf(node).zIndex !== 'auto') return null;
+    return layeredBackground(card, [bounds]);
+  };
   // The place of a positioned label, such as the language name in the corner of a code block.
   const generatedBox = (el: Element, style: CSSStyleDeclaration): Bounds | null => {
     const { a, b, c, d } = transformFor(el);
@@ -2352,9 +2364,29 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
   };
   // A separator or an arrow beside text is decoration. A symbol that is the only content of a control, or that has a name, must reach 3:1.
   const symbols = (text: string) => !!text.trim() && !/[\p{L}\p{N}*]/u.test(text);
-  const namesSymbol = (el: Element) => {
+  // An icon font can draw one icon for a word, such as "help". The icon is as wide as one letter of the font.
+  const iconWords = new Map<string, boolean>();
+  let letterContext: CanvasRenderingContext2D | null = null;
+  const iconWord = (el: Element) => {
+    const word = ownText(el).trim();
+    if (!/^[a-z][a-z0-9_]+$/.test(word) || el.matches('input, textarea, select')) return false;
+    const { fontFamily, fontWeight, fontVariantLigatures } = styleOf(el), key = `${fontWeight} ${fontFamily} ${word}`;
+    if (fontVariantLigatures === 'none') return false;
+    let icon = iconWords.get(key);
+    if (icon === undefined) {
+      letterContext ??= document.createElement('canvas').getContext('2d')!;
+      letterContext.font = `${fontWeight} 30px ${fontFamily}`;
+      const width = letterContext.measureText(word).width, letters = [...word].reduce((sum, letter) => sum + letterContext!.measureText(letter).width, 0);
+      icon = width > 0 && width <= 45 && (letters === 0 || width < letters * .7);
+      iconWords.set(key, icon);
+    }
+    return icon;
+  };
+  const namesSymbol = (el: Element, named = true) => {
     const control = closest(el, 'a[href], button, summary, [role="button"], [role="link"], [role="tab"], [role^="menuitem"]');
-    return el.matches('[title], [aria-label], [role="img"]') || !!control && !/[\p{L}\p{N}*]/u.test(control.textContent ?? '');
+    // A symbol beside the words of its element is decoration.
+    const alone = (box: Element) => { const words = box.textContent?.trim() ?? ''; return !/[\p{L}\p{N}*]/u.test(words) || words === ownText(el).trim() && iconWord(el); };
+    return !!control && alone(control) || named && el.matches('[title], [aria-label], [role="img"]');
   };
   // axe skips symbols and empty fields. Their colors are measurable.
   const deferred: { el: Element; required: number }[] = [];
@@ -2473,6 +2505,12 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       }
       reportContrast(el, status, layered ? { expectedContrastRatio: `${required}:1` } : data, layered ? 'fixed and scrolling boxes share the place of the text' : unsteady.has(el) ? 'the opacity of the text keeps changing' : check?.message ?? node.failureSummary);
     }
+  }
+  // axe skips the words of an icon font.
+  for (const el of present) {
+    if (axeReported.has(el) || !(el instanceof HTMLElement) || !iconWord(el)) continue;
+    axeReported.add(el);
+    if (textRects(el).length && visible(el) && !visuallyHidden(el) && !el.closest(':disabled, [aria-disabled="true"]') && !cutAway(el) && namesSymbol(el, false)) deferred.push({ el, required: 3 });
   }
   // axe measures text colors before filters and blend modes repaint them.
   for (const el of present) {
@@ -2601,8 +2639,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       const style = styleOf(el);
       const ownColor = style.webkitTextFillColor || style.color;
       const pseudos = [
-        // Private-use characters are icon font glyphs, not text.
-        ...generatedTextStyles(el).filter(({ text }) => !/^[\s\uE000-\uF8FF\u{F0000}-\u{10FFFD}]*$/u.test(text) && (!symbols(text) || namesSymbol(el))).map(({ pseudo, style, text }) => ({ pseudo, style, symbol: symbols(text) })),
+        // Private characters are the icons of a font. They can also decorate a label, so only the icon of a control counts.
+        ...generatedTextStyles(el).filter(({ text }) => !!text.trim() && (!symbols(text) || namesSymbol(el, !/^[\s\uE000-\uF8FF\u{F0000}-\u{10FFFD}]*$/u.test(text)))).map(({ pseudo, style, text }) => ({ pseudo, style, symbol: symbols(text) })),
         // A marker without a letter or a number, such as an asterisk, is a bullet.
         ...(hasTextMarker(el, style) && !/^"[^"\p{L}\p{N}\\]*"$/u.test(getComputedStyle(el, '::marker').content) ? [{ pseudo: '::marker', style: getComputedStyle(el, '::marker'), symbol: false }] : []),
         ...(['block', 'list-item', 'inline-block', 'flow-root', 'table-cell', 'table-caption'].includes(style.display) && textRects(el).length ? ['::first-letter', '::first-line'] : [])
@@ -2616,6 +2654,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
       if (!scrollable && lines.length && !textRects(el).length && lines.every(line => { const shown = clippedRect(line, context.clips, el, true); return shown.left >= shown.right || shown.top >= shown.bottom; })) continue;
       // Opacity fades only the text, when no box inside the faded group paints a background.
       let effects = false, opacity = 1, painting = false, faded: Element | null = null;
+      const oneShadow = /^drop-shadow\((rgba?\([^)]*\))[^()]*\)$/, shade = oneShadow.exec(style.filter)?.[1];
       for (let node: Element | null = el; node; node = parent(node)) {
         const nodeStyle = styleOf(node);
         painting ||= paintsBackground(nodeStyle);
@@ -2624,7 +2663,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
           faded = node;
           if (painting || generatedPaints(el)) effects = true;
         }
-        if ( !identityFilter(nodeStyle.filter) || nodeStyle.backdropFilter !== 'none' || nodeStyle.mixBlendMode !== 'normal') effects = true;
+        if (!identityFilter(nodeStyle.filter) && !(node === el && oneShadow.test(nodeStyle.filter)) || nodeStyle.backdropFilter !== 'none' || nodeStyle.mixBlendMode !== 'normal') effects = true;
       }
       for (const { pseudo, style: textStyle, symbol } of pseudos) {
         const required = symbol ? 3 : requiredContrast(el, textStyle);
@@ -2650,7 +2689,8 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
             const behind = faded ? parent(faded) : box;
             if (!base && !positioned && box && behind) {
               const { left, right, top, bottom } = box.getBoundingClientRect(), marker = pseudo === '::marker' ? 2 * parseFloat(style.fontSize) : 0;
-              if (right > left && bottom > top) base = boxBackground(behind, { left: left - marker, right: right + marker, top, bottom });
+              const place = { left: left - marker, right: right + marker, top, bottom };
+              if (right > left && bottom > top) base = faded ? besideBackground(behind, place, faded) : boxBackground(behind, place);
             }
             if (!base && !faded && box === document.body && styleOf(document.documentElement).backgroundImage === 'none') {
               base = new color.Color().parseString(styleOf(document.documentElement).backgroundColor);
@@ -2667,6 +2707,13 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
           const ratio = color.getContrast(background, blended);
           if (!Number.isFinite(ratio)) { reportContrast(el, 'unresolved', data, 'pseudo-element text color could not be parsed', pseudo); continue; }
           const failure = { ...data, contrastRatio: Math.floor(ratio * 100) / 100, fgColor: blended.toHexString(), bgColor: background.toHexString() };
+          if (shade) {
+            // The color behind the glyphs is between the background and the shadow. The result is certain when both give the same one.
+            const shadow = new color.Color().parseString(shade), light = (value: Color) => value.getRelativeLuminance();
+            shadow.alpha *= opacity;
+            const shaded = color.flattenColors(shadow, background), side = (value: Color) => light(blended) > light(value);
+            if (own.alpha > 0 || side(shaded) !== side(background) || color.getContrast(shaded, blended) < required !== ratio < required) { reportContrast(el, 'unresolved', data, 'pseudo-element shadow needs review', pseudo); continue; }
+          }
           if (ratio < required) reportContrast(el, 'failed', failure, undefined, pseudo);
         } catch (error) { reportContrast(el, 'unresolved', data, `pseudo-element contrast calculation failed: ${error instanceof Error ? error.message : String(error)}`, pseudo); }
       }

@@ -10,6 +10,15 @@ test('content-clipping reports a cut element once', () => auditCases('one-clippi
 ]));
 
 const section = (css: string, attributes = '') => html(`.body{height:0;overflow:hidden}${css}`, `<div class="card"><h2>Delivery</h2><div class="body" ${attributes}><p>Orders arrive in two days.</p></div></div>`);
+// The padding of the logo pushes its text out of the box. A screen reader reads the text.
+const picture = 'url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%2240%22%3E%3Crect width=%22120%22 height=%2240%22 fill=%22%23c74634%22/%3E%3C/svg%3E")';
+const logo = (css: string, text = 'Acme') => html(`a{display:block;box-sizing:border-box;width:120px;height:40px;overflow:hidden;white-space:nowrap;line-height:20px;color:#fff;background:#c74634;${css}}`, `<a href="/">${text}</a>`);
+test('content-clipping skips the text of a logo that shows a picture', () => auditCases('logo-text', 'content-clipping', [
+  { name: 'text beside the picture', html: logo(`padding-left:120px;background-image:${picture}`), expected: [] },
+  { name: 'text below the picture', html: logo(`padding-top:40px;background-image:${picture}`), expected: [] },
+  { name: 'box without a picture', html: logo('padding-left:120px'), expected: ['failed'] },
+  { name: 'picture behind text with a cut line', html: logo(`background-image:${picture}`, 'Acme<br>Orders<br>Returns'), expected: ['failed'] },
+]));
 // The box shows an icon. Its text comes into view while the pointer is on the box.
 const feed = (rule: string, css = 'max-width:16px') => html(`div{width:300px}a{display:flex;gap:4px;overflow:hidden;white-space:nowrap;color:#234;${css}}i{flex:none;width:16px;height:16px;background:#c50}span{flex:none}${rule}`, '<div><a href="/feed"><i></i><span>Subscribe to comments</span></a></div>');
 test('content-clipping skips text that a box shows while the pointer is on it', () => auditCases('hover-text', 'content-clipping', [

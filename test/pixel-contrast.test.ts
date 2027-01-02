@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
-import { checkPage } from '../src/index.js';
+import { checkInteractions, checkPage } from '../src/index.js';
 import { finding } from '../src/report.js';
 import { measureTextContrast } from '../src/pixel-contrast.js';
 import { auditCases, html } from './audit-cases.js';
@@ -194,6 +194,31 @@ test('text-contrast measures text on a page that a filter changes', () => auditC
   { name: 'text that the filter makes paler', html: toned('contrast(3)', 'color:#7a7a7a', '#000'), expected: ['failed'] },
   { name: 'filter that makes black and white gray', html: toned('contrast(.4)', 'color:#345'), expected: ['unresolved'] },
   { name: 'see-through text', html: toned('contrast(1.2)', 'color:rgba(0,0,0,.8)'), expected: ['unresolved'] },
+]));
+
+test('a page check keeps its report when the captures reach the time limit', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(html('main{background:repeating-linear-gradient(45deg,#fff,#eee 8px);padding:24px}small{font-size:9px}', '<main><p>Orders are ready</p><small>Updated today</small><button id="save">Save</button></main>'));
+    // The check for text on text captures the page first. The captures for contrast then start late and end after the time limit.
+    let captures = 0;
+    const evaluateHandle = page.evaluateHandle.bind(page) as (...input: unknown[]) => Promise<unknown>;
+    Object.assign(page, { evaluateHandle: async (...input: unknown[]) => {
+      if (typeof input[0] === 'string' && input[0].startsWith('({ visibility:') && ++captures === 2) await new Promise(resolve => setTimeout(resolve, 6200));
+      return evaluateHandle(...input);
+    } });
+    const report = await checkInteractions(page, { states: [{ name: 'Saved', action: 'press', key: 'Enter', selector: '#save', ready: { selector: '#save' } }] }, {}, { timeout: 6000 });
+    assert.ok(report.findings.some(item => item.rule === 'font-size'));
+    assert.ok(report.findings.some(item => item.rule === 'text-contrast' && item.status === 'unresolved'));
+  } finally { await browser.close(); }
+});
+
+// A close button can fade its symbol and show it on hover.
+const faint = (opacity: number, color = '#000') => html(`body{background:#fff}button{border:0;padding:0;background:none;color:${color};font:700 21px/1 system-ui;opacity:${opacity}}`, '<button aria-label="Close"><span aria-hidden="true">×</span></button>');
+test('text-contrast measures a faint symbol of a button', () => auditCases('faint-symbol', 'text-contrast', [
+  { name: 'opacity of 20%', html: faint(.2), expected: ['failed'] },
+  { name: 'opacity of 10%', html: faint(.1), expected: ['unresolved'] },
 ]));
 
 // The shadows cut a gap in the underline beside each letter.

@@ -21,3 +21,43 @@ test('text contrast measures empty fields and list numbers', () => auditCases('f
   { name: 'numbers below a body that is one screen tall', html: html('html,body{height:100%;margin:0}body{background:#fff}div{height:890px}code{background:#eee}', '<div></div><ol><li><p>Run <code>npm test</code></p></li></ol>'), expected: [] },
   { name: 'faint numbers beside highlighted code', html: html('code{background:#eee}li::marker{color:#ccc}', '<ol><li><p>Run <code>npm test</code></p></li></ol>'), expected: ['failed'] },
 ]));
+
+// This small font draws one filled box for the word "help". It has only the letters e, h, l, and p.
+const iconFont = 'AAEAAAALAIAAAwAwR1NVQrEKtBIAAAC8AAAAVE9TLzJjZmNAAAABEAAAAGBjbWFwAPkBIAAAAXAAAABEZ2x5ZhbZMtIAAAG0AAAA2GhlYWRi/0QFAAACjAAAADZoaGVhB24DiwAAAsQAAAAkaG10eBdwAcIAAALoAAAAGGxvY2EA2ACiAAADAAAAAA5tYXhwAAgABgAAAxAAAAAgbmFtZQvYI54AAAMwAAAAwHBvc3T/uAAzAAAD8AAAACAAAQAAAAoAHgAsAAFERkxUAAgABAAAAAD//wABAAAAAWxpZ2EACAAAAAEAAAABAAQABAAAAAEACAABABYAAQAIAAEABAAFAAQAAQADAAQAAQABAAIABAPoAZAABQAAAooCWAAAAEsCigJYAAABXgAyAPoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVEVTVABAAGUAcAOE/5wAAAOEAGQAAAABAAAAAAH0ArwAAAAgAAQAAAABAAMAAQAAAAwABAA4AAAACgAIAAIAAgBlAGgAbABw//8AAABlAGgAbABw////nP+a/5f/lAABAAAAAAAAAAAAAAABADIAAAO2ArwAAwAAAQEBAQAyAAADhAAAAAACvAAA/UQAAAABAGQAAAOEArwAAwAAAQEBAQBkAAADIAAAAAACvAAA/UQAAAABAGQAAAOEArwAAwAAAQEBAQBkAAADIAAAAAACvAAA/UQAAAABAGQAAAOEArwAAwAAAQEBAQBkAAADIAAAAAACvAAA/UQAAAABAGQAAAOEArwAAwAAAQEBAQBkAAADIAAAAAACvAAA/UQAAAABAAD/nAPoA4QAAwAAAQEBAQAAAAAD6AAA/5wD6AAA/BgAAAABAAAAAQAA6SLIE18PPPUAAwPoAAAAAAAAAAAAAAAAAAAAAAAA/5wD6AOEAAAACAACAAAAAAAAAAEAAAOE/5wAAAPoAAAAAAPoAAEAAAAAAAAAAAAAAAAAAAAGA+gAMgPoAGQD6ABkA+gAZAPoAGQD6AAAAAAAEgAkADYASABaAGwAAAABAAAABgAEAAEAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAAABgBOAAMAAQQJAAEAFAAAAAMAAQQJAAIADgAUAAMAAQQJAAMAFAAiAAMAAQQJAAQAFAA2AAMAAQQJAAUAFgBKAAMAAQQJAAYAEgBgAFQAZQBzAHQAIABJAGMAbwBuAHMAUgBlAGcAdQBsAGEAcgBUAGUAcwB0ACAASQBjAG8AbgBzAFQAZQBzAHQAIABJAGMAbwBuAHMAVgBlAHIAcwBpAG8AbgAgADEALgAwAFQAZQBzAHQASQBjAG8AbgBzAAMAAAAAAAD/tQAyAAAAAQAAAAAAAAAAAAAAAAAAAAA=';
+const icon = (css: string, body: string) => html(`@font-face{font-family:"Test Icons";src:url(data:font/ttf;base64,${iconFont})}body{background:#fff}button{border:0;background:none;font:16px/1.5 system-ui}.icon{font:24px/1 "Test Icons";${css}}`, body);
+const only = '<button aria-label="Help"><span class="icon" aria-hidden="true">help</span></button>';
+test('text contrast measures the icon that an icon font draws for a word', () => auditCases('icon-word-contrast', 'text-contrast', [
+  { name: 'faint icon button', html: icon('color:#ccc', only), expected: ['failed'] },
+  { name: 'icon button above 3:1', html: icon('color:#888', only), expected: [] },
+  { name: 'faint icon beside text', html: icon('color:#ccc', '<button><span class="icon" aria-hidden="true">help</span> Help</button>'), expected: [] },
+  { name: 'faint icon in a disabled button', html: icon('color:#ccc', only.replace('<button', '<button disabled')), expected: [] },
+]));
+
+// The link is beside the card, and both are in one box.
+const corner = (card: string, color: string) => html(`body{background:#fff}.row{position:relative;width:260px;height:80px}.card{display:block;height:80px;background:${card}}.go{position:absolute;right:8px;top:24px;width:32px;height:32px;opacity:.5;color:${color}}.go::before{content:"→"}`, '<div class="row"><div class="card"></div><a class="go" href="/orders" aria-label="Orders"></a></div>');
+test('text contrast measures a faded symbol on the card below it', () => auditCases('faded-symbol-on-card', 'text-contrast', [
+  { name: 'light symbol on a dark card', html: corner('#123', '#fff'), expected: [] },
+  { name: 'dark symbol on a dark card', html: corner('#123', '#000'), expected: ['failed'] },
+  { name: 'dark symbol on a light card', html: corner('#eee', '#000'), expected: [] },
+]));
+
+test('text contrast measures a symbol that a style rule adds to a button with a title', () => auditCases('titled-sort-symbol', 'text-contrast', [
+  { name: 'faint sort arrow', html: html('body{background:#fff}button{border:0;background:none;color:#222;font:16px/1.5 system-ui}button::after{content:" ↕";color:#bbb}', '<button title="Sort by date">Date</button>'), expected: ['failed'] },
+]));
+
+// A soft shadow lies around the icon.
+const shadowed = (background: string, color: string, shadow: string) => html(`body{background:${background}}button{border:0;background:none;color:${color};font:16px/1.5 system-ui;filter:drop-shadow(0 0 2px ${shadow})}button::before{content:"\\2715"}`, '<button aria-label="Close"></button>');
+test('text contrast measures a symbol with a drop shadow when the shadow cannot change the result', () => auditCases('shadowed-symbol', 'text-contrast', [
+  { name: 'dark symbol on a dark page', html: shadowed('#171717', '#444', '#000'), expected: ['failed'] },
+  { name: 'light symbol on a dark page', html: shadowed('#171717', '#ddd', '#000'), expected: [] },
+  { name: 'light symbol on a light page', html: shadowed('#fff', '#ddd', '#000'), expected: ['unresolved'] },
+]));
+
+// The same character can come from a style rule. These fonts use private characters for their icons.
+const generated = (color: string, body: string) => html(`body{background:#fff}button{border:0;background:none;font:16px/1.5 system-ui}i::before{content:"\\e001";font-style:normal;color:${color}}`, body);
+test('text contrast measures a private character that is the only content of a control', () => auditCases('private-icon-contrast', 'text-contrast', [
+  { name: 'faint icon button', html: generated('#ccc', '<button aria-label="Close"><i aria-hidden="true"></i></button>'), expected: ['failed'] },
+  { name: 'icon button above 3:1', html: generated('#888', '<button aria-label="Close"><i aria-hidden="true"></i></button>'), expected: [] },
+  { name: 'faint icon beside text', html: generated('#ccc', '<button><i aria-hidden="true"></i> Close</button>'), expected: [] },
+  { name: 'faint icon beside the text of its element', html: generated('#ccc', '<p><i title="Opens in a new window">Order history</i></p>'), expected: [] },
+]));

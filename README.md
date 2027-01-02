@@ -239,7 +239,7 @@ The first rule that matches a group supplies its alignment and item selectors. N
 
 ## Text contrast of symbols and empty fields
 
-A symbol, such as `☆` or `✓`, must have a contrast of at least 3:1 when it is the only content of a control, or when it has a `title`, an `aria-label`, or `role="img"`. Other symbols are decoration, such as a separator or an arrow beside text. The check skips them and emoji. An empty field is checked with its text color. A transparent field is skipped.
+A symbol, such as `☆` or `✓`, must have a contrast of at least 3:1 when it is the only content of a control, or when it has a `title`, an `aria-label`, or `role="img"`. An icon font can draw an icon for a private character, or for a word such as `help`. The check measures such an icon when it is the only content of a control. Other symbols are decoration, such as a separator or an arrow beside text. The check skips them and emoji. An empty field is checked with its text color. A transparent field is skipped.
 
 The `control-state` check fails an `aria-label` on an empty element without a role, because a screen reader can skip it. It ignores the attribute when the element has text, because a screen reader reads this text.
 
@@ -273,7 +273,7 @@ A pattern can put small spots behind text. The text passes when less than 10% of
 
 A background can change color in an endless animation. The check measures the text on each color of this animation. It fails when the text is hard to read on one of them, and the finding gives the worst color.
 
-The backdrop of an open modal dialog changes the colors of the page behind it. The check measures this text as it looks after the dialog closes. It recognizes a modal `<dialog>` and an element with `role="dialog"` or `role="alertdialog"` and `aria-modal="true"`. It also recognizes a popup without these attributes, when its layer covers the window, dims the page, and has a button, a link, or a field. When such a dialog has empty focusable elements at both ends that return the focus, a hidden page behind it needs no keyboard review.
+The backdrop of an open modal dialog changes the colors of the page behind it. The check measures this text as it looks after the dialog closes. It recognizes a modal `<dialog>` and an element with `role="dialog"` or `role="alertdialog"` and `aria-modal="true"`. It also recognizes a popup without these attributes, when its layer covers the window, dims the page, and has a button, a link, or a field. The box that dims the page can also be an empty box directly below this layer. When such a dialog has empty focusable elements at both ends that return the focus, a hidden page behind it needs no keyboard review.
 
 A field that a user can type in fails when its text has the color of its own solid background. A user cannot see the text that they type. A link or a button with words also fails when it has the color of a page without a background and is in the tab order. A placeholder in a scrolling row with faded ends is measured as it looks in the part without the fade.
 
@@ -291,7 +291,7 @@ A text shadow with an opacity of 30% or less is measured as a part of the backgr
 
 A script can fade text in. When text with low contrast is partly transparent, the check waits up to 1.5 seconds for the end of the fade and measures the text again. Text can also fade in and out without end. The check then measures the text at its faintest visible moment. The text passes when it is readable at this moment. If not, it stays `unresolved`.
 
-The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, backgrounds that move fast, images that do not load, covered text, struck-through text, text with exactly the color of its background, other text shadows, strokes, other filters, other blend modes, and opacity below 30%. Text in child frames also stays `unresolved`. On slow pages, the measurement stops after about eight seconds, or shortly before the time limit of the page, and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. For fields, a temporary style sheet changes the text color. The measurement does not change elements or layout. It changes the `loading` attribute of a lazy image behind the text for a short time.
+The result stays `unresolved` when the pixels cannot give a clear answer: text between those two limits, backgrounds that move fast, images that do not load, covered text, struck-through text, text with exactly the color of its background, other text shadows, strokes, other filters, other blend modes, and opacity below 18%. Text in child frames also stays `unresolved`. On slow pages, the measurement stops after about eight seconds, or shortly before the time limit of the page (earlier on a page with slow captures), and the remaining text stays `unresolved`. The measurement paints highlights over the text for a short time. For fields, a temporary style sheet changes the text color. The measurement does not change elements or layout. It changes the `loading` attribute of a lazy image behind the text for a short time.
 
 ## Text painted on other text
 
@@ -417,6 +417,8 @@ A box can grow in an animation to show its text letter by letter. While the anim
 The rows of a wheel, such as a date picker, are cut on purpose. The check skips them when the wheel has `role="listbox"`, its style moves the rows, and the row with `aria-selected="true"` is fully in view. The contrast of these rows is measured without the layers that fade them.
 
 A closed section, such as an accordion panel, has no height or no width. The check skips its text when a CSS rule for an open state, or a size transition, shows that the section opens. The open state can also be on a box around the section, such as `.row.open > span`. A box without a size and without this evidence still fails. The check also skips text that a scrollbar drawn by a script brings into view. This scrollbar needs `role="scrollbar"` or a class name that contains `scrollbar`, and it must be at the edge of the clipping box. A skip button that has almost no size until it has focus is also skipped, when a focus style gives it a size.
+
+A logo can be a background picture with text for screen readers. The check skips this text when the box of the picture hides all of it. It still reports text that is cut in front of a picture.
 
 A box can show only an icon until the pointer is on it. The check skips the hidden text when a CSS rule for `:hover` makes the box large enough for this text. It reports the text when the open box is still too small, or when the closed box cuts only a part of the text.
 

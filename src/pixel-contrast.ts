@@ -286,7 +286,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         if (effect.display !== 'contents' && parseFloat(effect.opacity) !== 1) {
           opacity *= parseFloat(effect.opacity);
           exact ||= ownBackground;
-          if (opacity < .3) plain = false;
+          if (opacity < .18) plain = false;
         }
         if (effect.textDecorationLine.includes('line-through')) plain = false;
         else if (effect.display !== 'contents' && !identityFilter(filter) && keepsEnds(filter)) { filters.push(filter); plain &&= effect.mixBlendMode === 'normal' && effect.maskImage === 'none'; }
@@ -660,11 +660,18 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     results.push(...(await state.evaluate(value => value.hidden)).map((index): Result => ({ index, status: 'passed', ratio: 0, foreground: '', background: '' })));
     results.push(...(await state.evaluate(value => value.behind)).map((index): Result => ({ index, status: 'behind', ratio: 0, foreground: '', background: '' })));
     const clips = await state.evaluate(value => value.bands.map(band => band.clip));
+    // A large page has slow captures. A capture starts only when the slowest one before it also fits in the time that is left.
+    let slowest = 0;
+    const outOfTime = () => performance.now() > until || performance.now() + slowest * 1.25 > last + lastPart / 2;
+    const timed = async (...input: Parameters<typeof measureBand>) => {
+      const started = performance.now();
+      try { return await measureBand(...input); } finally { slowest = Math.max(slowest, performance.now() - started); }
+    };
     for (const [band, clip] of clips.entries()) {
-      if (performance.now() > until) break;
-      const measured = await measureBand(band, clip, 1), absent = new Set(measured.filter(result => result.status === 'absent').map(result => result.index));
+      if (outOfTime()) break;
+      const measured = await timed(band, clip, 1), absent = new Set(measured.filter(result => result.status === 'absent').map(result => result.index));
       results.push(...measured.filter(result => !absent.has(result.index)));
-      if (absent.size && performance.now() <= until) results.push(...(await measureBand(band, clip, 1, true)).filter(result => absent.has(result.index)));
+      if (absent.size && !outOfTime()) results.push(...(await timed(band, clip, 1, true)).filter(result => absent.has(result.index)));
     }
     // Text that shares its place with other text needs its own capture. That capture can only show that the text is readable or not visible.
     const crowded = await state.evaluate(value => value.crowded);
@@ -676,12 +683,12 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       const clips = await state.evaluate((value, { indexes, largest }) => value.near(indexes, largest), { indexes: again, largest: solidPixels / solidScale ** 2 });
       const order = [...clips.entries()].sort(([, a], [, b]) => Math.min(...a.indexes.map(index => again.indexOf(index))) - Math.min(...b.indexes.map(index => again.indexOf(index))));
       for (const [band, { clip, indexes }] of order) {
-        if (performance.now() > until) break;
+        if (outOfTime()) break;
         const area = clip.width * clip.height, small = area * solidScale ** 2 <= solidPixels, first = statuses.length > 1;
         const scale = first && !small ? closeScale : solidScale;
         // Small text already had the larger scale. A large area at this scale takes too long.
         if (!first && small || area * scale ** 2 > bandPixels) continue;
-        const next = await measureBand(band, clip, scale);
+        const next = await timed(band, clip, scale);
         for (const index of indexes) results.splice(results.findIndex(result => result.index === index), 1);
         results.push(...next);
       }
