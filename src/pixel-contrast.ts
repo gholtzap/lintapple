@@ -550,10 +550,11 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           const samples: Sample[] = [], around: Sample[] = [], drift: Sample[] = [];
           const known = new Map<number, Sample>();
           // A capture can still show the page before the paint. One of the two colors then changes a pixel that the other color did not change.
+          // An emoji has its own colors, so both paints change it in the same way. Black changes a dark background only a little.
           // White text on a white box below a dark layer also does not change. The slow captures show this correctly.
           const unpainted = (i: number) => {
             const channel = hidden[i] < hidden[i + 1] ? i : i + 1, behind = hidden[channel], lighter = white[channel] - behind, darker = behind - black[channel];
-            return lighter > 4 && darker <= 4 && lighter / Math.max(1, 255 - behind) * behind >= 16 || !slow && darker > 4 && lighter <= 4 && darker / behind * (255 - behind) >= 16;
+            return lighter > 4 && Math.abs(darker) <= 4 && lighter / Math.max(1, 255 - behind) * behind >= 32 || !slow && !target.buried && darker > 4 && Math.abs(lighter) <= 4 && darker / behind * (255 - behind) >= 32;
           };
           const painted = (i: number) => Math.min(white[i] - black[i], white[i + 1] - black[i + 1], white[i + 2] - black[i + 2]);
           const sampleOf = (data: Uint8ClampedArray, i: number) => {

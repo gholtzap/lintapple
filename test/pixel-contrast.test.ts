@@ -363,6 +363,13 @@ test('text-contrast accepts a heading that a cover hides', () => auditCases('cov
   { name: 'heading behind a cover', html: html('html{background:none}body{margin:0;min-height:1400px}main{position:fixed;inset:0 0 auto;height:400px}h1{position:absolute;margin:0;top:-60px;right:-40px;width:max-content;font:40px/60px Arial,sans-serif;color:#000}canvas{position:fixed;top:0;left:0;width:100%;height:100%}', '<main><h1>Make<br>wallpapers<br>for each day</h1></main><canvas></canvas><script>{const pen=document.querySelector("canvas").getContext("2d");pen.fillStyle="#e32030";pen.fillRect(0,0,300,150)}</script>'), expected: [] },
 ]));
 
+// The two paints change an emoji in the same way, and black changes a dark background only a little.
+test('text-contrast measures text beside an emoji and on a dark color', () => auditCases('emoji-beside-text', 'text-contrast', [
+  { name: 'readable text with emoji', html: html('', '<p style="background:linear-gradient(90deg,#3b2a8c,#5b2a8c);color:#fff">\u{1F680}\u{1F4A1}\u{1F389} Release notes</p>'), expected: [] },
+  { name: 'pale text with emoji', html: html('', '<p style="background:linear-gradient(90deg,#667eea,#764ba2);color:#99a">\u{1F680}\u{1F4A1}\u{1F389} Release notes</p>'), expected: ['failed'] },
+  { name: 'text on a dark red box', html: html('', '<p style="background:linear-gradient(#6e110d,#73110d);color:#fff">Delete report</p>'), expected: [] },
+]));
+
 // On a busy computer, the browser can return a capture that does not show the last text color. The text then seems to have the color of its background.
 test('text-contrast does not use a capture without the text color', () => auditCases('late-paint', 'text-contrast', [
   { name: 'never painted', html: html('.card{width:200px;padding:20px;background:linear-gradient(#9c9,#8c8)}p{font:16px/24px Arial,sans-serif;color:#000}', '<div class="card"><p>Seven places</p></div><script>{const replace=CSSStyleSheet.prototype.replaceSync;CSSStyleSheet.prototype.replaceSync=function(text){if(!text.includes("color:black"))replace.call(this,text)}}</script>'), expected: ['unresolved'] },
