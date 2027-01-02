@@ -41,6 +41,10 @@ test('text contrast measures a faded symbol on the card below it', () => auditCa
   { name: 'dark symbol on a light card', html: corner('#eee', '#000'), expected: [] },
 ]));
 
+test('text contrast measures a symbol that a style rule adds to a button with a title', () => auditCases('titled-sort-symbol', 'text-contrast', [
+  { name: 'faint sort arrow', html: html('body{background:#fff}button{border:0;background:none;color:#222;font:16px/1.5 system-ui}button::after{content:" ↕";color:#bbb}', '<button title="Sort by date">Date</button>'), expected: ['failed'] },
+]));
+
 // A soft shadow lies around the icon.
 const shadowed = (background: string, color: string, shadow: string) => html(`body{background:${background}}button{border:0;background:none;color:${color};font:16px/1.5 system-ui;filter:drop-shadow(0 0 2px ${shadow})}button::before{content:"\\2715"}`, '<button aria-label="Close"></button>');
 test('text contrast measures a symbol with a drop shadow when the shadow cannot change the result', () => auditCases('shadowed-symbol', 'text-contrast', [

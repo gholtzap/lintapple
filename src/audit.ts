@@ -2386,7 +2386,7 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     const control = closest(el, 'a[href], button, summary, [role="button"], [role="link"], [role="tab"], [role^="menuitem"]');
     // A symbol beside the words of its element is decoration.
     const alone = (box: Element) => { const words = box.textContent?.trim() ?? ''; return !/[\p{L}\p{N}*]/u.test(words) || words === ownText(el).trim() && iconWord(el); };
-    return !!control && alone(control) || named && el.matches('[title], [aria-label], [role="img"]') && alone(el);
+    return !!control && alone(control) || named && el.matches('[title], [aria-label], [role="img"]');
   };
   // axe skips symbols and empty fields. Their colors are measurable.
   const deferred: { el: Element; required: number }[] = [];
