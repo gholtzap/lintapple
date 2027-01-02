@@ -322,3 +322,36 @@ test('text-contrast skips text that is cut to almost nothing', () => auditCases(
   { name: 'day labels with sufficient space', html: days(60), expected: [] },
   { name: 'pale day labels with sufficient space', html: days(60).replace('#4d4d4d', '#bbb'), expected: Array(12).fill('failed') },
 ]));
+
+// Each of these texts needed its own captures before, so the time ended before the check measured all of them.
+test('texts that cross other text share their captures', async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage(), screenshot = page.screenshot.bind(page);
+    let captures = 0;
+    page.screenshot = async options => { captures++; return screenshot(options); };
+    const rows = (pale: number) => html('p{position:relative;margin:0;height:24px;white-space:pre;word-spacing:120px}i{position:absolute;left:90px;top:0;word-spacing:0}', `<div style="width:340px;background:linear-gradient(#fff,#ddd)">${Array.from({ length: 40 }, (_, row) => `<p>Total paid<i style="color:${row === pale ? '#ccc' : '#111'}">by</i></p>`).join('')}</div>`);
+    const open = async () => (await checkPage(page)).findings.filter(({ rule }) => rule === 'text-contrast').map(({ selector }) => selector);
+    await page.setContent(rows(-1));
+    assert.deepEqual(await open(), []);
+    assert.ok(captures < 40, `The check took ${captures} captures.`);
+    await page.setContent(rows(7));
+    const [selector, ...others] = await open();
+    assert.match(selector, /p:nth-of-type\(8\) > i:nth-of-type\(1\)$/);
+    assert.deepEqual(others, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+// The last column stays at the right edge. The row below the window is also covered.
+const pinnedColumn = (color: string, row = '#fff', end = '#222', back = '#fff', spaces = ['0', '1200px']) => html(`.box{width:200px;overflow-x:auto}.row{position:relative;width:600px;height:40px;background:linear-gradient(#fff,#fff)}.row b{position:absolute;left:140px;top:10px;font:16px/20px Arial,sans-serif}.end{position:sticky;left:120px;width:80px;height:40px;background:${back};z-index:1}.end i{display:block;color:${end};padding:10px 20px;font:16px/20px Arial,sans-serif}`,
+  spaces.map(space => `<div class="box" style="margin-top:${space}">${Array.from({ length: 4 }, () => `<div class="row"><b style="color:${color};background:${row}">42</b><div class="end"><i>Edit</i></div></div>`).join('')}</div>`).join(''));
+test('text under a fixed column has the contrast of its own box', () => auditCases('pinned-column', 'text-contrast', [
+  { name: 'readable text', html: pinnedColumn('#222'), expected: [] },
+  { name: 'pale text', html: pinnedColumn('#bbb'), expected: Array(8).fill('unresolved') },
+  { name: 'pale text in the fixed column', html: pinnedColumn('#222', '#fff', '#bbb'), expected: Array(8).fill('failed') },
+  // The gradient has one color, so only the captures show which text is visible.
+  { name: 'pale text above text that is not visible', html: pinnedColumn('#222', '#fff', '#bbb', 'linear-gradient(#fff,#fff)', ['1200px']), expected: Array(4).fill('failed') },
+  { name: 'text on a see-through box', html: pinnedColumn('#222', '#fff8'), expected: Array(8).fill('unresolved') },
+]));

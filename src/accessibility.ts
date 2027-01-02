@@ -169,9 +169,11 @@ export async function auditAccessibility({ elements: checkedElements, controls: 
           const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
           // Text for screen readers, such as text at an opacity of 0.01, is not part of the visible label.
           const unseen = descendants(el).some(node => !visible(node) && getComputedStyle(node).display !== 'none' && ownText(node));
-          const shown = (unseen ? [el, ...descendants(el)].filter(visible).map(ownText).join(' ') : engine.commons.text.visible(el)).trim(), keys = [...el.querySelectorAll('kbd')].map(key => key.textContent?.trim()).join('');
+          // The items inside an open item of a tree or a menu have their own labels.
+          const inner = el.matches('[role="treeitem"], [role="menuitem"]') ? [...el.querySelectorAll('[role="group"], [role="menu"], [role="treeitem"], [role="menuitem"]')] : [];
+          const shown = (unseen || inner.length ? [el, ...descendants(el)].filter(node => visible(node) && !inner.some(item => item.contains(node))).map(ownText).join(' ') : engine.commons.text.visible(el)).trim(), keys = [...el.querySelectorAll('kbd')].map(key => key.textContent?.trim()).join('');
           const label = plain(keys && plain(shown).endsWith(plain(keys)) ? plain(shown).slice(0, -plain(keys).length || undefined) : shown.replace(/(?:(?:[⌘⌃⌥⇧]|ctrl|cmd)[\s+-]*)+(?:[\p{L}\p{N}/.,]|enter|esc)?$/iu, ''));
-          if ((label || unseen) && plain(engine.commons.text.accessibleText(el)).includes(label)) continue;
+          if ((label || unseen || inner.length) && plain(engine.commons.text.accessibleText(el)).includes(label)) continue;
           // A symbol such as an arrow has no words to compare.
           if (status === 'unresolved' && !/[\p{L}\p{N}]/u.test(shown)) continue;
           visibleLabel = shown;

@@ -18,7 +18,7 @@ interface Reported { selector: string; failed: boolean; ratio: number; foregroun
 
 // No capture starts after `until`. After `last`, the measurement stops.
 interface Limits { until: number; last: number }
-interface Result { index: number; status: 'passed' | 'failed' | 'thin' | 'moving' | 'behind' | 'absent'; ratio: number; foreground: string; background: string }
+interface Result { index: number; status: 'passed' | 'failed' | 'thin' | 'moving' | 'behind' | 'absent' | 'unseen'; ratio: number; foreground: string; background: string }
 
 // The result of the work, or null when the work is not ready in time.
 async function before<Value>(time: number, work: Promise<Value>): Promise<Value | null> {
@@ -126,9 +126,9 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     painter.clear();
     const { copies, resolveSelector, ownTextNodes, ownTextRects, parent, identityFilter } = visibility, modals = visibility.openModals();
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-    type Target = { panel: Element | null; away: boolean; buried: boolean; index: number; nodes: Node[]; root: Node; field: string; soft: string; color: number[]; alpha: number; opacity: number; glow: boolean; halo: boolean; sharp: boolean; exact: boolean; gradient: boolean; twin: boolean; tucked: boolean; leaves: number[] | null; alone: boolean; single: boolean; renewed: boolean; unclear: boolean; covers: { left: number; top: number; right: number; bottom: number }[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
+    type Target = { panel: Element | null; away: boolean; buried: boolean; index: number; nodes: Node[]; root: Node; field: string; soft: string; color: number[]; alpha: number; opacity: number; glow: boolean; halo: boolean; sharp: boolean; exact: boolean; gradient: boolean; twin: boolean; tucked: boolean; leaves: number[] | null; readable: boolean; alone: boolean; single: boolean; renewed: boolean; unclear: boolean; covers: { left: number; top: number; right: number; bottom: number }[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
     // Text outside the window has no pixels. It can only get the result of other text in its panel.
-    const targets: Target[] = [], beyond: Target[] = [], behind: number[] = [], hidden: number[] = [], sunk = new Set<number>();
+    const targets: Target[] = [], beyond: Target[] = [], behind: number[] = [], hidden: number[] = [], sunk = new Set<number>(), gone = new Set<Node>();
     // A user can scroll a wide page sideways to its other text.
     const root = document.documentElement, cuts = [root, document.body].some(box => /^(?:hidden|clip)$/.test(getComputedStyle(box).overflowX));
     const pageWidth = cuts ? root.clientWidth : Math.max(root.clientWidth, Math.min(root.scrollWidth, 4000));
@@ -333,6 +333,21 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         const box = node.getBoundingClientRect();
         return ownPaint(node) && pinned(node) === pinned(el) && box.left <= line.left && box.right >= line.right && box.top <= line.top && box.bottom >= line.bottom && test(node);
       }));
+      // The contrast on the nearest box that paints, when that box has one solid color. Text that is scrolled under a fixed column has this contrast when it comes into view.
+      const readable = !pseudo && !input && !filters.length && opacity === 1 && (() => {
+        for (let node: Element | null = el; node; node = parent(node)) if (paintsBehind(node)) {
+          const { backgroundColor, backgroundImage } = getComputedStyle(node), back = backgroundColor.match(/[\d.]+/g)!.map(Number);
+          if (backgroundImage !== 'none' || !/^rgb\(/.test(backgroundColor) || ['::before', '::after'].some(part => { const paint = getComputedStyle(node!, part); return paint.content !== 'none' && (paint.backgroundImage !== 'none' || !/^rgba\(.*, 0\)$/.test(paint.backgroundColor)); })) return false;
+          const light = (rgb: number[]) => rgb.map(value => { value /= 255; return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4; }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
+          const one = light(back), two = light(back.map((channel, index) => channel * (1 - alpha) + color[index] * alpha));
+          return (Math.max(one, two) + .05) / (Math.min(one, two) + .05) >= required[index];
+        }
+        return false;
+      })();
+      if (readable && scroller && lines.every(line => above.some(node => {
+        const box = node.getBoundingClientRect();
+        return /^rgb\(/.test(getComputedStyle(node).backgroundColor) && visibility.opacityOf(node) === 1 && box.left <= line.left && box.right >= line.right && box.top <= line.top && box.bottom >= line.bottom && sticks(node);
+      }))) { hidden.push(index); gone.add(el); continue; }
       const buried = over(() => true);
       if (buried && over(node => /^rgb\(/.test(getComputedStyle(node).backgroundColor) && visibility.opacityOf(node) >= .95)) sunk.add(index);
       // Text can be behind a drawing that moves with it, or almost fully outside the page. The pixels show if a part of it is visible.
@@ -350,13 +365,14 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         return null;
       })() || null;
       const nodes = ownTextNodes(el);
-      if (rects.length || away) (rects.length ? targets : beyond).push({ panel: view ? scroller : null, away, buried, index, nodes, root: el.getRootNode(), soft: soft ? selector.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', field: pseudo || input ? `${selector}${placeholder ? '::placeholder' : ''}`.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', color, alpha, opacity, glow, halo, sharp, exact, gradient, twin, tucked, leaves, alone: false, single: false, renewed: false, unclear: false, rects, covers, top, bottom });
+      if (rects.length || away) (rects.length ? targets : beyond).push({ panel: view ? scroller : null, away, buried, index, nodes, root: el.getRootNode(), soft: soft ? selector.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', field: pseudo || input ? `${selector}${placeholder ? '::placeholder' : ''}`.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', color, alpha, opacity, glow, halo, sharp, exact, gradient, readable, twin, tucked, leaves, alone: false, single: false, renewed: false, unclear: false, rects, covers, top, bottom });
     }
     // Text that overlaps other measured text would remove part of its background.
-    const overlaps = (target: Target) => targets.some(other => other !== target && other.top < target.bottom && other.bottom > target.top && target.rects.some(a => other.rects.some(b => {
+    const crosses = (target: Target, others: Target[]) => others.some(other => other !== target && other.top < target.bottom && other.bottom > target.top && target.rects.some(a => other.rects.some(b => {
       const width = Math.min(a.right, b.right) - Math.max(a.left, b.left), height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
       return width > 0 && height > 0 && width * height > Math.min((a.right - a.left) * (a.bottom - a.top), (b.right - b.left) * (b.bottom - b.top)) / 4;
     })));
+    const overlaps = (target: Target) => crosses(target, targets);
     // A box with almost full opacity hides the text below it. These texts share one capture, which is not necessary when such a box covers all of them.
     if (targets.every(target => !target.buried || sunk.has(target.index))) for (const target of targets.filter(target => target.buried)) { hidden.push(target.index); targets.splice(targets.indexOf(target), 1); }
     const separate = targets.filter(target => !target.buried && !overlaps(target));
@@ -375,15 +391,18 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       group = [];
     };
     const size = ({ width, height }: { width: number; height: number }) => width * height * density;
-    let current = { x: 0, y: 0, width: 0, height: 0 };
-    for (const target of separate.sort((a, b) => a.top - b.top)) {
-      const own = around([target]), x = Math.min(current.x, own.x), y = Math.min(current.y, own.y);
-      const next = { x, y, width: Math.max(current.x + current.width, own.x + own.width) - x, height: Math.max(current.y + current.height, own.y + own.height) - y };
-      if (group.length && (!fits(next) || size(next) - size(current) - size(own) > emptyPixels)) close();
-      current = group.length ? next : own;
-      group.push(target);
-    }
-    close();
+    const divide = (list: Target[]) => {
+      let current = { x: 0, y: 0, width: 0, height: 0 };
+      for (const target of list.sort((a, b) => a.top - b.top)) {
+        const own = around([target]), x = Math.min(current.x, own.x), y = Math.min(current.y, own.y);
+        const next = { x, y, width: Math.max(current.x + current.width, own.x + own.width) - x, height: Math.max(current.y + current.height, own.y + own.height) - y };
+        if (group.length && (!fits(next) || size(next) - size(current) - size(own) > emptyPixels)) close();
+        current = group.length ? next : own;
+        group.push(target);
+      }
+      close();
+    };
+    divide(separate);
     // One capture without the other text shows which of these texts are hidden.
     const buried = targets.filter(target => target.buried);
     if (buried.length) {
@@ -398,6 +417,25 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       target.renewed = true;
       const el = resolveSelector(selectors[target.index]);
       return target.nodes = el ? ownTextNodes(el) : [];
+    };
+    // A table with fixed columns can have many texts that share their place with other text. Texts that do not cross each other share one capture.
+    // The other text stays in the capture, so the capture can only show that a text is readable. Text that is not visible does not count as other text.
+    const layer = (indexes: number[], unseen: number[]) => {
+      for (const index of unseen) { const at = targets.findIndex(target => target.index === index); if (at >= 0) for (const target of targets.splice(at, 1)) for (const { parentElement } of target.nodes) if (parentElement) gone.add(parentElement); }
+      const group: Target[] = [], stays = new Map(targets.map(target => [target, target.nodes[0]?.parentElement ? pinned(target.nodes[0].parentElement) : false]));
+      // The fixed columns are usually above the other text.
+      for (const target of targets.filter(target => indexes.includes(target.index) && !target.buried).sort((a, b) => Number(stays.get(a)) - Number(stays.get(b)))) {
+        if (crosses(target, group)) continue;
+        target.alone = overlaps(target);
+        if (!target.alone) separate.push(target);
+        group.push(target);
+      }
+      bands.length = 0;
+      divide(group);
+      // A few texts are faster with only their own captures.
+      if (!bands.length || bands.length > maximumBands || group.length < bands.length * 4) return null;
+      state.bands = [...bands];
+      return { clips: bands.map(({ clip }) => clip), indexes: group.map(({ index }) => index), crossed: group.filter(({ alone }) => alone).map(({ index }) => index) };
     };
     // Prepare close captures of these targets. Small texts beside each other share one capture. Text on other text gets its own capture.
     const near = (indexes: number[], largest: number) => {
@@ -455,7 +493,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       const items = mates(target).map(node => open.get(node)).filter(item => !item || item.failed);
       return items.length > 2 && items.every(item => item?.failed) ? items.reduce((a, b) => a!.ratio >= b!.ratio ? a : b)! : null;
     };
-    const state = { agrees, fails, behind, hidden, targets, beyond, crowded: targets.filter(target => !separate.includes(target)).map(target => target.index), required, painter, refresh, near, bands: bands.slice(0, maximumBands) };
+    const state = { agrees, fails, behind, hidden, targets, beyond, crowded: targets.filter(target => !separate.includes(target)).map(target => target.index), required, painter, refresh, near, layer, gone, bands: bands.slice(0, maximumBands) };
     return state;
   }, { selectors: pending.map(item => item.selector), required: pending.map(item => item.requiredContrastRatio!), reported, bandPixels, maximumBands, emptyPixels, longestSide });
   const results: Result[] = [];
@@ -587,7 +625,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           const unmeasured = (status: 'thin' | 'passed'): Result[] => [{ index: target.index, status, ratio: 0, foreground: '', background: '' }];
           // The browser can draw the part outside the window one frame late. The captures then show no glyph of a text that is there.
           const outside = scrollX > 0 || scrollY > 0 || target.rects.some(rect => rect.bottom > innerHeight || rect.right > innerWidth);
-          if (!strongest && outside && scale === 1 && !late) return [{ index: target.index, status: 'absent', ratio: 0, foreground: '', background: '' }];
+          if (!strongest && outside && scale === 1) return [{ index: target.index, status: late && target.readable ? 'unseen' : 'absent', ratio: 0, foreground: '', background: '' }];
           // Less than 5% of the paint of the text is not visible.
           if (target.buried && scale === 1) return target.rects.every(rect => {
             const endX = Math.min(width, Math.ceil((rect.right - clip.x) * scaleX)), endY = Math.min(height, Math.ceil((rect.bottom - clip.y) * scaleY));
@@ -658,23 +696,40 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       }, { band, images, scale, late });
     };
     results.push(...(await state.evaluate(value => value.hidden)).map((index): Result => ({ index, status: 'passed', ratio: 0, foreground: '', background: '' })));
-    results.push(...(await state.evaluate(value => value.behind)).map((index): Result => ({ index, status: 'behind', ratio: 0, foreground: '', background: '' })));
+    const waiting = await state.evaluate(value => value.behind);
+    // The text behind a dialog is measured after this text. It gets a part of the time that agrees with its number, and at most two thirds.
+    const end = until - Math.max(0, until - performance.now()) * Math.min(2 / 3, waiting.length / pending.length);
+    results.push(...waiting.map((index): Result => ({ index, status: 'behind', ratio: 0, foreground: '', background: '' })));
     const clips = await state.evaluate(value => value.bands.map(band => band.clip));
     // A large page has slow captures. A capture starts only when the slowest one before it also fits in the time that is left.
     let slowest = 0;
-    const outOfTime = () => performance.now() > until || performance.now() + slowest * 1.25 > last + lastPart / 2;
+    const outOfTime = () => performance.now() > end || performance.now() + slowest * 1.25 > last + lastPart / 2;
     const timed = async (...input: Parameters<typeof measureBand>) => {
       const started = performance.now();
       try { return await measureBand(...input); } finally { slowest = Math.max(slowest, performance.now() - started); }
     };
+    // Text that is not visible now has the contrast of its own box when it comes into view.
+    const seen = (result: Result): Result => result.status === 'unseen' ? { ...result, status: 'passed' } : result;
     for (const [band, clip] of clips.entries()) {
       if (outOfTime()) break;
       const measured = await timed(band, clip, 1), absent = new Set(measured.filter(result => result.status === 'absent').map(result => result.index));
       results.push(...measured.filter(result => !absent.has(result.index)));
-      if (absent.size && !outOfTime()) results.push(...(await timed(band, clip, 1, true)).filter(result => absent.has(result.index)));
+      if (absent.size && !outOfTime()) results.push(...(await timed(band, clip, 1, true)).filter(result => result.status !== 'absent' && absent.has(result.index)).map(seen));
     }
     // Text that shares its place with other text needs its own capture. That capture can only show that the text is readable or not visible.
-    const crowded = await state.evaluate(value => value.crowded);
+    const crowded = await state.evaluate(value => value.crowded), shared = crowded.filter(index => !results.some(result => result.index === index));
+    for (let left = shared, unseen: number[] = []; left.length && !outOfTime();) {
+      const next = await state.evaluate((value, { left, unseen }) => value.layer(left, unseen), { left, unseen });
+      if (!next) break;
+      unseen = [];
+      for (const [band, clip] of next.clips.entries()) {
+        if (outOfTime()) break;
+        const measured = await timed(band, clip, 1, true);
+        unseen.push(...measured.filter(result => result.status === 'unseen').map(result => result.index));
+        results.push(...measured.map(seen).filter(result => result.status === 'passed' || result.status !== 'absent' && !next.crossed.includes(result.index)));
+      }
+      left = left.filter(index => !next.indexes.includes(index));
+    }
     results.push(...crowded.filter(index => !results.some(result => result.index === index)).map((index): Result => ({ index, status: 'moving', ratio: 0, foreground: '', background: '' })));
     // Measure thin text at a larger scale. Measure moving text again, because the page can create the text again after the first capture.
     for (const statuses of [['thin', 'moving'], ['thin']]) {
@@ -694,7 +749,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       }
     }
     // Text outside the visible part of a panel gets the result of the visible text, when all of that text has the same result.
-    const seen = results.length;
+    const measured = results.length;
     results.push(...await state.evaluate((value, results) => {
       return [...value.targets, ...value.beyond].filter(target => target.away && !results.some(result => result.index === target.index && result.status === 'failed')).flatMap((target): Result[] => {
         const peers = value.targets.filter(other => other.panel === target.panel && !other.away && other.opacity === target.opacity && value.required[other.index] === value.required[target.index] && other.color.join() === target.color.join());
@@ -708,8 +763,8 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       });
     }, results));
     // The glyphs of other text are not the background. The pixels cannot show a problem where another text crosses this text.
-    const failed = results.slice(0, seen).filter(result => result.status === 'failed').map(result => result.index);
-    const crossed = failed.length ? await state.evaluate(({ targets }, { failed, tools }) => {
+    const failed = results.slice(0, measured).filter(result => result.status === 'failed').map(result => result.index);
+    const crossed = failed.length ? await state.evaluate(({ targets, gone }, { failed, tools }) => {
       const { visible, ownTextRects, parent, descendants, opacityOf } = tools.visibility;
       type Box = { left: number; top: number; right: number; bottom: number };
       const shown = (el: Element) => {
@@ -722,7 +777,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
       };
       const checked = targets.filter(target => failed.includes(target.index) && target.nodes.every(node => node.isConnected)), found = new Set<number>();
       for (const el of descendants(document.body)) {
-        if (![...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())) continue;
+        if (gone.has(el) || ![...el.childNodes].some(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())) continue;
         const lines = ownTextRects(el).map(({ left, top, right, bottom }) => ({ left: left + scrollX, top: top + scrollY, right: right + scrollX, bottom: bottom + scrollY }));
         const meets = (a: Box, b: Box) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > Math.min(a.bottom - a.top, b.bottom - b.top) / 2;
         const near = checked.filter(target => !found.has(target.index) && !target.nodes.some(node => node.parentElement === el) && target.rects.some(rect => lines.some(line => meets(line, rect))));
