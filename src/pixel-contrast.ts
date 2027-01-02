@@ -126,7 +126,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     painter.clear();
     const { copies, resolveSelector, ownTextNodes, ownTextRects, parent, identityFilter } = visibility, modals = visibility.openModals();
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-    type Target = { panel: Element | null; away: boolean; buried: boolean; index: number; nodes: Node[]; root: Node; field: string; soft: string; color: number[]; alpha: number; opacity: number; glow: boolean; halo: boolean; sharp: boolean; exact: boolean; gradient: boolean; twin: boolean; tucked: boolean; leaves: number[] | null; readable: boolean; alone: boolean; single: boolean; renewed: boolean; unclear: boolean; covers: { left: number; top: number; right: number; bottom: number }[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
+    type Target = { panel: Element | null; away: boolean; buried: boolean; index: number; nodes: Node[]; root: Node; field: string; soft: string; color: number[]; alpha: number; opacity: number; glow: boolean; halo: boolean; sharp: boolean; shades: number[][]; exact: boolean; gradient: boolean; twin: boolean; tucked: boolean; leaves: number[] | null; readable: boolean; alone: boolean; single: boolean; renewed: boolean; unclear: boolean; covers: { left: number; top: number; right: number; bottom: number }[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
     // Text outside the window has no pixels. It can only get the result of other text in its panel.
     const targets: Target[] = [], beyond: Target[] = [], behind: number[] = [], hidden: number[] = [], sunk = new Set<number>(), gone = new Set<Node>();
     // A user can scroll a wide page sideways to its other text.
@@ -267,6 +267,8 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         const offsets = /^rgb\([^)]*\) (-?[\d.]+)px (-?[\d.]+)px 0px$/.exec(shadow)?.slice(1).map(offset => Math.abs(parseFloat(offset)));
         return !!offsets && Math.max(...offsets) <= Math.max(1, parseFloat(style.fontSize) * .16);
       });
+      // A soft shadow in a color that is near the text color cannot help, with each font. An unknown color format gives no colors.
+      const shades = halo && !sharp && shadows.length === style.textShadow.split(/, (?=[a-z])/).length ? shadows.map(shadow => shadow.match(/[\d.]+/g)!.slice(0, 3).map(Number)) : [];
       let plain = (style.textShadow === 'none' || glow || halo || faint || soft) && parseFloat(style.webkitTextStrokeWidth) === 0 && (gradient || !style.backgroundClip.includes('text')) &&
         (!!input || !!pseudo || ['::first-line', '::first-letter'].every(pseudo => getComputedStyle(el, pseudo).webkitTextFillColor === style.webkitTextFillColor));
       // Opacity fades the text only, when no box inside the faded group paints a background. A mask, such as the faded end of a row, can then only make text lighter.
@@ -365,7 +367,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         return null;
       })() || null;
       const nodes = ownTextNodes(el);
-      if (rects.length || away) (rects.length ? targets : beyond).push({ panel: view ? scroller : null, away, buried, index, nodes, root: el.getRootNode(), soft: soft ? selector.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', field: pseudo || input ? `${selector}${placeholder ? '::placeholder' : ''}`.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', color, alpha, opacity, glow, halo, sharp, exact, gradient, readable, twin, tucked, leaves, alone: false, single: false, renewed: false, unclear: false, rects, covers, top, bottom });
+      if (rects.length || away) (rects.length ? targets : beyond).push({ panel: view ? scroller : null, away, buried, index, nodes, root: el.getRootNode(), soft: soft ? selector.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', field: pseudo || input ? `${selector}${placeholder ? '::placeholder' : ''}`.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', color, alpha, opacity, glow, halo, sharp, shades, exact, gradient, readable, twin, tucked, leaves, alone: false, single: false, renewed: false, unclear: false, rects, covers, top, bottom });
     }
     // Text that overlaps other measured text would remove part of its background.
     const crosses = (target: Target, others: Target[]) => others.some(other => other !== target && other.top < target.bottom && other.bottom > target.top && target.rects.some(a => other.rects.some(b => {
@@ -691,8 +693,9 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           const clearest = at(.9).ratio, shown = worst.ratio >= 1.1 || clearest >= 1.03 && clearest < required || leaves;
           if (at(.02).ratio >= required && (!target.halo || at(.02, around).ratio >= required)) return [{ ...result, status: 'passed' }];
           // Text with a shadow can cross a small part of a photo that is a little too light. The same limits apply as for text without a shadow.
-          // Text that is hard to read on its shadow and on the background beside it has no readable edge. The strength of a soft shadow changes, so almost all of its pixels must show this.
-          if (target.halo && [samples, around].every(list => at(target.sharp ? .9 : .98, list).ratio < required * .95) && at(.1).ratio >= 1.1) return [{ ...result, status: 'failed' }];
+          // Text that is hard to read on its shadow and on the background beside it has no readable edge. The strength of a soft shadow changes with the font, so its color must also be too near the text color.
+          const useless = target.shades.length > 0 && target.shades.every(shade => ratioOf(shade, target.color.slice(0, 3)) < required * .95);
+          if ((target.sharp || useless) && [samples, around].every(list => at(target.sharp ? .9 : .98, list).ratio < required * .95) && at(.1).ratio >= 1.1) return [{ ...result, status: 'failed' }];
           // The shadow keeps the text readable on a small bright part of a photo when most of each letter has enough contrast.
           const eachLetter = () => [samples, around].every(list => at(.25, list).ratio >= required * 1.5) && [...shaded.values()].every(([hard, clear]) => hard * 2 <= clear);
           if (target.halo) return [samples, around].every(list => at(.1, list).ratio >= required && at(0, list).ratio >= 3) || eachLetter() ? [{ ...result, status: 'passed' }] : [];

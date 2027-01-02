@@ -27,6 +27,8 @@ test('text-contrast measures painted pixels when the background has no computed 
   // A thin font shows a grayer shadow. The pixels cannot prove that the shadow does not help.
   { name: 'pale thin text with a dark shadow', html: html('', `<p style="${fade};color:#bbb;font:300 12px/20px Helvetica,Arial,sans-serif;text-shadow:0 0 4px rgba(0,0,0,.9)">Project details</p>`), expected: ['unresolved'] },
   { name: 'text with a shadow needs review', html: html('', `<p style="${fade};color:#bbb;text-shadow:0 0 2px #000">Project details</p>`), expected: ['unresolved'] },
+  // A wide shadow is pale beside the glyphs. Its color can help, so the pixels are not a proof.
+  { name: 'pale text with a wide dark shadow', html: html('', `<p style="${fade};color:#bbb;font:16px/24px Helvetica,Arial,sans-serif;text-shadow:0 0 30px #000">Project details</p>`), expected: ['unresolved'] },
   { name: 'readable text with a light glow', html: html('', `<p style="${fade};color:#111;text-shadow:0 0 5px rgba(255,255,255,.8)">Project details</p>`), expected: [] },
   { name: 'pale text with a faint glow', html: html('', `<p style="${fade};color:#bbb;text-shadow:0 0 8px rgba(255,255,255,.12)">Project details</p>`), expected: ['failed'] },
   // The gradient leaves space for an arrow below the tooltip. The shadow is outside the solid part.
