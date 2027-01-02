@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/papers-we-love/papers-we-love.github.io",
+ "commit": "166010ebdd01731bc82d483ee17f56148bec0cf4",
+ "site": "papers-we-love.github.io",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/tags/haskell/",
+  "/2012/01/",
+  "/categories/meetup/",
+  "/tags/video/",
+  "/2012/"
+ ]
+}

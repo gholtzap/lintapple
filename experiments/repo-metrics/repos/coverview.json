@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/antmicro/coverview",
+ "commit": "16d3e89a32d5858e46ca116e42e71db438e2b74d",
+ "site": "coverview",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/flatlogic/awesome-bootstrap-checkbox",
+ "commit": "6d196ba76d85c28c23531902a5e7a30c9567d856",
+ "site": "awesome-bootstrap-checkbox",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/demo/"
+ ]
+}

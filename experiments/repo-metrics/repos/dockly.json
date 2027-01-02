@@ -1,0 +1,14 @@
+{
+  "url": "https://github.com/lirantal/dockly",
+  "commit": "8ff324ac9ecd7494125b877f14977a6f88d514e2",
+  "site": "dockly",
+  "base": "",
+  "schemes": [
+    "light"
+  ],
+  "routes": [
+    "/",
+    "/404/",
+    "/generic/"
+  ]
+}

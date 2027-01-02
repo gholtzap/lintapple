@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/wx-chevalier/System-Notes",
+ "commit": "6d1e2da604d07b0166721f480cb805f76d108710",
+ "site": "System-Notes",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

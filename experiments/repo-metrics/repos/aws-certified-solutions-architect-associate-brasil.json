@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/Thiago-code-lab/aws-certified-solutions-architect-associate-brasil",
+ "commit": "cc4064be1ee9089eb9ddcc6923bdb8cc27dcb29a",
+ "site": "aws-certified-solutions-architect-associate-brasil",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/aws-saa-portal.html"
+ ]
+}

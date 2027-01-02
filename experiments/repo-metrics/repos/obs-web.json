@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/Niek/obs-web",
+ "commit": "fbc80b58a55eccedf4e1d71e9bc20489083c7e75",
+ "site": "obs-web",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/"
+ ]
+}

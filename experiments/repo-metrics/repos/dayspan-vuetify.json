@@ -1,0 +1,13 @@
+{
+ "url": "https://github.com/ClickerMonkey/dayspan-vuetify",
+ "commit": "39fbcf130f5034ed2b17e3345e6cee4f5aba468b",
+ "site": "dayspan-vuetify",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/example/"
+ ]
+}

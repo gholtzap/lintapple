@@ -1,0 +1,18 @@
+{
+ "url": "https://github.com/jeremyckahn/secure-file-transfer",
+ "commit": "0d0049024daf1e5942cf8d48d5bd8c779b71d7c2",
+ "site": "secure-file-transfer",
+ "base": "",
+ "schemes": [
+  "light",
+  "dark"
+ ],
+ "routes": [
+  "/",
+  "/functions/getStreamSaverMitm.html",
+  "/types/TorrentFile.html",
+  "/modules.html",
+  "/variables/fileTransfer-1.html",
+  "/interfaces/DownloadOpts.html"
+ ]
+}

@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/sauravpanda/BrowserAI",
+ "commit": "0ee5443fa59f27e9add94903a21a97c545d516a3",
+ "site": "BrowserAI",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

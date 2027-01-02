@@ -1,0 +1,17 @@
+{
+ "url": "https://github.com/5monkeys/djedi-cms",
+ "commit": "05b5d2d5157ef4da36ac4e9b039787d07a7fab86",
+ "site": "djedi-cms",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/",
+  "/plugins.html",
+  "/search.html",
+  "/uri.html",
+  "/genindex.html",
+  "/settings.html"
+ ]
+}

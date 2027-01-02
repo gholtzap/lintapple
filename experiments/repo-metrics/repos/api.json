@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/bangumi/api",
+ "commit": "433608a52e277fbb0285e571564786d227ea96e7",
+ "site": "api",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}

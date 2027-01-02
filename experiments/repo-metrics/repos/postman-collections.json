@@ -1,0 +1,12 @@
+{
+ "url": "https://github.com/docusign/postman-collections",
+ "commit": "62693b0d678e7c7424a8ff0965dbb7b88d1a8c9f",
+ "site": "postman-collections",
+ "base": "",
+ "schemes": [
+  "light"
+ ],
+ "routes": [
+  "/"
+ ]
+}
