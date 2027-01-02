@@ -549,6 +549,8 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           type Sample = { ratio: number; foreground: number[]; background: number[] };
           const samples: Sample[] = [], around: Sample[] = [], drift: Sample[] = [];
           const known = new Map<number, Sample>();
+          // The black capture can still show the page before the paint. The text then has the color of its background.
+          const unpainted = (i: number) => Math.max(hidden[i], hidden[i + 1], hidden[i + 2]) > 40 && [0, 1, 2].every(channel => Math.abs(black[i + channel] - hidden[i + channel]) <= 4);
           const painted = (i: number) => Math.min(white[i] - black[i], white[i + 1] - black[i + 1], white[i + 2] - black[i + 2]);
           const sampleOf = (data: Uint8ClampedArray, i: number) => {
             const key = data[i] << 16 | data[i + 1] << 8 | data[i + 2];
@@ -564,7 +566,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           const leaves = !!target.leaves && ratioOf(target.leaves, target.color.slice(0, 3)) >= 3;
           // The count of pixels in each letter of a text with a shadow that are hard to read, and that are clear.
           const shaded = new Map<string, number[]>();
-          let strongest = 0, seen = 0, moved = 0;
+          let strongest = 0, seen = 0, moved = 0, stale = 0;
           for (const [line, rect] of target.rects.entries()) {
             const endX = Math.min(width, Math.ceil((rect.right - clip.x) * scaleX)), endY = Math.min(height, Math.ceil((rect.bottom - clip.y) * scaleY));
             for (let y = Math.max(0, Math.floor((rect.top - clip.y) * scaleY)); y < endY; y++) for (let x = Math.max(0, Math.floor((rect.left - clip.x) * scaleX)); x < endX; x++) {
@@ -586,6 +588,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
               if (paint <= 25 && !beside) continue;
               strongest = Math.max(strongest, paint);
               const sample = sampleOf(hidden, i);
+              if (!beside && unpainted(i)) stale++;
               (beside ? around : samples).push(sample);
               if (target.halo) {
                 const letter = `${line}:${Math.floor((x / scaleX + clip.x - rect.left) * 2 / (rect.bottom - rect.top))}`, count = shaded.get(letter) ?? [0, 0];
@@ -637,6 +640,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           // The page created the text again between two captures.
           if (samples.length < 8 && target.renewed && scale === 1) return [{ index: target.index, status: 'moving', ratio: 0, foreground: '', background: '' }];
           if (samples.length < 8) return [];
+          if (stale * 2 > samples.length) return [{ index: target.index, status: 'moving', ratio: 0, foreground: '', background: '' }];
           // Each still text has pixels beside its glyphs that do not change. Without them, the background moved between two captures and came back.
           if (!around.length && strongest >= 230 * target.opacity) { const [result] = onEachShade(); if (result.status !== 'moving') return [result]; }
           // Thin glyphs do not fill a pixel. The text is readable when it has enough contrast even if a pale layer gave it this strength.

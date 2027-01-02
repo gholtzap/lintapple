@@ -85,7 +85,8 @@ export function createTextPainter() {
         // A component can replace its style sheets between two captures.
         if (!root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
       }
-      await new Promise(resolve => requestAnimationFrame(resolve));
+      // The first frame can still show the last color of a text in its own layer, such as a marker on a map.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     },
     // The paint of a field also changes its computed color. Read the color of the page without it.
     clear: () => { for (const sheet of sheets.values()) sheet.replaceSync(''); },
