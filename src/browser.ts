@@ -57,9 +57,17 @@ export async function openPage(page: Page, url: string, timeout: number, { quiet
         const finish = () => { observer.disconnect(); clearTimeout(timer); clearTimeout(last); resolve(); };
         // A page that says it is busy still waits for its content. NProgress shows a thin line at the top of the page and removes it at the end.
         const busy = () => [...document.querySelectorAll('[aria-busy="true"], [role="progressbar"]:not([aria-valuenow]), #nprogress > .bar')].some(el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getClientRects().length > 0);
+        // A page can keep its main content clear until its data arrives. Follow only the boxes that fill at least half of the window.
+        const hidden = (node: Element): boolean => [...node.children].some(child => {
+          const { left, right, top, bottom } = child.getBoundingClientRect();
+          const area = Math.max(0, Math.min(right, innerWidth) - Math.max(left, 0)) * Math.max(0, Math.min(bottom, innerHeight) - Math.max(top, 0));
+          if (area < innerWidth * innerHeight / 2) return false;
+          const { opacity, position } = getComputedStyle(child);
+          return parseFloat(opacity) === 0 ? ['static', 'relative'].includes(position) && !!child.textContent?.trim() : hidden(child);
+        });
         const check = () => {
           clearTimeout(timer);
-          if (busy()) { timer = setTimeout(check, wait); return; }
+          if (busy() || document.body && hidden(document.body)) { timer = setTimeout(check, wait); return; }
           // An animation can end while a script still changes the page.
           const rest = changed + wait - performance.now();
           if (rest > 0) { timer = setTimeout(check, rest); return; }

@@ -27,3 +27,9 @@ test('label-consistency ignores a symbol without words', () => auditCases('symbo
   { name: 'arrow', html: html('', '<button aria-label="Previous lesson">←</button><button aria-label="Close">✕</button>'), expected: [] },
   { name: 'arrow and another word', html: html('', '<button aria-label="Previous lesson">← Next</button>'), expected: ['failed'] },
 ]));
+
+const tree = (label: string) => html('', `<ul role="tree" aria-label="Pages"><li role="treeitem" tabindex="0" aria-expanded="true" aria-label="Examples"><div>${label}</div><ul role="group"><li role="treeitem" aria-label="Profile">Profile</li><li role="treeitem" aria-label="Tasks">Tasks</li></ul></li></ul>`);
+test('label-consistency compares an open tree item with its own label', () => auditCases('tree-label', 'label-consistency', [
+  { name: 'same label', html: tree('Examples'), expected: [] },
+  { name: 'different label', html: tree('Samples'), expected: ['failed'] },
+]));

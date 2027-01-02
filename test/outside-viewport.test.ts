@@ -57,4 +57,13 @@ test('viewport-bounds reports a wide page once when a ribbon goes past it', () =
   { name: 'ribbon that fits', html: strip('main{width:auto;margin:0 20px}'), expected: [] },
   { name: 'ribbon that cuts its text', html: strip('main{width:auto}.bar{padding:8px 0}'), expected: [failed] },
   { name: 'strip that goes out on one side', html: strip('main{width:auto}.bar{margin:0 0 0 -30px;padding-left:40px}'), expected: [failed] },
+  { name: 'strip with its text in the margin of the page', html: html('body{width:300px;margin:8px;background:#fff}.bar{margin:-10px;padding-left:6px;background:#222;color:#fff}', '<div class="bar">API reference</div>'), expected: [] },
+]));
+
+const band = (css = '', inner = 'Fork me') => html(`body{margin:0;background:#fff}.band{position:absolute;left:-32px;top:-30px;width:180px;height:180px;transform:rotate(-45deg);overflow:hidden}.band a{display:block;margin-top:50px;background:#060;color:#fff;text-align:center}${css}`, `<div class="band"><a href="/code">${inner}</a></div>`);
+test('viewport-bounds accepts a band across the corner of the page', () => auditCases('corner-band', 'viewport-bounds', [
+  { name: 'text in view', html: band(), expected: [] },
+  { name: 'text partly outside', html: band('.band{left:-110px}'), expected: [failed] },
+  { name: 'box that does not turn', html: band('.band{transform:none;background:#eee}'), expected: [failed] },
+  { name: 'button that goes outside', html: band('.band button{width:180px}', '<button>Fork me</button>'), expected: [failed] },
 ]));

@@ -125,6 +125,7 @@ test('URL checks wait for a page that says it is busy', async t => {
     '/busy-region': html('', '<main aria-busy="true"><p style="color:#ccc">Loading</p></main><script>setTimeout(()=>{const main=document.querySelector("main");main.removeAttribute("aria-busy");main.firstElementChild.style.color="#111"},900)</script>'),
     '/progress': html('', '<main><div role="progressbar" aria-label="Loading"><p style="color:#ccc">Loading</p></div></main><script>setTimeout(()=>{document.querySelector("main").innerHTML="<p>Orders</p>"},900)</script>'),
     '/top-line': html('#nprogress .bar{position:fixed;top:0;left:0;width:60%;height:2px;background:#15c}', '<main><p style="color:#ccc">Loading</p></main><div id="nprogress"><div class="bar" role="bar"></div></div><script>setTimeout(()=>{document.querySelector("#nprogress").remove();document.querySelector("p").style.color="#111"},900)</script>'),
+    '/clear': html('main{height:90vh;opacity:0}', '<p style="color:#ccc">Loading</p><main><p>Orders</p></main><script>setTimeout(()=>{document.querySelector("p").style.color="#111";document.querySelector("main").style.opacity=1},900)</script>'),
     '/always': html('', '<main aria-busy="true"><p>Orders</p></main><script></script>'),
   };
   const server = createServer((request, response) => { response.setHeader('content-type', 'text/html'); response.end(pages[request.url!] ?? ''); });
