@@ -2,7 +2,7 @@ import type { AuditInput, PageReport, Finding, SuppressedFinding, AddFinding, Ru
 type Bounds = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
 interface Clip { element: Element; bounds: Bounds; x: boolean; y: boolean }
 // Runs in the browser. Use one report shape for all design rules.
-export async function audit({ policy, contrast, accessibility, format, visibility, svgContrast = [], textOverlaps = [], fades = [], options }: AuditInput & { options?: PageCheckOptions }): Promise<Omit<PageReport, 'frameCoverage'>> {
+export async function audit({ policy, contrast, accessibility, format, visibility, svgContrast = [], textOverlaps = [], fades = [], strongest, options }: AuditInput & { options?: PageCheckOptions }): Promise<Omit<PageReport, 'frameCoverage'>> {
   for (const rule of [...policy.typeRules, ...policy.controlSizeRules, ...policy.iconSizeRules, ...policy.exceptions]) document.querySelector(rule.selector);
   for (const rule of policy.controlGapRules) document.querySelector(rule.selector);
   for (const container of policy.controlContainers) document.querySelector(container);
@@ -1837,6 +1837,18 @@ export async function audit({ policy, contrast, accessibility, format, visibilit
     for (const result of [...contrastResult.violations, ...contrastResult.incomplete]) result.nodes = result.nodes.filter(node => node.element.isConnected && !include.some(el => composedContains(el, node.element)));
     contrastResult.violations.push(...again.violations); contrastResult.incomplete.push(...again.incomplete);
     checked = include;
+  }
+  // Text that also fails at its strongest moment is never readable. Report the contrast of that moment.
+  const pulsing = [...unsteady].filter(el => el.isConnected && fades.some(target => composedContains(target, el)));
+  if (strongest && pulsing.length) {
+    strongest(true);
+    try {
+      const best = await measure({ include: pulsing }), failing = new Set(best.violations.flatMap(result => result.nodes.map(node => node.element)).filter(el => pulsing.includes(el)));
+      for (const el of failing) unsteady.delete(el);
+      for (const result of contrastResult.violations) result.nodes = result.nodes.filter(node => !failing.has(node.element));
+      for (const result of best.violations) result.nodes = result.nodes.filter(node => failing.has(node.element));
+      contrastResult.violations.push(...best.violations);
+    } finally { strongest(false); }
   }
   // The remaining checks use the elements that are still present.
   const known = new Set(elements);
