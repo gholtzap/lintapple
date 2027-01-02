@@ -27,6 +27,8 @@ test('text-contrast measures painted pixels when the background has no computed 
   // A thin font shows a grayer shadow. The pixels cannot prove that the shadow does not help.
   { name: 'pale thin text with a dark shadow', html: html('', `<p style="${fade};color:#bbb;font:300 12px/20px Helvetica,Arial,sans-serif;text-shadow:0 0 4px rgba(0,0,0,.9)">Project details</p>`), expected: ['unresolved'] },
   { name: 'text with a shadow needs review', html: html('', `<p style="${fade};color:#bbb;text-shadow:0 0 2px #000">Project details</p>`), expected: ['unresolved'] },
+  // A wide shadow is pale beside the glyphs. Its color can help, so the pixels are not a proof.
+  { name: 'pale text with a wide dark shadow', html: html('', `<p style="${fade};color:#bbb;font:16px/24px Helvetica,Arial,sans-serif;text-shadow:0 0 30px #000">Project details</p>`), expected: ['unresolved'] },
   { name: 'readable text with a light glow', html: html('', `<p style="${fade};color:#111;text-shadow:0 0 5px rgba(255,255,255,.8)">Project details</p>`), expected: [] },
   { name: 'pale text with a faint glow', html: html('', `<p style="${fade};color:#bbb;text-shadow:0 0 8px rgba(255,255,255,.12)">Project details</p>`), expected: ['failed'] },
   // The gradient leaves space for an arrow below the tooltip. The shadow is outside the solid part.
@@ -44,6 +46,8 @@ test('text-contrast measures painted pixels when the background has no computed 
   { name: 'dark text with sharp light shadows on two sides', html: html('', '<p style="background:linear-gradient(#e8e4db,#fff);color:#000;text-shadow:1px 1px 0 #fff,-1px 1px 0 #fff">Bus arrival times</p>'), expected: [] },
   { name: 'pale text with sharp light shadows on two sides', html: html('', '<p style="background:linear-gradient(#f4f2ed,#fff);color:#aaa;text-shadow:1px 1px 0 #fff,-1px 1px 0 #fff">Bus arrival times</p>'), expected: ['failed'] },
   { name: 'pale text with sharp dark shadows on two sides', html: html('', '<p style="background:linear-gradient(#f4f2ed,#fff);color:#aaa;text-shadow:1px 1px 0 #000,-1px 1px 0 #000">Bus arrival times</p>'), expected: ['unresolved'] },
+  { name: 'dark text with a soft dark shadow on a dark box', html: html('', '<p style="background:linear-gradient(#333,#212121);color:#3c3c3c;text-shadow:0 0 10px #111">Project details</p>'), expected: ['failed'] },
+  { name: 'readable text with a soft dark shadow on a dark box', html: html('', '<p style="background:linear-gradient(#333,#212121);color:#fff;text-shadow:0 0 10px #111">Project details</p>'), expected: [] },
   { name: 'readable text with a faint shadow', html: html('', `<p style="${fade};color:#111;text-shadow:0 1px 2px rgba(0,0,0,.2)">Project details</p>`), expected: [] },
   { name: 'faint text that a gradient hides at one end', html: html('', '<p style="background:linear-gradient(90deg,#ccc,#fff);color:#eef6ff;width:max-content">Project details for this month</p>'), expected: ['failed'] },
   { name: 'text over a copy of itself needs review', html: html('', '<div style="position:relative;background:#111"><p aria-hidden="true" style="position:absolute;inset:0;color:#5fd5b6">Project details</p><p style="position:relative;color:#fff">Project details</p></div>'), expected: ['unresolved'] },
@@ -359,4 +363,16 @@ test('text under a fixed column has the contrast of its own box', () => auditCas
 // The heading starts above the page and ends after the right edge, and the cover is a drawing. The captures show no part of the heading.
 test('text-contrast accepts a heading that a cover hides', () => auditCases('covered-heading', 'text-contrast', [
   { name: 'heading behind a cover', html: html('html{background:none}body{margin:0;min-height:1400px}main{position:fixed;inset:0 0 auto;height:400px}h1{position:absolute;margin:0;top:-60px;right:-40px;width:max-content;font:40px/60px Arial,sans-serif;color:#000}canvas{position:fixed;top:0;left:0;width:100%;height:100%}', '<main><h1>Make<br>wallpapers<br>for each day</h1></main><canvas></canvas><script>{const pen=document.querySelector("canvas").getContext("2d");pen.fillStyle="#e32030";pen.fillRect(0,0,300,150)}</script>'), expected: [] },
+]));
+
+// The two paints change an emoji in the same way, and black changes a dark background only a little.
+test('text-contrast measures text beside an emoji and on a dark color', () => auditCases('emoji-beside-text', 'text-contrast', [
+  { name: 'readable text with emoji', html: html('', '<p style="background:linear-gradient(90deg,#3b2a8c,#5b2a8c);color:#fff">\u{1F680}\u{1F4A1}\u{1F389} Release notes</p>'), expected: [] },
+  { name: 'pale text with emoji', html: html('', '<p style="background:linear-gradient(90deg,#667eea,#764ba2);color:#99a">\u{1F680}\u{1F4A1}\u{1F389} Release notes</p>'), expected: ['failed'] },
+  { name: 'text on a dark red box', html: html('', '<p style="background:linear-gradient(#6e110d,#73110d);color:#fff">Delete report</p>'), expected: [] },
+]));
+
+// On a busy computer, the browser can return a capture that does not show the last text color. The text then seems to have the color of its background.
+test('text-contrast does not use a capture without the text color', () => auditCases('late-paint', 'text-contrast', [
+  { name: 'never painted', html: html('.card{width:200px;padding:20px;background:linear-gradient(#9c9,#8c8)}p{font:16px/24px Arial,sans-serif;color:#000}', '<div class="card"><p>Seven places</p></div><script>{const replace=CSSStyleSheet.prototype.replaceSync;CSSStyleSheet.prototype.replaceSync=function(text){if(!text.includes("color:black"))replace.call(this,text)}}</script>'), expected: ['unresolved'] },
 ]));

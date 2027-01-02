@@ -18,7 +18,7 @@ interface Reported { selector: string; failed: boolean; ratio: number; foregroun
 
 // No capture starts after `until`. After `last`, the measurement stops.
 interface Limits { until: number; last: number }
-interface Result { index: number; status: 'passed' | 'failed' | 'thin' | 'moving' | 'behind' | 'absent' | 'unseen'; ratio: number; foreground: string; background: string }
+interface Result { index: number; status: 'passed' | 'failed' | 'thin' | 'moving' | 'behind' | 'absent' | 'unseen' | 'stale' | 'blank'; ratio: number; foreground: string; background: string }
 
 // The result of the work, or null when the work is not ready in time.
 async function before<Value>(time: number, work: Promise<Value>): Promise<Value | null> {
@@ -126,7 +126,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     painter.clear();
     const { copies, resolveSelector, ownTextNodes, ownTextRects, parent, identityFilter } = visibility, modals = visibility.openModals();
     const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-    type Target = { panel: Element | null; away: boolean; buried: boolean; index: number; nodes: Node[]; root: Node; field: string; soft: string; color: number[]; alpha: number; opacity: number; glow: boolean; halo: boolean; sharp: boolean; exact: boolean; gradient: boolean; twin: boolean; tucked: boolean; leaves: number[] | null; readable: boolean; alone: boolean; single: boolean; renewed: boolean; unclear: boolean; covers: { left: number; top: number; right: number; bottom: number }[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
+    type Target = { panel: Element | null; away: boolean; buried: boolean; index: number; nodes: Node[]; root: Node; field: string; soft: string; color: number[]; alpha: number; opacity: number; glow: boolean; halo: boolean; sharp: boolean; shades: number[][]; exact: boolean; gradient: boolean; twin: boolean; tucked: boolean; leaves: number[] | null; readable: boolean; alone: boolean; single: boolean; renewed: boolean; unclear: boolean; covers: { left: number; top: number; right: number; bottom: number }[]; rects: { left: number; top: number; right: number; bottom: number }[]; top: number; bottom: number };
     // Text outside the window has no pixels. It can only get the result of other text in its panel.
     const targets: Target[] = [], beyond: Target[] = [], behind: number[] = [], hidden: number[] = [], sunk = new Set<number>(), gone = new Set<Node>();
     // A user can scroll a wide page sideways to its other text.
@@ -267,6 +267,8 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         const offsets = /^rgb\([^)]*\) (-?[\d.]+)px (-?[\d.]+)px 0px$/.exec(shadow)?.slice(1).map(offset => Math.abs(parseFloat(offset)));
         return !!offsets && Math.max(...offsets) <= Math.max(1, parseFloat(style.fontSize) * .16);
       });
+      // A soft shadow in a color that is near the text color cannot help, with each font. An unknown color format gives no colors.
+      const shades = halo && !sharp && shadows.length === style.textShadow.split(/, (?=[a-z])/).length ? shadows.map(shadow => shadow.match(/[\d.]+/g)!.slice(0, 3).map(Number)) : [];
       let plain = (style.textShadow === 'none' || glow || halo || faint || soft) && parseFloat(style.webkitTextStrokeWidth) === 0 && (gradient || !style.backgroundClip.includes('text')) &&
         (!!input || !!pseudo || ['::first-line', '::first-letter'].every(pseudo => getComputedStyle(el, pseudo).webkitTextFillColor === style.webkitTextFillColor));
       // Opacity fades the text only, when no box inside the faded group paints a background. A mask, such as the faded end of a row, can then only make text lighter.
@@ -365,7 +367,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
         return null;
       })() || null;
       const nodes = ownTextNodes(el);
-      if (rects.length || away) (rects.length ? targets : beyond).push({ panel: view ? scroller : null, away, buried, index, nodes, root: el.getRootNode(), soft: soft ? selector.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', field: pseudo || input ? `${selector}${placeholder ? '::placeholder' : ''}`.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', color, alpha, opacity, glow, halo, sharp, exact, gradient, readable, twin, tucked, leaves, alone: false, single: false, renewed: false, unclear: false, rects, covers, top, bottom });
+      if (rects.length || away) (rects.length ? targets : beyond).push({ panel: view ? scroller : null, away, buried, index, nodes, root: el.getRootNode(), soft: soft ? selector.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', field: pseudo || input ? `${selector}${placeholder ? '::placeholder' : ''}`.split(' >> ').at(-1)!.replace(/^:scope > /, '') : '', color, alpha, opacity, glow, halo, sharp, shades, exact, gradient, readable, twin, tucked, leaves, alone: false, single: false, renewed: false, unclear: false, rects, covers, top, bottom });
     }
     // Text that overlaps other measured text would remove part of its background.
     const crosses = (target: Target, others: Target[]) => others.some(other => other !== target && other.top < target.bottom && other.bottom > target.top && target.rects.some(a => other.rects.some(b => {
@@ -498,19 +500,19 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
   }, { selectors: pending.map(item => item.selector), required: pending.map(item => item.requiredContrastRatio!), reported, bandPixels, maximumBands, emptyPixels, longestSide });
   const results: Result[] = [];
   try {
-    const measureBand = async (band: number, clip: Clip, scale: number, late = false): Promise<Result[]> => {
+    const measureBand = async (band: number, clip: Clip, scale: number, late: boolean, slow: boolean): Promise<Result[]> => {
       const images: string[] = [];
       for (const paint of ['transparent', 'black', 'white', 'transparent']) {
         await state.evaluate((value, { band, paint }) => value.painter.paint(value.bands[band].targets.flatMap(value.refresh), paint, value.bands[band].targets.flatMap(({ root, field, soft }) => field || soft ? { root, selector: field || soft, glows: !!soft } : [])), { band, paint });
         // A page with large blurred layers can need seconds for one capture. Do not wait for a capture that is too late.
         // Without these results, the text stays unresolved. The other results of the page are kept.
-        if (late) await state.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+        if (late || slow) await state.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
         const started = performance.now(), image = await before(last, take(clip, scale));
         if (image === null) return [];
         images.push(image);
         if (images.length < 4 && 2 * performance.now() - started > last) return [];
       }
-      return state.evaluate(async (value, { band, images, scale, late }) => {
+      return state.evaluate(async (value, { band, images, scale, late, slow }) => {
         const { targets, clip } = value.bands[band];
         const { width, height, pixels } = await value.painter.decode(images);
         const [hidden, black, white, again] = pixels;
@@ -549,6 +551,13 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           type Sample = { ratio: number; foreground: number[]; background: number[] };
           const samples: Sample[] = [], around: Sample[] = [], drift: Sample[] = [];
           const known = new Map<number, Sample>();
+          // A capture can still show the page before the paint. One of the two colors then changes a pixel that the other color did not change.
+          // An emoji has its own colors, so both paints change it in the same way. Black changes a dark background only a little.
+          // White text on a white box below a dark layer also does not change. The slow captures show this correctly.
+          const unpainted = (i: number) => {
+            const channel = hidden[i] < hidden[i + 1] ? i : i + 1, behind = hidden[channel], lighter = white[channel] - behind, darker = behind - black[channel];
+            return lighter > 4 && Math.abs(darker) <= 4 && lighter / Math.max(1, 255 - behind) * behind >= 32 || !slow && !target.buried && darker > 4 && Math.abs(lighter) <= 4 && darker / behind * (255 - behind) >= 32;
+          };
           const painted = (i: number) => Math.min(white[i] - black[i], white[i + 1] - black[i + 1], white[i + 2] - black[i + 2]);
           const sampleOf = (data: Uint8ClampedArray, i: number) => {
             const key = data[i] << 16 | data[i + 1] << 8 | data[i + 2];
@@ -564,7 +573,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           const leaves = !!target.leaves && ratioOf(target.leaves, target.color.slice(0, 3)) >= 3;
           // The count of pixels in each letter of a text with a shadow that are hard to read, and that are clear.
           const shaded = new Map<string, number[]>();
-          let strongest = 0, seen = 0, moved = 0;
+          let strongest = 0, seen = 0, moved = 0, stale = 0;
           for (const [line, rect] of target.rects.entries()) {
             const endX = Math.min(width, Math.ceil((rect.right - clip.x) * scaleX)), endY = Math.min(height, Math.ceil((rect.bottom - clip.y) * scaleY));
             for (let y = Math.max(0, Math.floor((rect.top - clip.y) * scaleY)); y < endY; y++) for (let x = Math.max(0, Math.floor((rect.left - clip.x) * scaleX)); x < endX; x++) {
@@ -575,6 +584,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
               const change = Math.max(...[0, 1, 2].map(channel => Math.abs(hidden[i + channel] - again[i + channel])));
               if (change > 24) return [{ index: target.index, status: 'moving', ratio: 0, foreground: '', background: '' }];
               seen++;
+              if (unpainted(i)) stale++;
               // A slow background changes a few pixels a little. The other pixels give the result.
               const paint = painted(i);
               if (change > 4) {
@@ -636,7 +646,8 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           if (target.tucked && !strongest && !samples.length && target.nodes.length && target.nodes.every(node => node.isConnected)) return unmeasured('passed');
           // The page created the text again between two captures.
           if (samples.length < 8 && target.renewed && scale === 1) return [{ index: target.index, status: 'moving', ratio: 0, foreground: '', background: '' }];
-          if (samples.length < 8) return [];
+          if (stale >= 8 && stale * 20 > samples.length) return [{ index: target.index, status: 'stale', ratio: 0, foreground: '', background: '' }];
+          if (samples.length < 8) return [{ index: target.index, status: 'blank', ratio: 0, foreground: '', background: '' }];
           // Each still text has pixels beside its glyphs that do not change. Without them, the background moved between two captures and came back.
           if (!around.length && strongest >= 230 * target.opacity) { const [result] = onEachShade(); if (result.status !== 'moving') return [result]; }
           // Thin glyphs do not fill a pixel. The text is readable when it has enough contrast even if a pale layer gave it this strength.
@@ -682,8 +693,9 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           const clearest = at(.9).ratio, shown = worst.ratio >= 1.1 || clearest >= 1.03 && clearest < required || leaves;
           if (at(.02).ratio >= required && (!target.halo || at(.02, around).ratio >= required)) return [{ ...result, status: 'passed' }];
           // Text with a shadow can cross a small part of a photo that is a little too light. The same limits apply as for text without a shadow.
-          // Text that is hard to read on its sharp shadow and on the background beside it has no readable edge.
-          if (target.sharp && [samples, around].every(list => at(.9, list).ratio < required * .95) && at(.1).ratio >= 1.1) return [{ ...result, status: 'failed' }];
+          // Text that is hard to read on its shadow and on the background beside it has no readable edge. The strength of a soft shadow changes with the font, so its color must also be too near the text color.
+          const useless = target.shades.length > 0 && target.shades.every(shade => ratioOf(shade, target.color.slice(0, 3)) < required * .95);
+          if ((target.sharp || useless) && [samples, around].every(list => at(target.sharp ? .9 : .98, list).ratio < required * .95) && at(.1).ratio >= 1.1) return [{ ...result, status: 'failed' }];
           // The shadow keeps the text readable on a small bright part of a photo when most of each letter has enough contrast.
           const eachLetter = () => [samples, around].every(list => at(.25, list).ratio >= required * 1.5) && [...shaded.values()].every(([hard, clear]) => hard * 2 <= clear);
           if (target.halo) return [samples, around].every(list => at(.1, list).ratio >= required && at(0, list).ratio >= 3) || eachLetter() ? [{ ...result, status: 'passed' }] : [];
@@ -693,7 +705,7 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           target.unclear = true;
           return scale === 1 ? unmeasured('thin') : [];
         });
-      }, { band, images, scale, late });
+      }, { band, images, scale, late, slow });
     };
     results.push(...(await state.evaluate(value => value.hidden)).map((index): Result => ({ index, status: 'passed', ratio: 0, foreground: '', background: '' })));
     const waiting = await state.evaluate(value => value.behind);
@@ -704,9 +716,20 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
     // A large page has slow captures. A capture starts only when the slowest one before it also fits in the time that is left.
     let slowest = 0;
     const outOfTime = () => performance.now() > end || performance.now() + slowest * 1.25 > last + lastPart / 2;
-    const timed = async (...input: Parameters<typeof measureBand>) => {
-      const started = performance.now();
-      try { return await measureBand(...input); } finally { slowest = Math.max(slowest, performance.now() - started); }
+    const timed = async (band: number, clip: Clip, scale: number, late = false): Promise<Result[]> => {
+      const capture = async (slow: boolean) => {
+        const started = performance.now();
+        try { return await measureBand(band, clip, scale, late, slow); } finally { slowest = Math.max(slowest, performance.now() - started); }
+      };
+      let measured = await capture(false);
+      // On a busy computer, a capture can show the page before the last paint. Then look again after more frames. This is slow on a large page, so a few texts in the first capture wait for their larger capture.
+      // The first capture showed the text of a larger capture.
+      const stale = measured.filter(({ status }) => status === 'stale').length;
+      if ((scale > 1 ? stale || measured.some(({ status }) => status === 'blank') : stale && stale * 4 >= measured.length) && !outOfTime()) {
+        const again = await capture(true);
+        if (again.length) measured = again;
+      }
+      return measured.filter(({ status }) => status !== 'blank').map(result => result.status === 'stale' ? { ...result, status: 'moving' } : result);
     };
     // Text that is not visible now has the contrast of its own box when it comes into view.
     const seen = (result: Result): Result => result.status === 'unseen' ? { ...result, status: 'passed' } : result;
