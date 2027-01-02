@@ -686,8 +686,8 @@ async function measureTargets(tools: JSHandle<TextTools>, take: (clip: Clip, sca
           const clearest = at(.9).ratio, shown = worst.ratio >= 1.1 || clearest >= 1.03 && clearest < required || leaves;
           if (at(.02).ratio >= required && (!target.halo || at(.02, around).ratio >= required)) return [{ ...result, status: 'passed' }];
           // Text with a shadow can cross a small part of a photo that is a little too light. The same limits apply as for text without a shadow.
-          // Text that is hard to read on its sharp shadow and on the background beside it has no readable edge.
-          if (target.sharp && [samples, around].every(list => at(.9, list).ratio < required * .95) && at(.1).ratio >= 1.1) return [{ ...result, status: 'failed' }];
+          // Text that is hard to read on its shadow and on the background beside it has no readable edge. The strength of a soft shadow changes, so almost all of its pixels must show this.
+          if (target.halo && [samples, around].every(list => at(target.sharp ? .9 : .98, list).ratio < required * .95) && at(.1).ratio >= 1.1) return [{ ...result, status: 'failed' }];
           // The shadow keeps the text readable on a small bright part of a photo when most of each letter has enough contrast.
           const eachLetter = () => [samples, around].every(list => at(.25, list).ratio >= required * 1.5) && [...shaded.values()].every(([hard, clear]) => hard * 2 <= clear);
           if (target.halo) return [samples, around].every(list => at(.1, list).ratio >= required && at(0, list).ratio >= 3) || eachLetter() ? [{ ...result, status: 'passed' }] : [];
